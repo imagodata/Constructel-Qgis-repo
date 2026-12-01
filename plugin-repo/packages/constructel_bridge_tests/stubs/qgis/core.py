@@ -195,6 +195,16 @@ class QgsApplication:
     def projectStorageRegistry():
         return _PROJECT_STORAGE_REGISTRY
 
+    @staticmethod
+    def processingRegistry():
+        return _PROCESSING_REGISTRY
+
+    @staticmethod
+    def qgisSettingsDirPath():
+        return QgsApplication._settings_dir
+
+    _settings_dir = "/tmp/constructel-bridge-stub-profile/"
+
 
 class QgsProjectStorage:
     """Base de stockage de projet (QGIS >= 3.2) : rien a appeler."""
@@ -699,3 +709,120 @@ def qgsfunction(*_args, **_kwargs):
     def _decorator(func):
         return func
     return _decorator
+
+
+# --- Processing (Bridge 2.3, panneau Ressources) -------------------------------------
+
+
+class QgsProcessingAlgorithm:
+    """Base vide : les scripts du catalogue en heritent."""
+
+    def __init__(self):
+        pass
+
+    def name(self):
+        return ""
+
+    def displayName(self):
+        return self.name()
+
+
+class QgsProcessingModelAlgorithm(QgsProcessingAlgorithm):
+    """Doublure : fromFile lit un JSON de test {"name": ..., "children": [ids]}."""
+
+    def __init__(self):
+        super().__init__()
+        self._name = ""
+        self._children = []
+
+    def fromFile(self, path):
+        import json as _json
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = _json.load(handle)
+            self._name = data["name"]
+            self._children = list(data.get("children", []))
+        except Exception:  # noqa: BLE001 -- comme QGIS : False si illisible
+            return False
+        return True
+
+    def name(self):
+        return self._name
+
+    def displayName(self):
+        return self._name
+
+    def childAlgorithms(self):
+        return {f"c{i}": _StubModelChild(alg_id) for i, alg_id in enumerate(self._children)}
+
+
+class _StubModelChild:
+    def __init__(self, alg_id):
+        self._id = alg_id
+
+    def algorithmId(self):
+        return self._id
+
+
+class QgsProcessingProvider:
+    def __init__(self):
+        self._algs = []
+
+    def id(self):
+        return ""
+
+    def icon(self):
+        return None
+
+    def addAlgorithm(self, alg):
+        if any(a.name() == alg.name() for a in self._algs):
+            return False
+        alg._provider = self
+        self._algs.append(alg)
+        return True
+
+    def algorithms(self):
+        return list(self._algs)
+
+    def algorithm(self, name):
+        return next((a for a in self._algs if a.name() == name), None)
+
+    def loadAlgorithms(self):
+        pass
+
+    def refreshAlgorithms(self):
+        self._algs = []
+        self.loadAlgorithms()
+
+
+class _StubProcessingRegistry:
+    def __init__(self):
+        self.providers = {}
+
+    def addProvider(self, provider):
+        if provider.id() in self.providers:
+            return False
+        self.providers[provider.id()] = provider
+        provider.loadAlgorithms()
+        return True
+
+    def removeProvider(self, provider):
+        key = provider if isinstance(provider, str) else provider.id()
+        return self.providers.pop(key, None) is not None
+
+    def providerById(self, provider_id):
+        return self.providers.get(provider_id)
+
+    def providers_list(self):
+        return list(self.providers.values())
+
+    def algorithms(self):
+        return [a for p in self.providers.values() for a in p.algorithms()]
+
+    def algorithmById(self, alg_id):
+        provider_id, _, name = alg_id.partition(":")
+        provider = self.providers.get(provider_id)
+        return provider.algorithm(name) if provider is not None else None
+
+
+_PROCESSING_REGISTRY = _StubProcessingRegistry()

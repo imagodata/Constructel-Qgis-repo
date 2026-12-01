@@ -499,3 +499,59 @@ def sync_catalogue(root: Path, base_url: str, fetch: Callable, previous, now: st
     index = CatalogueIndex(read_at=now, source_url=base_url, entries=tuple(new_entries))
     write_index(root, index)
     return SyncResult(index, offline=False, error="", keep=_keep_of(index))
+
+
+# --- Planification du chargement (fournisseur Processing) --------------------
+
+
+def visible_for(entry: CatalogueEntry, projet_codes) -> bool:
+    """Filtre ``projets=`` (dock ET fournisseur) : vrai sans identité
+    (*projet_codes* None), pour une collection sans ``projets``, ou si un
+    projet métier de la session y figure."""
+    if projet_codes is None or not entry.projets:
+        return True
+    return bool(set(entry.projets) & set(projet_codes))
+
+
+@dataclass(frozen=True)
+class LoadableCollection:
+    entry: CatalogueEntry
+    path: Path
+    scripts: tuple
+    models: tuple
+    local_sha: str = ""
+
+
+def collection_sources(path: Path):
+    """(scripts, modèles) chargeables : ``processing/*.py`` et
+    ``models/*.model3`` enfants directs, triés. Le reste (README, styles,
+    SVG) reste à côté sans être chargé."""
+    path = Path(path)
+
+    def children(folder: str, suffix: str):
+        directory = path / folder
+        if not directory.is_dir():
+            return ()
+        return tuple(sorted(p for p in directory.iterdir() if p.is_file() and p.suffix == suffix))
+
+    return children("processing", ".py"), children("models", ".model3")
+
+
+def plan_loading(index, root: Path, projet_codes):
+    """(collections chargeables, {id: "altered"}) : collections visibles
+    (``visible_for``) dont la copie ``local_sha`` vérifie, dans l'ordre de
+    l'index ; celles dont la copie ne vérifie plus sont signalées."""
+    plan = []
+    altered = {}
+    if index is None:
+        return plan, altered
+    for item in index.entries:
+        if not item.local_sha or not visible_for(item.entry, projet_codes):
+            continue
+        path = verified_copy(root, item.entry.id, item.local_sha)
+        if path is None:
+            altered[item.entry.id] = "altered"
+            continue
+        scripts, models = collection_sources(path)
+        plan.append(LoadableCollection(item.entry, path, scripts, models, item.local_sha))
+    return plan, altered
