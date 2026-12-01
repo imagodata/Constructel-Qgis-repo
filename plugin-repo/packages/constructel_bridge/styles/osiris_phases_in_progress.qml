@@ -11,92 +11,30 @@
     Retirees : « Vergund » (libelle NL, jamais dans status_fr), « En cours »
     et « Avis flash » (aucune occurrence). Toute autre valeur -> « Autre ».
   -->
-  <renderer-v2 type="categorizedSymbol" attr="status_fr" symbollevels="0">
-    <categories>
-      <category value="Autorisée" symbol="0" label="Autorisée" render="true"/>
-      <category value="En exécution" symbol="1" label="En exécution" render="true"/>
-      <category value="Passage chez l'administrateur" symbol="2" label="Passage chez l'administrateur" render="true"/>
-      <category value="Passage en CCC" symbol="4" label="Passage en CCC" render="true"/>
-      <category value="Passage en sCCC" symbol="5" label="Passage en sCCC" render="true"/>
-      <category value="" symbol="3" label="Autre" render="true"/>
-    </categories>
+  <renderer-v2 type="RuleRenderer" symbollevels="0" enableorderby="0" forceraster="0">
+    <!-- Rendu du 01/12/2026 (maquette validee par Simon) : remplace la
+         description du rendu donnee en tete de fichier. Palette OSIRIS
+         distincte de celle du reseau operateur : rouge #d62839 = gel, turquoise
+         #00897b = chantier, gris #8a8a8a = couches secondaires ; aucune
+         hachure. Test : tests/unit/test_osiris_styles_lisibles.py. -->
+    <!-- Seules les phases « En exécution » sont dessinees (pointille fin
+         turquoise, sans fond) ; les autres statuts ne le sont pas. -->
+    <rules key="{ph-root}">
+      <rule key="{ph-execution}" filter="&quot;status_fr&quot; = 'En exécution'" label="En exécution" symbol="0" description="Phase en exécution : contour turquoise pointillé, sans fond"/>
+    </rules>
     <symbols>
-      <!-- Autorisée: jaune -->
-      <symbol type="fill" name="0" alpha="0.6">
-        <layer class="SimpleFill" enabled="1">
+      <!-- 0 : en execution - sans fond, contour pointille 0,35 mm -->
+      <symbol type="fill" name="0" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleFill" enabled="1" locked="0" pass="0">
           <Option type="Map">
-            <Option type="QString" name="color" value="255,200,50,70"/>
-            <Option type="QString" name="outline_color" value="200,160,30,200"/>
-            <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="0.5"/>
+            <Option type="QString" name="color" value="0,137,123,0"/>
+            <Option type="QString" name="joinstyle" value="bevel"/>
+            <Option type="QString" name="offset" value="0,0"/>
+            <Option type="QString" name="outline_color" value="0,137,123,255"/>
+            <Option type="QString" name="outline_style" value="dot"/>
+            <Option type="QString" name="outline_width" value="0.35"/>
             <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- En exécution: bleu -->
-      <symbol type="fill" name="1" alpha="0.6">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="50,120,220,70"/>
-            <Option type="QString" name="outline_color" value="30,80,200,200"/>
-            <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="0.6"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- Instruction en cours (administrateur, CCC, sCCC): orange, contour tirete -->
-      <symbol type="fill" name="2" alpha="0.6">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,120,30,80"/>
-            <Option type="QString" name="outline_color" value="230,90,10,200"/>
-            <Option type="QString" name="outline_style" value="dash"/>
-            <Option type="QString" name="outline_width" value="0.6"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- Autre: gris -->
-      <symbol type="fill" name="3" alpha="0.4">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="160,160,160,50"/>
-            <Option type="QString" name="outline_color" value="120,120,120,150"/>
-            <Option type="QString" name="outline_width" value="0.3"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- Passage en CCC : meme rendu que le symbole 2. QGIS attribue un symbole
-           par categorie (symbolMap.take) : un nom de symbole partage n'est servi
-           qu'a la premiere categorie, les suivantes sont retirees au chargement. -->
-      <symbol type="fill" name="4" alpha="0.6">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,120,30,80"/>
-            <Option type="QString" name="outline_color" value="230,90,10,200"/>
-            <Option type="QString" name="outline_style" value="dash"/>
-            <Option type="QString" name="outline_width" value="0.6"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- Passage en sCCC : meme rendu que le symbole 2 -->
-      <symbol type="fill" name="5" alpha="0.6">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,120,30,80"/>
-            <Option type="QString" name="outline_color" value="230,90,10,200"/>
-            <Option type="QString" name="outline_style" value="dash"/>
-            <Option type="QString" name="outline_width" value="0.6"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
+            <Option type="QString" name="style" value="no"/>
           </Option>
         </layer>
       </symbol>

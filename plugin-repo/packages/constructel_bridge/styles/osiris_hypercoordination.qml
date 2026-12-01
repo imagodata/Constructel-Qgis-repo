@@ -8,38 +8,25 @@
     Style: violet semi-transparent, bordure epaisse pointillee.
   -->
   <renderer-v2 type="singleSymbol" symbollevels="0" enableorderby="0" forceraster="0">
+    <!-- Rendu du 01/12/2026 (maquette validee par Simon) : remplace la
+         description du rendu donnee en tete de fichier. Palette OSIRIS
+         distincte de celle du reseau operateur : rouge #d62839 = gel, turquoise
+         #00897b = chantier, gris #8a8a8a = couches secondaires ; aucune
+         hachure. Test : tests/unit/test_osiris_styles_lisibles.py. -->
+    <!-- Couche secondaire : contour gris fin, sans fond. -->
     <symbols>
+      <!-- 0 : contour gris 0,3 mm, sans fond -->
       <symbol type="fill" name="0" alpha="1" clip_to_extent="1" force_rhr="0">
-        <!-- Remplissage violet transparent -->
         <layer class="SimpleFill" enabled="1" locked="0" pass="0">
           <Option type="Map">
-            <Option type="QString" name="color" value="128,0,128,35"/>
-            <Option type="QString" name="outline_color" value="100,0,140,220"/>
-            <Option type="QString" name="outline_style" value="dash"/>
-            <Option type="QString" name="outline_width" value="1.0"/>
+            <Option type="QString" name="color" value="138,138,138,0"/>
+            <Option type="QString" name="joinstyle" value="bevel"/>
+            <Option type="QString" name="offset" value="0,0"/>
+            <Option type="QString" name="outline_color" value="138,138,138,255"/>
+            <Option type="QString" name="outline_style" value="solid"/>
+            <Option type="QString" name="outline_width" value="0.3"/>
             <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-        <!-- Hachures violettes croisees -->
-        <layer class="LinePatternFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="angle" value="45"/>
-            <Option type="QString" name="color" value="100,0,140,60"/>
-            <Option type="QString" name="distance" value="6"/>
-            <Option type="QString" name="distance_unit" value="MM"/>
-            <Option type="QString" name="line_width" value="0.3"/>
-            <Option type="QString" name="line_width_unit" value="MM"/>
-          </Option>
-        </layer>
-        <layer class="LinePatternFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="angle" value="135"/>
-            <Option type="QString" name="color" value="100,0,140,60"/>
-            <Option type="QString" name="distance" value="6"/>
-            <Option type="QString" name="distance_unit" value="MM"/>
-            <Option type="QString" name="line_width" value="0.3"/>
-            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="style" value="no"/>
           </Option>
         </layer>
       </symbol>

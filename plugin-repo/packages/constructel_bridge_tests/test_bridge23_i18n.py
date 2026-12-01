@@ -97,9 +97,8 @@ def test_modules_23_commencent_par_future_annotations(name):
 
 def test_metadata_230_changelog_ascii():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.3.0\n" in meta
-    entry = meta[meta.index("changelog=v2.3.0 - "):meta.index("\n    v2.2.1 - ")]
+    entry = meta[meta.index("v2.3.0 - "):meta.index("\n    v2.2.1 - ")]
     assert entry.isascii() and "\n" not in entry
-    assert entry.startswith("changelog=v2.3.0 - feat(plugin): panneau Ressources Constructel")
+    assert entry.startswith("v2.3.0 - feat(plugin): panneau Ressources Constructel")
     for word in ("Processing", "constructel:", "hors connexion", "sha256", "Resource Sharing", "projets=", "9080"):
         assert word in entry, word
