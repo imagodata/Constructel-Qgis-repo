@@ -35,7 +35,7 @@ def test_catalog_for_substitutes_operator_schema_only(pi):
     cat = pi.catalog_for("orange")
     assert [e[0] for e in cat] == [e[0] for e in pi.LAYER_CATALOG]
     by_key = {e[0]: e for e in cat}
-    assert by_key["cables"][2] == "orange" and by_key["duct_progress"][2:4] == ("orange", "v_duct_progress")
+    assert by_key["cables"][2] == "orange" and by_key["trench_segments"][2:4] == ("orange", "trench_segments")
     assert by_key["interventions"][2] == "chantier" and by_key["v_form_lists"][2] == "ref"
     assert by_key["wfs_parcels"][2] == "wfs" and by_key["docs_elements"][2] == "docs"
     # D1 : LAYER_CATALOG garde le schema modele.
@@ -52,7 +52,7 @@ def test_catalog_for_rejects_unsafe_schema(pi, schema):
 def test_operator_constants_match_catalog(pi):
     op = [e for e in pi.LAYER_CATALOG if e[1] in bo.OPERATOR_GROUPS]
     assert {e[0] for e in op} == bo.OPERATOR_KEYS and {e[3] for e in op} == bo.OPERATOR_TABLES
-    assert len(bo.OPERATOR_KEYS) == len(bo.OPERATOR_TABLES) == 11
+    assert len(bo.OPERATOR_KEYS) == len(bo.OPERATOR_TABLES) == 10   # 2.2.1 : sans duct_progress
     assert {e[1] for e in pi.LAYER_CATALOG} - set(bo.OPERATOR_GROUPS) - {"Référence"} == set(bo.COMMON_GROUPS)
 
 

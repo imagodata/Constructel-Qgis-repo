@@ -35,7 +35,7 @@ COMMON_TILES = ("chantier", "osiris", "cadastre", "urbanisme")
 
 TILE_LAYERS = {
     "zones": ("zone_mro", "zone_pop", "zone_distribution", "zone_drop"),
-    "genie_civil": ("structures", "ducts", "trench_segments", "duct_progress", "subducts"),
+    "genie_civil": ("structures", "ducts", "trench_segments", "subducts"),
     "cables": ("cables",),
     "demand_points": ("demand_points",),
     "chantier": ("interventions", "incidents", "permis_voirie", "planning_facades",

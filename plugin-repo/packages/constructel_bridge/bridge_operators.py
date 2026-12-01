@@ -146,11 +146,11 @@ COMMON_GROUPS = ("Chantier", "OSIRIS", "Cadastre UrbIS", "Urbanisme")
 COMMON_ROOT = "Commun"
 OPERATOR_KEYS = frozenset({
     "demand_points", "structures", "cables", "subducts", "ducts", "trench_segments",
-    "duct_progress", "zone_drop", "zone_distribution", "zone_pop", "zone_mro",
+    "zone_drop", "zone_distribution", "zone_pop", "zone_mro",
 })
 OPERATOR_TABLES = frozenset({
     "demand_points", "structures", "cables", "subducts", "ducts", "trench_segments",
-    "v_duct_progress", "zone_drop", "zone_distribution", "zone_pop", "zone_mro",
+    "zone_drop", "zone_distribution", "zone_pop", "zone_mro",
 })
 
 # Custom properties of the layer tree groups created by the plugin (plan D17):
