@@ -158,6 +158,43 @@ sudo systemctl enable --now qgis-repo
 4. Nom : `Ressources Constructel`
 5. URL : `http://192.168.160.31:8080/resource-repo/`
 
+## Format du catalogue (Bridge)
+
+Le panneau Ressources de Constructel Bridge lit ce même catalogue. Le format
+reste compatible avec Resource Sharing (`metadata.ini` + `collections/<id>.zip`).
+Trois clés s'ajoutent aux sections de `metadata.ini` :
+
+| Clé | Obligatoire | Contenu |
+|---|---|---|
+| `version` | pour une collection Processing | `X.Y.Z` |
+| `sha256` | pour une collection Processing | empreinte du contenu (ci-dessous) |
+| `projets` | non | codes de projets métier séparés par des virgules (ex. `GOFIBER`). Filtre d'affichage seulement : les droits restent dans la base |
+
+Une collection Processing est une collection dont la liste autorisée
+(`ALLOWLISTS` dans `resource-repo/package_collection.py`) contient un
+`processing/*.py` ou un `models/*.model3`.
+
+**Empreinte `sha256`** : on prend les chemins relatifs des fichiers de la
+collection, en notation POSIX, triés. Pour chaque fichier, on ajoute au
+condensat SHA-256, dans cet ordre : le chemin en UTF-8, un octet `\0`, la
+taille en octets écrite en décimal, un octet `\0`, puis les octets du fichier.
+L'empreinte est la valeur hexadécimale du condensat. Elle porte sur le contenu
+et non sur le zip, que le hook post-receive reconstruit à chaque push avec
+d'autres horodatages. Le Bridge la recalcule sur le contenu du zip téléchargé.
+
+Après toute modification d'une collection Processing :
+
+```bash
+cd resource-repo
+python3 package_collection.py --update-sha <collection>   # réécrit sha256= et vérifie
+python3 -m pytest -q tests                                # cliquets du catalogue
+```
+
+Un fichier ajouté dans une collection doit aussi être ajouté à sa liste
+autorisée. Sinon le serveur l'embarque dans le zip et l'empreinte ne
+correspond plus : le cliquet `test_fichier_hors_liste_autorisee_signale`
+échoue.
+
 ## Variables d'environnement
 
 | Variable | Description | Défaut |
