@@ -122,11 +122,12 @@ def test_portuguese_common_only_text_is_accented():
         "Nenhum operador disponível: só as camadas comuns podem ser carregadas.")
 
 
-def test_metadata_is_221():
-    # 2.2.1 : version courante ; les entrees precedentes restent en retrait.
+def test_metadata_is_230():
+    # 2.3.0 : version courante ; les entrees precedentes restent en retrait.
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.2.1\n" in meta and "\nchangelog=v2.2.1 - " in meta
-    assert (meta.index("\nchangelog=v2.2.1 - ") < meta.index("\n    v2.2.0 - ") < meta.index("\n    v2.1.4 - ") < meta.index("\n    v2.1.3 - ")
+    assert "\nversion=2.3.0\n" in meta and "\nchangelog=v2.3.0 - " in meta
+    assert (meta.index("\nchangelog=v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
+            < meta.index("\n    v2.2.0 - ") < meta.index("\n    v2.1.4 - ") < meta.index("\n    v2.1.3 - ")
             < meta.index("\n    v2.1.2 - ") < meta.index("\n    v2.1.1 - ") < meta.index("\n    v2.1.0 - ")
             < meta.index("\n    v2.0.4 - ")
             < meta.index("\n    v2.0.3 - ") < meta.index("\n    v2.0.2 - ") < meta.index("\n    v2.0.1 - ")
@@ -135,9 +136,9 @@ def test_metadata_is_221():
 
 def test_221_changelog_is_ascii_and_names_the_change():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    entry = meta[meta.index("changelog=v2.2.1 - "):meta.index("\n    v2.2.0 - ")]
+    entry = meta[meta.index("v2.2.1 - "):meta.index("\n    v2.2.0 - ")]
     assert entry.isascii() and "\n" not in entry
-    assert entry.startswith("changelog=v2.2.1 - chore(plugin): couche Avancement des fourreaux retiree")
+    assert entry.startswith("v2.2.1 - chore(plugin): couche Avancement des fourreaux retiree")
     for word in ("v_duct_progress", "627", "Genie civil", "Mes presets", "dernier choix", "ignoree",
                  "Projet QGIS enregistre", "Conduites"):
         assert word in entry, word

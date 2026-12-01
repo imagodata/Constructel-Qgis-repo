@@ -70,7 +70,7 @@ for _path in (HERE.parent / "constructel_bridge").glob("*.py"):
 
 _utils = sys.modules["qgis.utils"]
 for _name in ("available_plugins", "active_plugins"):
-    if not hasattr(_utils, _name):
+    if not isinstance(getattr(_utils, _name, None), list):  # 2.3 : importee par nom (bridge_resources)
         setattr(_utils, _name, [])
 
 from constructel_bridge import bridge_home_model as hm  # noqa: E402
@@ -463,6 +463,158 @@ def smoke_disquette() -> None:
     LOG.append(("disquette", len(archive)))
 
 
+def _resource_row(source_id, name, state="ok", reason="", algorithm_ids=(), algorithm_names=(),
+                  duplicate_of=(), path="", kept=""):
+    from constructel_bridge import bridge_resources_model as rm
+
+    return rm.ResourceRow(key=f"catalogue:{source_id}", kind="script", name=name, detail="1.2.0", state=state,
+                          reason=reason, kept_version=kept, duplicate_of=tuple(duplicate_of),
+                          algorithm_ids=tuple(algorithm_ids), algorithm_names=tuple(algorithm_names),
+                          description="Atlas PDF", source_id=source_id, sha256="a" * 64, path=path)
+
+
+def smoke_resources() -> None:
+    """Dock « Ressources Constructel » et dialogue Détails avec de VRAIS
+    widgets : rendu d'un groupe catalogue (une ligne a 1 algorithme, une a 2,
+    une indisponible, une en doublon), recherche, menu ⋯, Détails sur une
+    copie ecrite dans un dossier temporaire, puis lecture en cours et
+    catalogue jamais lu."""
+    import tempfile
+
+    from constructel_bridge import bridge_resources_dock as rd
+    from constructel_bridge import bridge_resources_model as rm
+
+    runs, details = [], []
+    dock = rd.ResourcesDock(None, lambda: LOG.append("res_refresh"),
+                            lambda row, alg: runs.append(alg), lambda row: details.append(row.source_id))
+    one = _resource_row("layers_to_atlas", "Layers to Atlas — Atlas PDF",
+                        algorithm_ids=("constructel:layers_to_atlas",), algorithm_names=("Layers to Atlas",))
+    two = _resource_row("merge", "Fusion GPKG par JMS", algorithm_ids=("constructel:a", "constructel:b"),
+                        algorithm_names=("A", "B"))
+    broken = _resource_row("geo", "Géocodeur As-Built", "unavailable", "altered")
+    dup = _resource_row("dup", "Doublon", "kept_previous", "hash", algorithm_ids=("constructel:dup",),
+                        algorithm_names=("Doublon",), duplicate_of=("script:dup",), kept="1.4.0")
+    group = rm.DockGroup("catalogue", "", (one, two, broken, dup))
+    dock.render(rd.DockView((group,), "res.status_offline", {"date": "01/12 14:32"}, False, True))
+    dock.show()
+    app.processEvents()
+    top = dock._tree.topLevelItem(0)
+    assert dock._tree.topLevelItemCount() == 1 and top.childCount() == 4 and top.isExpanded()
+    assert dock.objectName() == rd.DOCK_OBJECT_NAME and dock.widget().objectName() == "bridgeResources"
+    assert "background: #" not in dock.widget().styleSheet()
+    cell = dock._tree.itemWidget(top.child(0), 3)
+    run, more = cell.findChildren(QtWidgets.QToolButton)
+    run.click()
+    assert runs == ["constructel:layers_to_atlas"], runs
+    assert more.menu() is not None and more.menu().actions()
+    more.menu().actions()[1].trigger()
+    assert details == ["layers_to_atlas"], details
+    run_two = dock._tree.itemWidget(top.child(1), 3).findChildren(QtWidgets.QToolButton)[0]
+    assert len(run_two.menu().actions()) == 2
+    assert not dock._tree.itemWidget(top.child(2), 3).findChildren(QtWidgets.QToolButton)[0].isEnabled()
+    dock._search.setText("fusion")
+    app.processEvents()
+    assert dock._tree.topLevelItem(0).childCount() == 1
+    dock._search.setText("zzz")
+    app.processEvents()
+    assert dock._tree.topLevelItemCount() == 0 and not dock._empty.isHidden()
+    dock._search.setText("")
+    app.processEvents()
+    assert dock._tree.topLevelItem(0).childCount() == 4
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "processing").mkdir()
+        (root / "processing" / "layers_to_atlas.py").write_text("class A:\n    pass\n", encoding="utf-8")
+        (root / "svg").mkdir()
+        (root / "svg" / "constructel.svg").write_text("<svg/>", encoding="utf-8")
+        (root / "README.txt").write_text("lisez-moi", encoding="utf-8")
+        dialog = rd.ResourceDetailsDialog(None, _resource_row(
+            "layers_to_atlas", "Layers to Atlas", algorithm_ids=("constructel:layers_to_atlas",), path=tmp))
+        dialog.show()
+        app.processEvents()
+        assert dialog.objectName() == "bridgeHome" and dialog._code.isReadOnly()
+        assert "class A" in dialog._code.toPlainText()
+        assert dialog.width() <= 1366 and dialog.height() <= 768
+        dialog._files.setCurrentRow(0)
+        app.processEvents()
+        assert dialog._code.toPlainText() == "lisez-moi"
+        dialog.reject()
+        app.processEvents()
+
+    dock.render(rd.DockView((group,), "res.status_syncing", {}, True, True))
+    app.processEvents()
+    assert not dock._refresh.isEnabled()
+    dock.render(rd.DockView((), "res.status_never", {}, False, False))
+    app.processEvents()
+    assert dock._tree.topLevelItemCount() == 0 and dock._refresh.isEnabled()
+    dock.close()
+    dock.deleteLater()
+    app.processEvents()
+    LOG.append(("resources", 4, len(runs) + len(details)))
+    smoke_resources_controller()
+
+
+def smoke_resources_controller() -> None:
+    """Contrôleur réel sur une vraie QMainWindow : install (aucun réseau),
+    dock affiché, lecture ⟳ hors connexion (fetch qui lève), unload."""
+    import tempfile
+
+    from constructel_bridge import bridge_diagnostic
+    from constructel_bridge import bridge_resources as br
+
+    window = QtWidgets.QMainWindow()
+    window.setCentralWidget(QtWidgets.QWidget())
+    messages = []
+
+    class _Bar:
+        def pushWarning(self, title, text):  # noqa: N802
+            messages.append(text)
+
+    class _Iface:
+        def mainWindow(self):  # noqa: N802
+            return window
+
+        def addDockWidget(self, area, dock):  # noqa: N802
+            window.addDockWidget(area, dock)
+
+        def removeDockWidget(self, dock):  # noqa: N802
+            window.removeDockWidget(dock)
+
+        def messageBar(self):  # noqa: N802
+            return _Bar()
+
+    fetched = []
+
+    def offline(url, timeout, max_bytes):
+        fetched.append(url)
+        raise OSError("hors réseau")
+
+    real_fetch = bridge_diagnostic.fetch_bytes
+    bridge_diagnostic.fetch_bytes = offline
+    try:
+        with tempfile.TemporaryDirectory() as profile:
+            controller = br.ResourcesController(_Iface(), profile, None, lambda message: None,
+                                                run_task=lambda fn, done: done(None, fn(None)))
+            action = controller.install()
+            assert fetched == [] and action.text() == br.tr("menu.resources")
+            window.show()
+            controller._dock.show()
+            app.processEvents()
+            assert fetched, "l'ouverture du dock lit le catalogue"
+            assert controller._dock._status.text() == br.tr("res.status_never")
+            controller._dock._refresh.click()
+            app.processEvents()
+            controller.unload()
+            app.processEvents()
+    finally:
+        bridge_diagnostic.fetch_bytes = real_fetch
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+    LOG.append(("resources_controller", len(fetched), len(messages)))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -500,6 +652,7 @@ def main() -> int:
     smoke_21(dialog)
     smoke_211_projet_only()
     smoke_disquette()
+    smoke_resources()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -508,7 +661,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller")])
     return 0
 
 

@@ -315,22 +315,47 @@ def server_check(host: str, port: int, outcome: str, detail: str) -> Check:
 # --- Depot Constructel -----------------------------------------------------------------
 
 
-def _read_url(url: str, deadline: _Deadline) -> str:
+def _read_bytes(url: str, deadline: _Deadline, max_bytes: int | None = None) -> bytes:
     try:
         response = _DIRECT_OPENER.open(url, timeout=deadline.remaining())
     except urllib.error.HTTPError as exc:
         exc.close()  # HTTPError (404...) garde la reponse, et son socket, ouverte
         raise
     with response:
+        if max_bytes is not None:
+            headers = getattr(response, "headers", None) or {}
+            try:
+                announced = int(headers.get("Content-Length") or -1)
+            except (TypeError, ValueError):
+                announced = -1
+            if announced > max_bytes:
+                raise ValueError("too_large")
         read = getattr(response, "read1", response.read)
         chunks = []
+        total = 0
         while True:
             deadline.remaining()  # corps servi au compte-gouttes : arret a l'echeance
             chunk = read(65536)
             if not chunk:
                 break
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                raise ValueError("too_large")
             chunks.append(chunk)
-    return b"".join(chunks).decode("utf-8", errors="replace")
+    return b"".join(chunks)
+
+
+def _read_url(url: str, deadline: _Deadline) -> str:
+    return _read_bytes(url, deadline).decode("utf-8", errors="replace")
+
+
+def fetch_bytes(url: str, timeout: float, max_bytes: int) -> bytes:
+    """Corps de *url* lu SANS proxy (opener direct), dans une echeance
+    GLOBALE (K9) de *timeout* secondes ; ValueError("too_large") des que le
+    corps (ou son Content-Length) depasse *max_bytes*. Appele hors du fil de
+    l'interface (catalogue Constructel, QgsTask)."""
+    deadline = _Deadline(timeout)
+    return _call_before(deadline, _read_bytes, url, deadline, max_bytes)
 
 
 def fetch_latest_version(url: str = PLUGIN_REPO_URL, timeout: float = NETWORK_TIMEOUT) -> tuple[str | None, str]:

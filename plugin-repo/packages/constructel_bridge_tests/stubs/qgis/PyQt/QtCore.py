@@ -6,6 +6,10 @@ class Qt:
 
     AlignCenter = AlignmentFlag.AlignCenter
 
+    class DockWidgetArea:
+        LeftDockWidgetArea = 0x1
+        RightDockWidgetArea = 0x2
+
 
 class QLocale:
     pass

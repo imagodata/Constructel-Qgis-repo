@@ -83,13 +83,21 @@ def read_capabilities(conn, log: Log = None) -> ProjetCapabilities:
     return parse_capabilities(rows)
 
 
-def read_projets(conn, log: Log = None) -> tuple:
+def read_projets_or_none(conn, log: Log = None) -> Optional[tuple]:
+    """Projets metier visibles, ou None si la lecture echoue (2.3 : le
+    filtre ``projets=`` du catalogue distingue « aucun projet » de
+    « registre illisible »)."""
     try:
         rows = _run(conn, PROJETS_QUERY)
     except Exception as exc:  # noqa: BLE001
         _report(log, f"Registre des projets metier indisponible : {exc}")
-        return ()
-    return parse_projet_rows(rows)
+        return None
+    return tuple(parse_projet_rows(rows))
+
+
+def read_projets(conn, log: Log = None) -> tuple:
+    projets = read_projets_or_none(conn, log=log)
+    return () if projets is None else projets
 
 
 def list_visible(conn, log: Log = None) -> Optional[List[QgisProjectRow]]:

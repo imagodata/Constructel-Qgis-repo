@@ -1016,6 +1016,7 @@ class ConstructelBridgePlugin:
         # projet QGIS ouvert depuis `projet.qgis_projects` (mise a jour).
         self._projet_caps = NO_CAPABILITIES
         self._projets: tuple = ()
+        self._projets_unreadable = False   # 2.3 : lecture du registre en echec (filtre projets= ignore)
         # 2.1.1 : cles du catalogue lues depuis leur source de repli
         # (CATALOG_FALLBACKS), decidees une fois par connexion.
         self._catalog_fallbacks: frozenset = frozenset()
@@ -1054,6 +1055,10 @@ class ConstructelBridgePlugin:
         self._wizard_new_user = False   # premier setup : assistant pour un nouvel utilisateur
         self._home_dialog = None        # fenetre d'accueil ouverte (une seule a la fois)
         self._identity_refresh_pending = False   # assistant avec profil pas encore relu
+        # 2.3 : panneau Ressources (dock + fournisseur Processing « Constructel ») ;
+        # None si son installation a echoue (le Bridge demarre quand meme).
+        self._resources = None
+        self._resources_action = None
 
     # =====================================================================
     # QGIS Plugin lifecycle
@@ -1160,6 +1165,10 @@ class ConstructelBridgePlugin:
 
         self._toolbar_action = self.iface.addToolBarWidget(self._tool_button)
 
+        # 2.3 : panneau Ressources (catalogue Constructel), apres la barre
+        # d'outils ; jamais bloquant pour le reste du Bridge.
+        self._install_resources(plugin_icon, action_init_project)
+
         # Detecter install/mise a jour: mettre a jour la version stockee
         settings = QgsSettings()
         stored_version = settings.value("constructel_bridge/plugin_version", "")
@@ -1252,8 +1261,64 @@ class ConstructelBridgePlugin:
         # Revue 29/10 (I13) : differee, jamais dans initGui.
         self._schedule_startup_connection()
 
+    def _install_resources(self, plugin_icon, before_action) -> None:
+        """Dock « Ressources Constructel » et fournisseur Processing
+        « Constructel » (lot 2). Une erreur est journalisee : le Bridge
+        demarre sans le panneau."""
+        self._resources = None
+        self._resources_action = None
+        controller = None
+        try:
+            from .bridge_resources import ResourcesController
+
+            controller = ResourcesController(
+                self.iface, QgsApplication.qgisSettingsDirPath(), plugin_icon, self._log)
+            action = controller.install()
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Panneau Ressources indisponible : {exc}", Qgis.MessageLevel.Warning)
+            if controller is not None:
+                try:
+                    controller.unload()
+                except Exception:  # noqa: BLE001
+                    pass
+            return
+        self._resources = controller
+        self._resources_action = action
+        try:
+            self.iface.addPluginToDatabaseMenu("Constructel Bridge", action)
+            self._toolbar_menu.insertAction(before_action, action)
+            self.iface.addToolBarIcon(action)
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Panneau Ressources : entree de menu non posee ({exc})", Qgis.MessageLevel.Warning)
+
+    def _unload_resources(self) -> None:
+        controller, self._resources = self._resources, None
+        action, self._resources_action = self._resources_action, None
+        if action is not None:
+            for remove in (lambda: self.iface.removeToolBarIcon(action),
+                           lambda: self.iface.removePluginDatabaseMenu("Constructel Bridge", action)):
+                try:
+                    remove()
+                except Exception:  # noqa: BLE001
+                    pass
+        if controller is not None:
+            try:
+                controller.unload()
+            except Exception as exc:  # noqa: BLE001
+                self._log(f"Panneau Ressources non decharge : {exc}", Qgis.MessageLevel.Warning)
+
+    def _resources_identity(self):
+        """Projets metier de la session pour le filtre ``projets=`` du
+        catalogue, ou None sans identite (login partage, registre illisible) :
+        tout est alors propose."""
+        if (self._is_nominative_session() and self._projet_caps.registry
+                and not getattr(self, "_projets_unreadable", False)):
+            return frozenset(p.code for p in self._projets)
+        return None
+
     def unload(self):
         """Appele par QGIS a la desactivation du plugin."""
+        self._unload_resources()
         unregister_expressions()
         # Projet en base : sans le stockage, son URI serait prise pour un
         # chemin de fichier ; la disquette redevient « Enregistrer sous ».
@@ -2326,7 +2391,7 @@ class ConstructelBridgePlugin:
                 pass
 
         self._connected = True
-        self._reset_projet_registry()
+        self._reset_projet_registry(notify_resources=False)   # relu par _load_projet_registry
         self._auth_mode = AUTH_MODE_NOMINAL if nominal else AUTH_MODE_SHARED
         self._pg_login = login or ""
         self._ad_password = password if nominal else None
@@ -2608,28 +2673,50 @@ class ConstructelBridgePlugin:
         self._operators = usable_operators(registry, scope_codes)
         self._log("Operateurs utilisables : " + (", ".join(op.code for op in self._operators) or "aucun"))
 
-    def _reset_projet_registry(self) -> None:
+    def _reset_projet_registry(self, notify_resources: bool = True) -> None:
         """Oublie capacites, projets metier et sources de repli du catalogue
-        (deconnexion, avant connexion)."""
+        (deconnexion, avant connexion). 2.3 : le panneau Ressources repasse
+        sans identite (tout le catalogue proposé), sauf si la relecture du
+        registre suit aussitot (*notify_resources* faux)."""
         self._projet_caps = NO_CAPABILITIES
         self._projets = ()
+        self._projets_unreadable = False
         self._catalog_fallbacks = frozenset()
+        if notify_resources and self._resources is not None:
+            self._resources.set_identity(None)
 
     def _load_projet_registry(self) -> None:
         """Bridge 2.1 (spec § 7.1, § 7.2) : capacites du schema `projet`
         (une requete sur pg_catalog), puis, si le registre est lisible, les
         projets metier visibles (RLS). Jamais bloquant ni de boite : une base
         sans schema `projet` ou sans fonction du lot (b) masque seulement les
-        fonctionnalites ; le detail va au journal."""
-        self._reset_projet_registry()
-        if not self._conn or getattr(self._conn, "closed", False):
+        fonctionnalites ; le detail va au journal.
+
+        2.3 : a la fin, le panneau Ressources recoit l'identite (filtre
+        ``projets=``) puis relit le catalogue Constructel (QgsTask)."""
+        try:
+            self._reset_projet_registry(notify_resources=False)
+            if not self._conn or getattr(self._conn, "closed", False):
+                return
+            caps = qgis_store.read_capabilities(self._conn, log=self._log)
+            self._projet_caps = caps
+            if caps.registry:
+                projets = qgis_store.read_projets_or_none(self._conn, log=self._log)
+                self._projets_unreadable = projets is None
+                self._projets = projets or ()
+            self._log("Projets metier visibles : " + (", ".join(p.code for p in self._projets) or "aucun"))
+            self._load_catalog_sources()
+        finally:
+            self._notify_resources_connected()
+
+    def _notify_resources_connected(self) -> None:
+        if self._resources is None:
             return
-        caps = qgis_store.read_capabilities(self._conn, log=self._log)
-        self._projet_caps = caps
-        if caps.registry:
-            self._projets = tuple(qgis_store.read_projets(self._conn, log=self._log))
-        self._log("Projets metier visibles : " + (", ".join(p.code for p in self._projets) or "aucun"))
-        self._load_catalog_sources()
+        try:
+            self._resources.set_identity(self._resources_identity())
+            self._resources.request_sync("connect")
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Panneau Ressources : identite non appliquee ({exc})", Qgis.MessageLevel.Warning)
 
     def _load_catalog_sources(self) -> None:
         """2.1.1 : sources de repli du catalogue (zones gelees : vue
