@@ -33,8 +33,9 @@ import re
 import shutil
 import uuid
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Callable
 
 CATALOGUE_URL = os.environ.get("CONSTRUCTEL_RESOURCE_REPO_URL", "http://192.168.160.31:9080/")
 if not CATALOGUE_URL.endswith("/"):
@@ -418,3 +419,83 @@ def _remove(path: Path) -> None:
             shutil.rmtree(path, ignore_errors=True)
     except OSError:
         pass
+
+
+# --- Synchronisation (fetch injecté, sans Qt) --------------------------------
+
+METADATA_TIMEOUT = 5.0
+ZIP_TIMEOUT = 30.0
+MAX_METADATA_BYTES = 1024 * 1024
+
+_REASON_BY_CODE = {
+    "hash_mismatch": "hash",
+    "unsafe_path": "unsafe",
+    "duplicate_entry": "unsafe",
+    "bad_zip": "unsafe",
+    "too_large": "too_large",
+}
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    index: object  # CatalogueIndex | None
+    offline: bool
+    error: str
+    keep: dict = field(default_factory=dict)
+
+
+def _keep_of(index) -> dict:
+    if index is None:
+        return {}
+    return {e.entry.id: e.local_sha for e in index.entries if e.local_sha}
+
+
+def _failure_reason(exc: BaseException) -> str:
+    if isinstance(exc, CatalogueError):
+        return _REASON_BY_CODE.get(exc.code, "download")
+    if isinstance(exc, ValueError) and str(exc) == "too_large":
+        return "too_large"  # fetch_bytes : plafond de taille du zip
+    return "download"
+
+
+def sync_catalogue(root: Path, base_url: str, fetch: Callable, previous, now: str,
+                   is_cancelled: Callable = lambda: False) -> SyncResult:
+    """Lit metadata.ini puis, collection par collection, garde la copie
+    vérifiée ou télécharge et extrait le zip. Écrit l'index seulement si la
+    lecture va au bout ; ne purge rien (le contrôleur purge après avoir
+    rafraîchi le fournisseur). *fetch(url, timeout, max_bytes) -> bytes*."""
+    root = Path(root)
+    try:
+        text = fetch(base_url + "metadata.ini", METADATA_TIMEOUT, MAX_METADATA_BYTES).decode("utf-8")
+        entries, _rejected = parse_metadata(text)
+    except Exception as exc:  # noqa: BLE001 -- toute erreur = hors connexion
+        detail = str(exc) or exc.__class__.__name__
+        return SyncResult(previous, offline=True, error=detail, keep=_keep_of(previous))
+    previous_by_id = {e.entry.id: e for e in previous.entries} if previous is not None else {}
+    new_entries = []
+    for entry in entries:
+        if is_cancelled():
+            return SyncResult(previous, offline=False, error="cancelled", keep=_keep_of(previous))
+        if verified_copy(root, entry.id, entry.sha256) is not None:
+            new_entries.append(IndexEntry(entry, STATE_OK, "", entry.sha256, entry.version))
+            continue
+        target = copy_dir(root, entry.id, entry.sha256)
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)  # copie altérée : retéléchargée
+        try:
+            data = fetch(base_url + "collections/" + entry.id + ".zip", ZIP_TIMEOUT, MAX_ZIP_BYTES)
+            extract_verified(data, entry, root)
+            new_entries.append(IndexEntry(entry, STATE_OK, "", entry.sha256, entry.version))
+            continue
+        except Exception as exc:  # noqa: BLE001 -- une collection n'arrête pas les autres
+            reason = _failure_reason(exc)
+        prev = previous_by_id.get(entry.id)
+        if prev is not None and prev.local_sha and verified_copy(root, entry.id, prev.local_sha) is not None:
+            new_entries.append(IndexEntry(entry, STATE_KEPT, reason, prev.local_sha, prev.local_version))
+        else:
+            new_entries.append(IndexEntry(entry, STATE_UNAVAILABLE, reason, None, ""))
+    if is_cancelled():
+        return SyncResult(previous, offline=False, error="cancelled", keep=_keep_of(previous))
+    index = CatalogueIndex(read_at=now, source_url=base_url, entries=tuple(new_entries))
+    write_index(root, index)
+    return SyncResult(index, offline=False, error="", keep=_keep_of(index))
