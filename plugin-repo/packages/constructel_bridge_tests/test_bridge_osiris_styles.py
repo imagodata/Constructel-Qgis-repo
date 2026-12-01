@@ -1,12 +1,16 @@
 """Styles QML OSIRIS embarques (secours quand public.layer_styles n'a rien).
 
-Lecture statique, sans QGIS ni base. Le rendu reel est controle dans un vrai
-QGIS (banc PyQGIS du depot Farois, 19/11/2026). Ces garde-fous figent :
-  - aucune etiquette sur les couches OSIRIS (decision Simon du 19/11/2026) ;
+Copie conforme des styles/osiris_*.qml de Farois (maquette validee par Simon
+le 01/12/2026, Farois PR #1556). Lecture statique, sans QGIS ni base. Ces
+garde-fous figent :
+  - la palette OSIRIS : rouge #d62839 (gel), turquoise #00897b (chantiers,
+    phases), gris #8a8a8a (couches secondaires), aucune hachure ;
   - les zones gelees ne lisent que start_date / end_date : « statut_gel »
-    n'existe que dans la vue, la table osiris.frozen_zones ne l'a pas (le style
-    embarque filtrait dessus : rien n'etait dessine) ;
-  - les classes de fin de gel, identiques au QML de Farois (styles/).
+    n'existe que dans la vue, la table osiris.frozen_zones ne l'a pas (et la
+    vue osiris.v_frozen_zones_communs du repli n'a que les colonnes de base) ;
+  - gel en cours / gel a venir, chantiers en cours / a venir / urgent P1 ;
+  - etiquettes seulement sur les zones gelees et les chantiers, sous 1:5 000
+    (la regle « aucune etiquette » du 19/11/2026 est revisee le 01/12/2026).
 """
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -16,16 +20,52 @@ import pytest
 STYLES = Path(__file__).resolve().parents[1] / "constructel_bridge" / "styles"
 OSIRIS_QML = sorted(STYLES.glob("osiris_*.qml"))
 
+RED, TEAL, GREY = "214,40,57", "0,137,123", "138,138,138"
+LABELLED = {"osiris_frozen_zones", "osiris_worksites"}
+LAYER_RGB = {
+    "osiris_frozen_zones": RED,
+    "osiris_worksites": TEAL,
+    "osiris_phases_in_progress": TEAL,
+    "osiris_chantiers_autorises": GREY,
+    "osiris_chantiers_proches": GREY,
+    "osiris_conflits": GREY,
+    "osiris_deviations": GREY,
+    "osiris_events": GREY,
+    "osiris_hypercoordination": GREY,
+}
+
+
+def _opts(layer):
+    return {o.get("name"): o.get("value") for o in layer.iter("Option") if o.get("name")}
+
 
 def test_osiris_style_files_present():
     assert len(OSIRIS_QML) == 9
+    assert {p.stem for p in OSIRIS_QML} == set(LAYER_RGB)
 
 
 @pytest.mark.parametrize("qml", OSIRIS_QML, ids=lambda p: p.name)
-def test_osiris_style_has_no_labels(qml):
+def test_osiris_style_palette_without_hatching(qml):
     root = ET.parse(qml).getroot()
-    assert root.get("labelsEnabled") == "0"
-    assert root.find("labeling") is None
+    layers = list(root.find("renderer-v2").iter("layer"))
+    assert layers and "LinePatternFill" not in {la.get("class") for la in layers}
+    colours = [v for la in layers for k, v in _opts(la).items()
+               if k in ("color", "outline_color", "line_color")]
+    colours += [ts.get("textColor") for ts in root.iter("text-style")]
+    assert {",".join(c.split(",")[:3]) for c in colours} == {LAYER_RGB[qml.stem]}
+
+
+@pytest.mark.parametrize("qml", OSIRIS_QML, ids=lambda p: p.name)
+def test_osiris_labels_only_frozen_zones_and_worksites_below_5000(qml):
+    root = ET.parse(qml).getroot()
+    labeling = root.find("labeling")
+    if qml.stem not in LABELLED:
+        assert root.get("labelsEnabled") == "0"
+        assert labeling is None
+        return
+    assert root.get("labelsEnabled") == "1"
+    rules = list(labeling.iter("rule"))
+    assert rules and all(r.get("scalemaxdenom") == "5000" for r in rules)
 
 
 def test_frozen_zones_style_reads_only_dates():
@@ -37,17 +77,28 @@ def test_frozen_zones_style_reads_only_dates():
 
 def test_frozen_zones_style_classes():
     root = ET.parse(STYLES / "osiris_frozen_zones.qml").getroot()
-    rules = {r.get("label"): r for r in root.iter("rule") if r.get("symbol") is not None}
-    assert list(rules) == [
-        "Gel à venir (pas encore commencé)",
-        "Fin du gel dans moins de 3 mois",
-        "Fin du gel dans 3 à 12 mois",
-        "Fin du gel dans 1 à 2 ans",
-        "Fin du gel dans plus de 2 ans",
-        "Fin du gel inconnue",
-        "Gel expiré (masqué par défaut)",
-    ]
-    unchecked = [lab for lab, r in rules.items() if r.get("checkstate") == "0"]
-    assert unchecked == ["Gel expiré (masqué par défaut)"]
-    symbols = {s.get("name") for s in root.find("renderer-v2").find("symbols")}
-    assert {r.get("symbol") for r in rules.values()} <= symbols
+    rules = root.find("renderer-v2/rules").findall("rule")
+    assert [r.get("label") for r in rules] == ["Gel en cours", "Gel à venir"]
+    symbols = {s.get("name"): s for s in root.find("renderer-v2/symbols")}
+    en_cours = _opts(symbols[rules[0].get("symbol")].find("layer"))
+    a_venir = _opts(symbols[rules[1].get("symbol")].find("layer"))
+    assert en_cours["color"] == f"{RED},38" and en_cours["outline_style"] == "solid"
+    assert a_venir["style"] == "no" and a_venir["outline_style"] == "dash"
+
+
+def test_worksites_style_period_and_p1():
+    root = ET.parse(STYLES / "osiris_worksites.qml").getroot()
+    top = root.find("renderer-v2/rules").findall("rule")
+    assert [r.get("label") for r in top] == ["En cours", "À venir", "Urgent P1"]
+    assert top[2].get("filter") == "\"urgence\" = 'P1'"
+    assert len(top[2].findall("rule")) == 2
+    assert not any("procedure" in r.get("filter", "") for r in root.find("renderer-v2").iter("rule"))
+    symbols = {s.get("name") for s in root.find("renderer-v2/symbols")}
+    refs = [r.get("symbol") for r in root.find("renderer-v2/rules").iter("rule") if r.get("symbol")]
+    assert len(refs) == len(set(refs)) == 4 and set(refs) <= symbols
+
+
+def test_phases_style_only_in_execution():
+    root = ET.parse(STYLES / "osiris_phases_in_progress.qml").getroot()
+    rules = list(root.find("renderer-v2/rules").iter("rule"))
+    assert [r.get("filter") for r in rules] == ["\"status_fr\" = 'En exécution'"]

@@ -9,72 +9,26 @@
     Les anciennes categories OSIRIS / OSIRIS_LIGHT / URGENCE etaient le
     vocabulaire des dossiers Farois (chantier.*), jamais present ici.
   -->
-  <renderer-v2 type="categorizedSymbol" attr="procedure" symbollevels="0" enableorderby="0">
-    <categories>
-      <category value="A" symbol="0" label="A — Autorisation" render="true"/>
-      <category value="E" symbol="2" label="E — Exemption (OSIRIS Light)" render="true"/>
-      <category value="PCA" symbol="1" label="PCA — Programmation + CA" render="true"/>
-      <category value="CA" symbol="3" label="CA — Coordination + Autorisation" render="true"/>
-      <category value="" symbol="4" label="Autre / non renseigné" render="true"/>
-    </categories>
+  <renderer-v2 type="singleSymbol" symbollevels="0" enableorderby="0" forceraster="0">
+    <!-- Rendu du 01/12/2026 (maquette validee par Simon) : remplace la
+         description du rendu donnee en tete de fichier. Palette OSIRIS
+         distincte de celle du reseau operateur : rouge #d62839 = gel, turquoise
+         #00897b = chantier, gris #8a8a8a = couches secondaires ; aucune
+         hachure. Test : tests/unit/test_osiris_styles_lisibles.py. -->
+    <!-- Couche secondaire : contour gris fin, sans fond. -->
     <symbols>
-      <!-- A (autorisation): vert -->
-      <symbol type="fill" name="0" alpha="0.5">
-        <layer class="SimpleFill" enabled="1">
+      <!-- 0 : contour gris 0,3 mm, sans fond -->
+      <symbol type="fill" name="0" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleFill" enabled="1" locked="0" pass="0">
           <Option type="Map">
-            <Option type="QString" name="color" value="50,180,50,80"/>
-            <Option type="QString" name="outline_color" value="30,140,30,200"/>
-            <Option type="QString" name="outline_width" value="0.5"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- PCA: bleu -->
-      <symbol type="fill" name="1" alpha="0.5">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="50,100,200,80"/>
-            <Option type="QString" name="outline_color" value="30,70,180,200"/>
-            <Option type="QString" name="outline_width" value="0.5"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- E (exemption, OSIRIS Light): jaune-vert -->
-      <symbol type="fill" name="2" alpha="0.5">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="180,200,50,80"/>
-            <Option type="QString" name="outline_color" value="140,160,30,200"/>
-            <Option type="QString" name="outline_width" value="0.4"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- CA (coordination + autorisation): violet -->
-      <symbol type="fill" name="3" alpha="0.5">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="150,80,190,70"/>
-            <Option type="QString" name="outline_color" value="110,50,150,200"/>
-            <Option type="QString" name="outline_width" value="0.6"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- Autre: gris -->
-      <symbol type="fill" name="4" alpha="0.4">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="160,160,160,60"/>
-            <Option type="QString" name="outline_color" value="120,120,120,150"/>
+            <Option type="QString" name="color" value="138,138,138,0"/>
+            <Option type="QString" name="joinstyle" value="bevel"/>
+            <Option type="QString" name="offset" value="0,0"/>
+            <Option type="QString" name="outline_color" value="138,138,138,255"/>
+            <Option type="QString" name="outline_style" value="solid"/>
             <Option type="QString" name="outline_width" value="0.3"/>
             <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
+            <Option type="QString" name="style" value="no"/>
           </Option>
         </layer>
       </symbol>

@@ -10,64 +10,26 @@
       200-500m : jaune
       > 500m   : vert (eloigne)
   -->
-  <renderer-v2 type="graduatedSymbol" attr="dist_reseau_m" symbollevels="0"
-               graduatedMethod="GraduatedColor">
-    <ranges>
-      <range lower="0" upper="50" symbol="0" label="&lt; 50m (impact direct)" render="true"/>
-      <range lower="50" upper="200" symbol="1" label="50 — 200m" render="true"/>
-      <range lower="200" upper="500" symbol="2" label="200 — 500m" render="true"/>
-      <range lower="500" upper="99999" symbol="3" label="&gt; 500m" render="true"/>
-    </ranges>
+  <renderer-v2 type="singleSymbol" symbollevels="0" enableorderby="0" forceraster="0">
+    <!-- Rendu du 01/12/2026 (maquette validee par Simon) : remplace la
+         description du rendu donnee en tete de fichier. Palette OSIRIS
+         distincte de celle du reseau operateur : rouge #d62839 = gel, turquoise
+         #00897b = chantier, gris #8a8a8a = couches secondaires ; aucune
+         hachure. Test : tests/unit/test_osiris_styles_lisibles.py. -->
+    <!-- Couche secondaire : contour gris fin, sans fond. -->
     <symbols>
-      <!-- < 50m: rouge -->
-      <symbol type="fill" name="0" alpha="0.6">
-        <layer class="SimpleFill" enabled="1">
+      <!-- 0 : contour gris 0,3 mm, sans fond -->
+      <symbol type="fill" name="0" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleFill" enabled="1" locked="0" pass="0">
           <Option type="Map">
-            <Option type="QString" name="color" value="220,50,50,90"/>
-            <Option type="QString" name="outline_color" value="180,20,20,220"/>
+            <Option type="QString" name="color" value="138,138,138,0"/>
+            <Option type="QString" name="joinstyle" value="bevel"/>
+            <Option type="QString" name="offset" value="0,0"/>
+            <Option type="QString" name="outline_color" value="138,138,138,255"/>
             <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="0.6"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- 50-200m: orange -->
-      <symbol type="fill" name="1" alpha="0.5">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,160,30,70"/>
-            <Option type="QString" name="outline_color" value="220,120,0,200"/>
-            <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="0.5"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- 200-500m: jaune -->
-      <symbol type="fill" name="2" alpha="0.4">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,220,50,50"/>
-            <Option type="QString" name="outline_color" value="200,170,0,180"/>
-            <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="0.4"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-      <!-- > 500m: vert -->
-      <symbol type="fill" name="3" alpha="0.3">
-        <layer class="SimpleFill" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="color" value="50,180,80,40"/>
-            <Option type="QString" name="outline_color" value="30,140,50,150"/>
-            <Option type="QString" name="outline_style" value="dash"/>
             <Option type="QString" name="outline_width" value="0.3"/>
             <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
+            <Option type="QString" name="style" value="no"/>
           </Option>
         </layer>
       </symbol>

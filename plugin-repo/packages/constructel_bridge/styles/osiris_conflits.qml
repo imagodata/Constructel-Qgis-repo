@@ -10,104 +10,29 @@
       VIGILANCE    : jaune transparent
       INFO         : gris leger
   -->
-  <renderer-v2 type="RuleRenderer" symbollevels="0" enableorderby="1" forceraster="0">
-    <rules key="{root}">
-
-      <rule key="{conf-bloquant}" filter="&quot;severite&quot; = 'BLOQUANT'" label="BLOQUANT — gel actif" symbol="0"
-            description="Zone gelee active, travaux reseau bloques">
-      </rule>
-
-      <rule key="{conf-risque}" filter="&quot;severite&quot; = 'A_RISQUE'" label="A RISQUE — chevauchement temporel" symbol="1"
-            description="Chevauchement dates WYRE/OSIRIS">
-      </rule>
-
-      <rule key="{conf-vigilance}" filter="&quot;severite&quot; = 'VIGILANCE'" label="VIGILANCE — gel expire &lt;30j" symbol="2"
-            description="Gel expire depuis moins de 30 jours">
-      </rule>
-
-      <rule key="{conf-info}" filter="&quot;severite&quot; = 'INFO'" label="INFO" symbol="3"
-            description="Conflit informatif, pas de blocage">
-      </rule>
-
-    </rules>
+  <renderer-v2 type="singleSymbol" symbollevels="0" enableorderby="0" forceraster="0">
+    <!-- Rendu du 01/12/2026 (maquette validee par Simon) : remplace la
+         description du rendu donnee en tete de fichier. Palette OSIRIS
+         distincte de celle du reseau operateur : rouge #d62839 = gel, turquoise
+         #00897b = chantier, gris #8a8a8a = couches secondaires ; aucune
+         hachure. Test : tests/unit/test_osiris_styles_lisibles.py. -->
+    <!-- Couche secondaire : contour gris fin, sans fond. -->
     <symbols>
-
-      <!-- BLOQUANT: rouge plein + hachures -->
-      <symbol type="fill" name="0" alpha="1" clip_to_extent="1">
+      <!-- 0 : contour gris 0,3 mm, sans fond -->
+      <symbol type="fill" name="0" alpha="1" clip_to_extent="1" force_rhr="0">
         <layer class="SimpleFill" enabled="1" locked="0" pass="0">
           <Option type="Map">
-            <Option type="QString" name="color" value="220,30,30,100"/>
-            <Option type="QString" name="outline_color" value="180,0,0,255"/>
+            <Option type="QString" name="color" value="138,138,138,0"/>
+            <Option type="QString" name="joinstyle" value="bevel"/>
+            <Option type="QString" name="offset" value="0,0"/>
+            <Option type="QString" name="outline_color" value="138,138,138,255"/>
             <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="1.0"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-        <layer class="LinePatternFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="angle" value="45"/>
-            <Option type="QString" name="color" value="180,0,0,160"/>
-            <Option type="QString" name="distance" value="3"/>
-            <Option type="QString" name="distance_unit" value="MM"/>
-            <Option type="QString" name="line_width" value="0.5"/>
-            <Option type="QString" name="line_width_unit" value="MM"/>
-          </Option>
-        </layer>
-      </symbol>
-
-      <!-- A_RISQUE: orange hachure -->
-      <symbol type="fill" name="1" alpha="1" clip_to_extent="1">
-        <layer class="SimpleFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,140,0,70"/>
-            <Option type="QString" name="outline_color" value="220,100,0,220"/>
-            <Option type="QString" name="outline_style" value="solid"/>
-            <Option type="QString" name="outline_width" value="0.7"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-        <layer class="LinePatternFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="angle" value="135"/>
-            <Option type="QString" name="color" value="220,100,0,120"/>
-            <Option type="QString" name="distance" value="4"/>
-            <Option type="QString" name="distance_unit" value="MM"/>
-            <Option type="QString" name="line_width" value="0.4"/>
-            <Option type="QString" name="line_width_unit" value="MM"/>
-          </Option>
-        </layer>
-      </symbol>
-
-      <!-- VIGILANCE: jaune transparent -->
-      <symbol type="fill" name="2" alpha="1" clip_to_extent="1">
-        <layer class="SimpleFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="color" value="255,220,50,50"/>
-            <Option type="QString" name="outline_color" value="200,170,0,180"/>
-            <Option type="QString" name="outline_style" value="dash"/>
-            <Option type="QString" name="outline_width" value="0.5"/>
-            <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
-          </Option>
-        </layer>
-      </symbol>
-
-      <!-- INFO: gris leger -->
-      <symbol type="fill" name="3" alpha="1" clip_to_extent="1">
-        <layer class="SimpleFill" enabled="1" locked="0" pass="0">
-          <Option type="Map">
-            <Option type="QString" name="color" value="160,160,160,30"/>
-            <Option type="QString" name="outline_color" value="120,120,120,120"/>
-            <Option type="QString" name="outline_style" value="dot"/>
             <Option type="QString" name="outline_width" value="0.3"/>
             <Option type="QString" name="outline_width_unit" value="MM"/>
-            <Option type="QString" name="style" value="solid"/>
+            <Option type="QString" name="style" value="no"/>
           </Option>
         </layer>
       </symbol>
-
     </symbols>
   </renderer-v2>
 

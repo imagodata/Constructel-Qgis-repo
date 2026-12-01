@@ -5,37 +5,27 @@
     Couche source: osiris.deviations
     Style: lignes jaune-orange epaisses pointillees
   -->
-  <renderer-v2 type="singleSymbol" symbollevels="0">
+  <renderer-v2 type="singleSymbol" symbollevels="0" enableorderby="0" forceraster="0">
+    <!-- Rendu du 01/12/2026 (maquette validee par Simon) : remplace la
+         description du rendu donnee en tete de fichier. Palette OSIRIS
+         distincte de celle du reseau operateur : rouge #d62839 = gel, turquoise
+         #00897b = chantier, gris #8a8a8a = couches secondaires ; aucune
+         hachure. Test : tests/unit/test_osiris_styles_lisibles.py. -->
+    <!-- Couche secondaire : trait gris fin en tirets. -->
     <symbols>
-      <symbol type="line" name="0" alpha="0.8">
-        <layer class="SimpleLine" enabled="1">
+      <!-- 0 : trait gris 0,3 mm en tirets -->
+      <symbol type="line" name="0" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
           <Option type="Map">
-            <Option type="QString" name="line_color" value="255,180,30,200"/>
-            <Option type="QString" name="line_style" value="dash"/>
-            <Option type="QString" name="line_width" value="1.2"/>
-            <Option type="QString" name="line_width_unit" value="MM"/>
-            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="capstyle" value="flat"/>
             <Option type="QString" name="joinstyle" value="round"/>
+            <Option type="QString" name="line_color" value="138,138,138,255"/>
+            <Option type="QString" name="line_style" value="dash"/>
+            <Option type="QString" name="line_width" value="0.3"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="offset" value="0"/>
+            <Option type="QString" name="offset_unit" value="MM"/>
           </Option>
-        </layer>
-        <!-- Fleches directionnelles -->
-        <layer class="MarkerLine" enabled="1">
-          <Option type="Map">
-            <Option type="QString" name="interval" value="15"/>
-            <Option type="QString" name="interval_unit" value="MM"/>
-            <Option type="QString" name="placement" value="interval"/>
-          </Option>
-          <symbol type="marker" name="@0@1" alpha="0.7">
-            <layer class="SimpleMarker" enabled="1">
-              <Option type="Map">
-                <Option type="QString" name="name" value="arrowhead"/>
-                <Option type="QString" name="color" value="255,160,20,180"/>
-                <Option type="QString" name="size" value="3"/>
-                <Option type="QString" name="size_unit" value="MM"/>
-                <Option type="QString" name="angle" value="0"/>
-              </Option>
-            </layer>
-          </symbol>
         </layer>
       </symbol>
     </symbols>
