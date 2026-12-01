@@ -9,6 +9,7 @@ import importlib
 import importlib.util
 import io
 import json
+import sys
 import warnings
 import zipfile
 from pathlib import Path
@@ -165,12 +166,19 @@ def test_url_catalogue_identique_a_resource_sharing(monkeypatch):
         "CONSTRUCTEL_RESOURCE_REPO_URL", "http://192.168.160.31:9080/")
     assert _env_default("bridge_resources_catalog.py", "CATALOGUE_URL") == _env_default(
         "bridge_onboarding.py", "RESOURCE_SHARING_REPO_URL")
+    # copie isolée du module (jamais reload de cat : les autres tests gardent ses objets)
+    def fresh_url():
+        spec = importlib.util.spec_from_file_location(
+            "bridge_resources_catalog_url_probe", PLUGIN_DIR / "bridge_resources_catalog.py")
+        module = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, spec.name, module)  # dataclasses relit sys.modules
+        spec.loader.exec_module(module)
+        return module.CATALOGUE_URL
+
     monkeypatch.delenv("CONSTRUCTEL_RESOURCE_REPO_URL", raising=False)
-    assert importlib.reload(cat).CATALOGUE_URL == "http://192.168.160.31:9080/"
+    assert fresh_url() == "http://192.168.160.31:9080/"
     monkeypatch.setenv("CONSTRUCTEL_RESOURCE_REPO_URL", "http://exemple.invalid/repo")
-    assert importlib.reload(cat).CATALOGUE_URL == "http://exemple.invalid/repo/"
-    monkeypatch.delenv("CONSTRUCTEL_RESOURCE_REPO_URL")
-    importlib.reload(cat)
+    assert fresh_url() == "http://exemple.invalid/repo/"
 
 
 # --- Task 2 : extraction sûre, index, purge ----------------------------------
