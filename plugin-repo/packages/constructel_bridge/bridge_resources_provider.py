@@ -15,7 +15,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
-from dataclasses import dataclass
 
 from qgis.core import (
     Qgis,
@@ -25,17 +24,12 @@ from qgis.core import (
     QgsProcessingProvider,
 )
 
-from .bridge_resources_catalog import tree_content_sha256
+from .bridge_resources_catalog import CollectionLoad, tree_content_sha256
+
+__all__ = ["CollectionLoad", "ConstructelProvider", "PROVIDER_ID", "load_script_algorithms"]
 
 PROVIDER_ID = "constructel"
 TAG = "Constructel Bridge"
-
-
-@dataclass(frozen=True)
-class CollectionLoad:
-    algorithm_ids: tuple
-    display_names: tuple
-    errors: tuple
 
 
 def _log(message: str) -> None:

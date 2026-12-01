@@ -514,6 +514,15 @@ def visible_for(entry: CatalogueEntry, projet_codes) -> bool:
 
 
 @dataclass(frozen=True)
+class CollectionLoad:
+    """Bilan du chargement d'une collection par le fournisseur (données
+    pures : le modèle du dock le lit sans Qt)."""
+    algorithm_ids: tuple
+    display_names: tuple
+    errors: tuple
+
+
+@dataclass(frozen=True)
 class LoadableCollection:
     entry: CatalogueEntry
     path: Path
