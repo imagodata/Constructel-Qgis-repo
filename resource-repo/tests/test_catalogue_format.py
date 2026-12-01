@@ -9,6 +9,8 @@ import importlib.util
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import zipfile
 
 import pytest
 
@@ -162,3 +164,47 @@ def test_projets_format():
         if value is not None:
             assert re.fullmatch(r"[A-Z0-9_]+(,[A-Z0-9_]+)*", value), name
     assert metadata()["asbuilt_depth_geocoder"].get("projets") == "GOFIBER"
+
+
+# --- Task 3 : zips construits par le serveur -------------------------------
+
+BUILD_SCRIPT = ROOT.parent / "scripts" / "build_resource_zips.sh"
+
+
+def _build_server_zips(tmp_path, with_cache=False):
+    """Rejoue scripts/build_resource_zips.sh (lancé par le hook post-receive)
+    sur une copie du catalogue, sans les zips déjà présents."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(BUILD_SCRIPT, tmp_path / "scripts" / BUILD_SCRIPT.name)
+    shutil.copytree(
+        ROOT,
+        tmp_path / "resource-repo",
+        ignore=shutil.ignore_patterns("*.zip", "__pycache__", "tests"),
+    )
+    if with_cache:
+        cache = tmp_path / "resource-repo/collections/asbuilt_depth_geocoder/processing/__pycache__"
+        cache.mkdir()
+        (cache / "x.cpython-311.pyc").write_bytes(b"synthetic")
+    subprocess.run(
+        ["bash", str(tmp_path / "scripts" / BUILD_SCRIPT.name)],
+        check=True,
+        capture_output=True,
+    )
+    return tmp_path / "resource-repo" / "collections"
+
+
+def test_build_zips_ignore_caches(tmp_path):
+    collections = _build_server_zips(tmp_path, with_cache=True)
+    with zipfile.ZipFile(collections / "asbuilt_depth_geocoder.zip") as archive:
+        names = archive.namelist()
+    assert names
+    assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
+
+
+@pytest.mark.parametrize("name", PROCESSING)
+def test_zip_serveur_meme_empreinte(tmp_path, name):
+    collections = _build_server_zips(tmp_path)
+    with zipfile.ZipFile(collections / f"{name}.zip") as archive:
+        files = sorted(n for n in archive.namelist() if not n.endswith("/"))
+        archive.extractall(tmp_path / "x")
+    assert pc.content_sha256(tmp_path / "x", files) == metadata()[name]["sha256"]

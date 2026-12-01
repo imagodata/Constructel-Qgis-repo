@@ -33,8 +33,10 @@ for d in sorted(existing_dirs):
     print(f'Zipping collection: {d}')
     with zipfile.ZipFile(zipname, 'w', zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk(d):
-            for f in files:
-                if f == '.gitkeep':
+            # Caches Python : jamais dans un zip (empreinte sha256 de metadata.ini)
+            dirs[:] = sorted(x for x in dirs if x != '__pycache__')
+            for f in sorted(files):
+                if f == '.gitkeep' or f.endswith('.pyc'):
                     continue
                 filepath = os.path.join(root, f)
                 arcname = os.path.relpath(filepath, d)
