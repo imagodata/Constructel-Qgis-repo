@@ -149,3 +149,12 @@ def test_modele_qui_appelle_un_algorithme_absent():
     assert rm.missing_algorithms(["constructel:x", "native:buffer", "constructel:x"],
                                  frozenset({"native:buffer"})) == ["constructel:x"]
     assert rm.missing_algorithms([], frozenset()) == []
+
+
+def test_ligne_catalogue_hors_plage_qgis(tmp_path):
+    e = cat.CatalogueEntry("atlas", "Atlas", "1.2.0", "1" * 64, (), "", "3.44", "4.99")
+    index = idx("2026-12-01T14:32:00+01:00", cat.IndexEntry(e, "ok", "", "1" * 64, "1.2.0"))
+    (row_,) = rm.catalogue_rows(index, str(tmp_path), {}, {}, frozenset(), None, 32800).rows
+    assert (row_.state, row_.reason, row_.required_qgis) == ("unavailable", "qgis_version", "3.44 – 4.99")
+    (ok,) = rm.catalogue_rows(index, str(tmp_path), {}, {}, frozenset(), None, 34400).rows
+    assert ok.state == "ok"

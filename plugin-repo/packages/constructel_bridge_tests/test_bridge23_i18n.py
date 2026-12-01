@@ -35,7 +35,7 @@ KEYS_23 = [
     "res.duplicate_help_rs", "res.duplicate_help_folder", "res.run", "res.more", "res.view_code", "res.details",
     "res.details_title", "res.details_version", "res.details_sha", "res.details_source", "res.details_copy",
     "res.details_algorithms", "res.details_files", "res.details_binary", "res.kind_script", "res.kind_model",
-    "res.missing_algorithms", "res.processing_unavailable",
+    "res.missing_algorithms", "res.processing_unavailable", "res.state_qgis_version",
 ]
 MODULES_23 = ["bridge_resources.py", "bridge_resources_dock.py", "bridge_resources_provider.py"]
 PURE_MODULES_23 = ["bridge_resources_catalog.py", "bridge_resources_model.py"]

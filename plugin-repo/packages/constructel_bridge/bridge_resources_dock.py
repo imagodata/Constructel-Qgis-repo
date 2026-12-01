@@ -88,6 +88,8 @@ def state_label(row) -> str:
         return tr("res.state_unavailable_altered")
     if row.reason == "load_error":
         return tr("res.state_load_error")
+    if row.reason == "qgis_version":
+        return tr("res.state_qgis_version", version=row.required_qgis)
     return tr("res.state_unavailable_download")
 
 

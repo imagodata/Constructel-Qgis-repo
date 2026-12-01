@@ -489,3 +489,84 @@ def test_connexion_pose_l_identite_puis_lit_le_catalogue(bp18, monkeypatch):
     calls.clear()
     plugin._reset_projet_registry()
     assert calls == [("identity", None)]
+
+
+def test_registre_des_projets_illisible_identite_none(bp18, monkeypatch):
+    # Revue finale I1 : lecture des projets métier en échec -> sans identité
+    # (tout est proposé), jamais frozenset() qui masquerait les collections projets=.
+    plugin = bp18.ConstructelBridgePlugin(object())
+    calls = []
+
+    class Fake:
+        def set_identity(self, codes):
+            calls.append(codes)
+
+        def request_sync(self, reason):
+            return True
+
+    class Conn:
+        closed = False
+
+    def failing_query(conn, query, *args):
+        raise RuntimeError("registre des projets metier en panne")
+
+    monkeypatch.setattr(bp18.qgis_store, "read_capabilities", lambda conn, log=None: pj.ProjetCapabilities(registry=True))
+    monkeypatch.setattr(bp18.qgis_store, "_run", failing_query)
+    monkeypatch.setattr(plugin, "_load_catalog_sources", lambda: None)
+    plugin._resources = Fake()
+    plugin._conn = Conn()
+    plugin._connected = True
+    plugin._auth_mode = "nominal"
+    plugin._pg_login = "jdoe"
+    plugin._load_projet_registry()
+    assert plugin._projets == () and calls == [None]
+
+
+def test_lecture_sans_changement_ne_recharge_pas_le_fournisseur(ctl, tmp_path, monkeypatch):
+    # Revue finale I2 : recharger réexécute tous les scripts et repeuple la boîte à outils.
+    prepare_copy(tmp_path)
+    ctl.install()
+    refreshes = []
+    real_refresh = ctl._provider.refreshAlgorithms
+    monkeypatch.setattr(ctl._provider, "refreshAlgorithms", lambda: (refreshes.append(1), real_refresh()))
+    same = FakeFetch({BASE + "metadata.ini": metadata(("geo", "1.5.0", SHA_A, ""))})
+    monkeypatch.setattr(diag, "fetch_bytes", same)
+    assert ctl.request_sync("refresh") is True and ctl.request_sync("refresh") is True
+    ctl.set_identity(frozenset({"ORFEO"}))     # collection sans projets= : plan inchangé
+    assert refreshes == []
+    changed = FakeFetch({BASE + "metadata.ini": metadata(("geo", "1.6.0", SHA_A2, "")),
+                         BASE + "collections/geo.zip": make_zip(FILES_A2)})
+    monkeypatch.setattr(diag, "fetch_bytes", changed)
+    assert ctl.request_sync("refresh") is True
+    assert refreshes == [1] and [a.name() for a in ctl._provider.algorithms()] == ["geocode_asbuilt_depth"]
+
+
+def test_collection_hors_plage_qgis_non_chargee(ctl, tmp_path, monkeypatch):
+    from qgis.core import Qgis
+
+    monkeypatch.setattr(Qgis, "QGIS_VERSION_INT", 32800)
+    root = root_of(tmp_path)
+    entry = cat.CatalogueEntry("geo", "geo", "1.5.0", SHA_A, (), "", "3.44", "4.99")
+    cat.extract_verified(make_zip(FILES_A), entry, root)
+    cat.write_index(root, cat.CatalogueIndex("2026-12-01T14:32:00+01:00", BASE,
+                                             (cat.IndexEntry(entry, cat.STATE_OK, "", SHA_A, "1.5.0"),)))
+    ctl.install()
+    assert ctl._provider.algorithms() == []
+    item = ctl._dock._tree.topLevelItem(0).child(0)
+    assert "3.44" in item.text(2)
+
+
+def test_dock_cache_meme_si_qgis_l_affiche_en_l_ajoutant(res, tmp_path, monkeypatch):
+    # Revue finale I4 : QgisApp::addDockWidget appelle show() ; le dock reste caché à l'installation.
+    monkeypatch.setattr(diag, "fetch_bytes", boom)
+
+    class ShowingIface(Iface):
+        def addDockWidget(self, area, dock):
+            super().addDockWidget(area, dock)
+            dock.show()
+
+    controller = res.ResourcesController(ShowingIface(), str(tmp_path), None, lambda m: None, clock=Clock(),
+                                         run_task=sync_run)
+    controller.install()
+    assert controller._dock.hidden is True
+    controller.unload()

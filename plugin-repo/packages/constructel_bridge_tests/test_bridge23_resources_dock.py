@@ -252,3 +252,10 @@ def test_libelles_d_etat_litteraux():
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "tr":
             assert node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str), \
                 ast.dump(node)
+
+
+def test_libelle_hors_plage_qgis(dock):
+    import dataclasses
+
+    r = dataclasses.replace(row(state="unavailable", reason="qgis_version"), required_qgis="3.44 – 4.99")
+    assert dock.state_label(r) == dock.tr("res.state_qgis_version", version="3.44 – 4.99")

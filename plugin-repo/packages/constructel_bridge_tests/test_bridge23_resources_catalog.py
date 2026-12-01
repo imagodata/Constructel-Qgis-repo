@@ -354,3 +354,45 @@ def test_purge_garde_les_versions_indexees(tmp_path):
 
 def test_catalogue_root():
     assert cat.catalogue_root("/profil") == Path("/profil/constructel_bridge/resources/catalogue")
+
+
+# --- Revue finale I3 : plage de versions QGIS de la collection ----------------
+
+
+def test_parse_metadata_lit_la_plage_de_versions_qgis():
+    entries, _ = cat.parse_metadata(REAL_METADATA_TEXT)
+    atlas = next(e for e in entries if e.id == "layers_to_atlas")
+    assert (atlas.qgis_min, atlas.qgis_max) == ("3.44", "4.99")
+
+
+@pytest.mark.parametrize("qmin, qmax, version, ok", [
+    ("3.44", "4.99", 32800, False), ("3.44", "4.99", 34400, True), ("3.44", "4.99", 34412, True),
+    ("3.44", "4.99", 49900, True), ("3.28", "3.99", 40000, False), ("", "", 32800, True),
+    ("pas une version", "", 32800, True), ("3.28", "4.99", None, True),
+])
+def test_version_qgis_supportee(qmin, qmax, version, ok):
+    entry = cat.CatalogueEntry("a", "A", "1", "1" * 64, (), "", qmin, qmax)
+    assert cat.qgis_version_supported(entry, version) is ok
+
+
+def test_index_aller_retour_avec_plage_et_ancien_index_sans_plage(tmp_path):
+    e = cat.CatalogueEntry("a", "A", "1", "1" * 64, (), "", "3.44", "4.99")
+    index = make_index(cat.IndexEntry(e, cat.STATE_OK, "", e.sha256, "1"))
+    cat.write_index(tmp_path, index)
+    assert cat.read_index(tmp_path) == index
+    data = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    for item in data["collections"]:
+        del item["qgis_min"], item["qgis_max"]
+    (tmp_path / "index.json").write_text(json.dumps(data), encoding="utf-8")
+    assert cat.read_index(tmp_path).entries[0].entry.qgis_min == ""
+
+
+def test_plan_loading_ecarte_une_collection_hors_de_sa_plage_qgis(tmp_path):
+    files = {"processing/a.py": b"x = 1\n"}
+    data = make_zip(files)
+    entry = cat.CatalogueEntry("atlas", "Atlas", "1.2.0", sha_of(files), (), "", "3.44", "4.99")
+    cat.extract_verified(data, entry, tmp_path)
+    index = make_index(cat.IndexEntry(entry, cat.STATE_OK, "", entry.sha256, "1.2.0"))
+    assert cat.plan_loading(index, tmp_path, None, 32800) == ([], {})
+    assert [c.entry.id for c in cat.plan_loading(index, tmp_path, None, 34400)[0]] == ["atlas"]
+    assert [c.entry.id for c in cat.plan_loading(index, tmp_path, None)[0]] == ["atlas"]

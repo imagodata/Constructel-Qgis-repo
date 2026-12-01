@@ -17,7 +17,7 @@ import time
 from datetime import datetime
 from typing import Callable, Optional
 
-from qgis.core import QgsApplication, QgsProcessingModelAlgorithm
+from qgis.core import Qgis, QgsApplication, QgsProcessingModelAlgorithm
 from qgis.PyQt.QtCore import Qt
 
 from . import bridge_diagnostic
@@ -77,6 +77,13 @@ def _resource_sharing_installed() -> bool:
         return False
 
 
+def _qgis_version():
+    try:
+        return int(Qgis.QGIS_VERSION_INT)
+    except Exception:  # noqa: BLE001 -- version illisible : aucune collection écartée
+        return None
+
+
 def _registry():
     return QgsApplication.processingRegistry()
 
@@ -104,6 +111,7 @@ class ResourcesController:
         self._task = None
         self._identity = None
         self._altered: dict = {}
+        self._plan_key = None   # collections et versions chargées : rien à recharger si inchangé
         self._provider = None   # référence forte : QGIS plante si le fournisseur Python est collecté
         self._dock = None
         self._unloaded = False
@@ -116,8 +124,11 @@ class ResourcesController:
         self._index = read_index(self._root)
         self._dock = ResourcesDock(self._iface.mainWindow(), lambda: self.request_sync("refresh"),
                                    self.run, self.details)
-        self._dock.hide()
+        # QgisApp::addDockWidget affiche le dock : caché APRÈS l'ajout (QGIS
+        # rétablit ensuite l'état mémorisé sous DOCK_OBJECT_NAME), puis seulement
+        # branché sur visibilityChanged (pas de lecture à l'installation).
         self._iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock)
+        self._dock.hide()
         self._dock.visibilityChanged.connect(self._on_visibility)
         provider = ConstructelProvider(self._icon)
         self._apply_plan(provider)
@@ -227,29 +238,35 @@ class ResourcesController:
         proposé) ; recharge le fournisseur sans réseau si le filtre change."""
         if projet_codes is not None:
             projet_codes = frozenset(projet_codes)
-        changed = projet_codes != self._identity
         self._identity = projet_codes
-        if changed and self._provider is not None:
-            self._reload_provider()
+        self._reload_provider()
         self._render()
 
-    def _apply_plan(self, provider) -> None:
-        plan, altered = plan_loading(self._index, self._root, self._identity)
+    def _apply_plan(self, provider) -> bool:
+        """Plan du fournisseur ; rend vrai s'il diffère du plan chargé."""
+        plan, altered = plan_loading(self._index, self._root, self._identity, _qgis_version())
         self._altered = altered
+        key = tuple((c.entry.id, c.local_sha) for c in plan)
+        changed = key != self._plan_key
+        self._plan_key = key
         provider.set_plan(plan)
+        return changed
 
     def _reload_provider(self) -> None:
+        """Recharge le fournisseur seulement si les collections ou leurs
+        versions changent : recharger réexécute chaque script et repeuple la
+        boîte à outils."""
         if self._provider is None:
             return
-        self._apply_plan(self._provider)
-        self._provider.refreshAlgorithms()
+        if self._apply_plan(self._provider):
+            self._provider.refreshAlgorithms()
 
     def _render(self) -> None:
         if self._dock is None:
             return
         loads = self._provider.load_report() if self._provider is not None else {}
         catalogue = catalogue_rows(self._index, str(self._root), loads, self._altered, _registry_ids(),
-                                   self._identity)
+                                   self._identity, _qgis_version())
         key, params = status(self._index, self._syncing, self._offline)
         view = DockView(tuple(build_groups([catalogue])), key, params, self._syncing,
                         _resource_sharing_installed())

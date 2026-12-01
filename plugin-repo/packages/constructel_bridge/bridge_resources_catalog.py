@@ -65,6 +65,37 @@ class CatalogueEntry:
     sha256: str
     projets: tuple
     description: str
+    qgis_min: str = ""   # qgis_minimum_version de metadata.ini ("" : sans borne)
+    qgis_max: str = ""   # qgis_maximum_version
+
+
+_VERSION_RE = re.compile(r"\s*(\d+)\.(\d+)")
+
+
+def _major_minor(text: str):
+    match = _VERSION_RE.match(text or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def qgis_version_supported(entry: CatalogueEntry, qgis_version) -> bool:
+    """Vrai si *qgis_version* (``Qgis.QGIS_VERSION_INT``, ex. 34400) est dans
+    la plage ``qgis_minimum_version`` / ``qgis_maximum_version`` de la
+    collection (comparaison majeure.mineure, comme le gestionnaire
+    d'extensions) ; borne absente ou illisible, ou version inconnue : vrai."""
+    if qgis_version is None:
+        return True
+    current = (int(qgis_version) // 10000, int(qgis_version) // 100 % 100)
+    lowest, highest = _major_minor(entry.qgis_min), _major_minor(entry.qgis_max)
+    if lowest is not None and current < lowest:
+        return False
+    if highest is not None and current > highest:
+        return False
+    return True
+
+
+def qgis_range_text(entry: CatalogueEntry) -> str:
+    """« 3.44 – 4.99 » pour les libellés."""
+    return f"{entry.qgis_min or '…'} – {entry.qgis_max or '…'}"
 
 
 def _is_safe_id(value: str) -> bool:
@@ -114,6 +145,8 @@ def parse_metadata(text: str):
             sha256=sha,
             projets=projets,
             description=section.get("description", "").strip(),
+            qgis_min=section.get("qgis_minimum_version", "").strip(),
+            qgis_max=section.get("qgis_maximum_version", "").strip(),
         ))
     return entries, rejected
 
@@ -333,8 +366,12 @@ def _entry_from_json(item):
         raise ValueError("local_sha")
     if item["state"] not in STATES or item["reason"] not in REASONS:
         raise ValueError("state")
+    qgis_min, qgis_max = item.get("qgis_min", ""), item.get("qgis_max", "")  # absents avant la revue finale
+    if not isinstance(qgis_min, str) or not isinstance(qgis_max, str):
+        raise ValueError("qgis range")
     entry = CatalogueEntry(id=item["id"], name=item["name"], version=item["version"],
-                           sha256=item["sha256"], projets=tuple(projets), description=item["description"])
+                           sha256=item["sha256"], projets=tuple(projets), description=item["description"],
+                           qgis_min=qgis_min, qgis_max=qgis_max)
     return IndexEntry(entry, item["state"], item["reason"], local_sha, item["local_version"])
 
 
@@ -371,7 +408,8 @@ def write_index(root: Path, index: CatalogueIndex) -> None:
             {
                 "id": e.entry.id, "name": e.entry.name, "version": e.entry.version,
                 "sha256": e.entry.sha256, "projets": list(e.entry.projets),
-                "description": e.entry.description, "state": e.state, "reason": e.reason,
+                "description": e.entry.description, "qgis_min": e.entry.qgis_min,
+                "qgis_max": e.entry.qgis_max, "state": e.state, "reason": e.reason,
                 "local_sha": e.local_sha, "local_version": e.local_version,
             }
             for e in index.entries
@@ -546,16 +584,19 @@ def collection_sources(path: Path):
     return children("processing", ".py"), children("models", ".model3")
 
 
-def plan_loading(index, root: Path, projet_codes):
+def plan_loading(index, root: Path, projet_codes, qgis_version=None):
     """(collections chargeables, {id: "altered"}) : collections visibles
-    (``visible_for``) dont la copie ``local_sha`` vérifie, dans l'ordre de
-    l'index ; celles dont la copie ne vérifie plus sont signalées."""
+    (``visible_for``), compatibles avec la version de QGIS
+    (``qgis_version_supported``) et dont la copie ``local_sha`` vérifie, dans
+    l'ordre de l'index ; celles dont la copie ne vérifie plus sont signalées."""
     plan = []
     altered = {}
     if index is None:
         return plan, altered
     for item in index.entries:
         if not item.local_sha or not visible_for(item.entry, projet_codes):
+            continue
+        if not qgis_version_supported(item.entry, qgis_version):
             continue
         path = verified_copy(root, item.entry.id, item.local_sha)
         if path is None:

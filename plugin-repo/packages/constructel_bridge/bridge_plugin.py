@@ -1016,6 +1016,7 @@ class ConstructelBridgePlugin:
         # projet QGIS ouvert depuis `projet.qgis_projects` (mise a jour).
         self._projet_caps = NO_CAPABILITIES
         self._projets: tuple = ()
+        self._projets_unreadable = False   # 2.3 : lecture du registre en echec (filtre projets= ignore)
         # 2.1.1 : cles du catalogue lues depuis leur source de repli
         # (CATALOG_FALLBACKS), decidees une fois par connexion.
         self._catalog_fallbacks: frozenset = frozenset()
@@ -1310,7 +1311,8 @@ class ConstructelBridgePlugin:
         """Projets metier de la session pour le filtre ``projets=`` du
         catalogue, ou None sans identite (login partage, registre illisible) :
         tout est alors propose."""
-        if self._is_nominative_session() and self._projet_caps.registry:
+        if (self._is_nominative_session() and self._projet_caps.registry
+                and not getattr(self, "_projets_unreadable", False)):
             return frozenset(p.code for p in self._projets)
         return None
 
@@ -2678,6 +2680,7 @@ class ConstructelBridgePlugin:
         registre suit aussitot (*notify_resources* faux)."""
         self._projet_caps = NO_CAPABILITIES
         self._projets = ()
+        self._projets_unreadable = False
         self._catalog_fallbacks = frozenset()
         if notify_resources and self._resources is not None:
             self._resources.set_identity(None)
@@ -2698,7 +2701,9 @@ class ConstructelBridgePlugin:
             caps = qgis_store.read_capabilities(self._conn, log=self._log)
             self._projet_caps = caps
             if caps.registry:
-                self._projets = tuple(qgis_store.read_projets(self._conn, log=self._log))
+                projets = qgis_store.read_projets_or_none(self._conn, log=self._log)
+                self._projets_unreadable = projets is None
+                self._projets = projets or ()
             self._log("Projets metier visibles : " + (", ".join(p.code for p in self._projets) or "aucun"))
             self._load_catalog_sources()
         finally:

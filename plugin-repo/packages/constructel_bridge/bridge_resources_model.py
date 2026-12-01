@@ -19,6 +19,8 @@ from .bridge_resources_catalog import (
     STATE_UNAVAILABLE,
     collection_sources,
     copy_dir,
+    qgis_range_text,
+    qgis_version_supported,
     visible_for,
 )
 
@@ -46,6 +48,7 @@ class ResourceRow:
     source_id: str
     sha256: str
     path: str
+    required_qgis: str = ""   # plage de versions QGIS exigée, si celle du poste n'y est pas
 
 
 @dataclass(frozen=True)
@@ -93,8 +96,10 @@ def _kind(path: Path) -> str:
     return "script"
 
 
-def catalogue_rows(index, root: str, loads: dict, altered: dict, registry_ids: frozenset, projet_codes) -> GroupInput:
-    """Une ligne par collection visible du catalogue (filtre ``projets=``)."""
+def catalogue_rows(index, root: str, loads: dict, altered: dict, registry_ids: frozenset, projet_codes,
+                   qgis_version=None) -> GroupInput:
+    """Une ligne par collection visible du catalogue (filtre ``projets=``) ;
+    une collection hors de sa plage de versions QGIS est indisponible."""
     rows = []
     if index is not None:
         for item in index.entries:
@@ -106,7 +111,12 @@ def catalogue_rows(index, root: str, loads: dict, altered: dict, registry_ids: f
             algorithm_names = tuple(load.display_names) if load is not None else ()
             state, reason = item.state, item.reason
             path = ""
-            if entry.id in altered:
+            required = ""
+            if not qgis_version_supported(entry, qgis_version):
+                state, reason = STATE_UNAVAILABLE, "qgis_version"
+                algorithm_ids, algorithm_names = (), ()
+                required = qgis_range_text(entry)
+            elif entry.id in altered:
                 state, reason = STATE_UNAVAILABLE, "altered"
                 algorithm_ids, algorithm_names = (), ()
             else:
@@ -134,6 +144,7 @@ def catalogue_rows(index, root: str, loads: dict, altered: dict, registry_ids: f
                 source_id=entry.id,
                 sha256=item.local_sha or entry.sha256,
                 path=path,
+                required_qgis=required,
             ))
     return GroupInput(key="catalogue", title_param="", rows=tuple(rows))
 
