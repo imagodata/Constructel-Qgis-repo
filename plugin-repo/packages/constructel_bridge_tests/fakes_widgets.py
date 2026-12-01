@@ -103,6 +103,18 @@ class _W:
         walk(self)
         return found
 
+    def setObjectName(self, name):
+        self._object_name = name
+
+    def objectName(self):
+        return getattr(self, "_object_name", "")
+
+    def setStyleSheet(self, sheet):
+        self._style_sheet = sheet
+
+    def styleSheet(self):
+        return getattr(self, "_style_sheet", "")
+
     def palette(self):
         """Palette non modelisee : la feuille de style de l'accueil retombe
         alors sur les roles ``palette(...)`` de Qt."""
@@ -482,11 +494,12 @@ class _Item:
     def checkState(self, _column):
         return self.state
 
-    def setToolTip(self, _column, text):
+    def setToolTip(self, column, text):
         self.tip = text
+        self.tips = dict(getattr(self, "tips", {}), **{str(column): text})
 
-    def toolTip(self, _column):
-        return self.tip
+    def toolTip(self, column):
+        return getattr(self, "tips", {}).get(str(column), "")
 
     def setDisabled(self, disabled):
         self.disabled = bool(disabled)
@@ -529,6 +542,13 @@ class _Item:
 
     def child(self, index):
         return self.children[index]
+
+    # Bridge 2.3 (dock Ressources) : icone et ligne de groupe pleine largeur
+    def setIcon(self, _column, icon):
+        self.icon = icon
+
+    def setFirstColumnSpanned(self, spanned):
+        self.spanned = bool(spanned)
 
 
 class _Combo(_W):
@@ -660,3 +680,88 @@ class _ItemTree(_Tree):
 
     def itemWidget(self, item, column):
         return self.cell_widgets.get((id(item), column))
+
+    def topLevelItemCount(self):
+        return len(self.children)
+
+    def topLevelItem(self, index):
+        return self.children[index]
+
+
+# --- Bridge 2.3 : dock Ressources et dialogue Details -----------------------------------------
+
+
+class _DockAction(_Action):
+    """toggleViewAction() d'un QDockWidget : icone et texte poses par le plugin."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.icon = None
+        self.toggled = _Sig()
+
+    def setIcon(self, icon):
+        self.icon = icon
+
+    def setText(self, text):
+        self.text = text
+
+
+class _Dock(_W):
+    """QDockWidget : widget, nom d'objet (QGIS memorise l'etat par ce nom),
+    titre, visibilityChanged emis par le test."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args)
+        self._widget = None
+        self.title = ""
+        self.visibilityChanged = _Sig()
+        self._toggle = _DockAction()
+
+    def setWidget(self, widget):
+        self._widget = widget
+
+    def widget(self):
+        return self._widget
+
+    def setWindowTitle(self, title):
+        self.title = title
+
+    def windowTitle(self):
+        return self.title
+
+    def toggleViewAction(self):
+        return self._toggle
+
+
+class _PlainText(_W):
+    """QPlainTextEdit : texte et lecture seule."""
+
+    LineWrapMode = types.SimpleNamespace(NoWrap=0, WidgetWidth=1)
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._plain = ""
+        self.read_only = False
+
+    def setPlainText(self, text):
+        self._plain = text
+
+    def toPlainText(self):
+        return self._plain
+
+    def setReadOnly(self, read_only):
+        self.read_only = bool(read_only)
+
+    def isReadOnly(self):
+        return self.read_only
+
+
+class _ButtonBox(_W):
+    """QDialogButtonBox : accepted / rejected emis par le test."""
+
+    StandardButton = types.SimpleNamespace(Close=0x00200000, Ok=0x00000400, Cancel=0x00400000)
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.accepted = _Sig()
+        self.rejected = _Sig()
