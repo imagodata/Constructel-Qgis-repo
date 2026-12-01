@@ -208,3 +208,44 @@ def test_zip_serveur_meme_empreinte(tmp_path, name):
         files = sorted(n for n in archive.namelist() if not n.endswith("/"))
         archive.extractall(tmp_path / "x")
     assert pc.content_sha256(tmp_path / "x", files) == metadata()[name]["sha256"]
+
+
+# --- Relecture finale : ce qui part au serveur est ce qui est commité -------
+
+REPO = ROOT.parent
+
+
+def _git(*args):
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+
+
+needs_git = pytest.mark.skipif(
+    _git("rev-parse", "--is-inside-work-tree").returncode != 0,
+    reason="hors d'un checkout git",
+)
+
+
+def _allowlisted_paths():
+    return [
+        f"resource-repo/collections/{name}/{rel}"
+        for name in PROCESSING
+        for rel in pc.ALLOWLISTS[name]
+    ]
+
+
+@needs_git
+def test_fins_de_ligne_figees_par_gitattributes():
+    # Un poste Windows (core.autocrlf=true) extrairait en CRLF : l'empreinte
+    # calculée en local ne serait pas celle du zip construit par le serveur.
+    out = _git("check-attr", "text", "--", *_allowlisted_paths()).stdout
+    lines = out.splitlines()
+    assert len(lines) == len(_allowlisted_paths())
+    assert all(line.endswith(": text: unset") for line in lines), out
+
+
+@needs_git
+def test_fichiers_autorises_suivis_par_git():
+    # Le hook du serveur fait checkout -f + clean -fd : un fichier non suivi
+    # n'existe pas côté serveur, l'empreinte y serait fausse.
+    result = _git("ls-files", "--error-unmatch", "--", *_allowlisted_paths())
+    assert result.returncode == 0, result.stderr

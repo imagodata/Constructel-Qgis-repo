@@ -1,0 +1,4 @@
+# Catalogue Constructel : octets identiques sur tous les postes (empreinte
+# sha256= de metadata.ini, voir README « Format du catalogue »). Aucune
+# conversion de fins de ligne, même avec core.autocrlf=true sous Windows.
+resource-repo/collections/** -text
