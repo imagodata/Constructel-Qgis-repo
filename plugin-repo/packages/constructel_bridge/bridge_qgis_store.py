@@ -4,7 +4,10 @@ Tout passe par la connexion psycopg2 de la session (`self._conn`, autocommit,
 login de la personne) : lectures sous RLS, ecritures par les fonctions
 SECURITY DEFINER du lot (b). Le parametre de delegation (as_user) n est JAMAIS passe. Chaque fonction
 ouvre et ferme son curseur ; une lecture en echec rend une valeur neutre
-(capacites absentes, liste vide ou None), jamais une exception.
+(capacites absentes, liste vide ou None), jamais une exception -- sauf une
+connexion perdue (``is_connection_lost`` : veille, coupure reseau), qui
+remonte telle quelle pour que le plugin rouvre la connexion et rejoue la
+lecture (2.3) au lieu d'afficher une liste vide.
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence
 
+from .bridge_db_session import is_connection_lost
 from .bridge_projets import (
     CAPABILITIES_QUERY,
     CAPABILITY_FUNCTIONS,
@@ -78,6 +82,8 @@ def read_capabilities(conn, log: Log = None) -> ProjetCapabilities:
     try:
         rows = _run(conn, CAPABILITIES_QUERY, (list(CAPABILITY_FUNCTIONS),))
     except Exception as exc:  # noqa: BLE001 - capacites absentes, sans boite
+        if is_connection_lost(exc, conn):
+            raise  # 2.3 : le plugin rouvre la connexion
         _report(log, f"Capacites du schema projet indisponibles : {exc}")
         return NO_CAPABILITIES
     return parse_capabilities(rows)
@@ -90,6 +96,8 @@ def read_projets_or_none(conn, log: Log = None) -> Optional[tuple]:
     try:
         rows = _run(conn, PROJETS_QUERY)
     except Exception as exc:  # noqa: BLE001
+        if is_connection_lost(exc, conn):
+            raise  # 2.3 : le plugin rouvre la connexion
         _report(log, f"Registre des projets metier indisponible : {exc}")
         return None
     return tuple(parse_projet_rows(rows))
@@ -105,6 +113,8 @@ def list_visible(conn, log: Log = None) -> Optional[List[QgisProjectRow]]:
         rows = _run(conn, VISIBLE_QUERY)
         return [row_from_record(r) for r in rows]
     except Exception as exc:  # noqa: BLE001
+        if is_connection_lost(exc, conn):
+            raise  # 2.3 : le plugin rouvre la connexion
         _report(log, f"Liste des projets QGIS indisponible : {exc}")
         return None
 
@@ -140,6 +150,8 @@ def current_version(conn, name: str, log: Log = None) -> Optional[int]:
     try:
         row = _run(conn, VERSION_QUERY, (name,), fetch="one")
     except Exception as exc:  # noqa: BLE001
+        if is_connection_lost(exc, conn):
+            raise  # 2.3 : le plugin rouvre la connexion
         _report(log, f"Version du projet QGIS {name} indisponible : {exc}")
         return None
     if not row or row[0] is None:
@@ -151,6 +163,8 @@ def shares_list(conn, name: str, log: Log = None) -> Optional[List[ShareRow]]:
     try:
         rows = _run(conn, SHARES_LIST_QUERY, (name,))
     except Exception as exc:  # noqa: BLE001
+        if is_connection_lost(exc, conn):
+            raise  # 2.3 : le plugin rouvre la connexion
         _report(log, f"Partages du projet QGIS {name} indisponibles : {exc}")
         return None
     return [ShareRow(str(r[0]), r[1], r[2], bool(r[3]), bool(r[4])) for r in rows]
@@ -286,6 +300,8 @@ def eligible_users(conn, projet_code: Optional[str], prefix: str,
     try:
         rows = _run(conn, ELIGIBLE_QUERY, (projet_code, cleaned, [str(x) for x in exclude or ()]))
     except Exception as exc:  # noqa: BLE001
+        if is_connection_lost(exc, conn):
+            raise  # 2.3 : le plugin rouvre la connexion
         _report(log, f"Recherche de personnes impossible : {exc}")
         return None
     return [EligibleUser(str(r[0]), r[1], r[2]) for r in rows]

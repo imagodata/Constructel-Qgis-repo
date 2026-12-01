@@ -74,6 +74,9 @@ class HomeSnapshot:
     nominative: bool = False     # session au login nominatif (enregistrement possible)
     opened_qgis_project: Optional[OpenedQgisProject] = None
     operator_code_labels: tuple = ()   # ((code, libelle), ...) de tous les operateurs du registre
+    # 2.3 : connexion perdue et reconnexion impossible ("" sinon) -- message
+    # traduit affiche par la page Projets a la place de la liste
+    connection_error: str = ""
 
 
 @dataclass(frozen=True)

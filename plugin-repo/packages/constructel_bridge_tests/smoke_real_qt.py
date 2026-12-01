@@ -615,6 +615,30 @@ def smoke_resources_controller() -> None:
     LOG.append(("resources_controller", len(fetched), len(messages)))
 
 
+def smoke_connection_lost() -> None:
+    """2.3 : connexion perdue et non rouverte -> la page Projets affiche le
+    message traduit (jamais une liste vide silencieuse)."""
+    import dataclasses
+
+    from constructel_bridge.bridge_home import HomeDialog
+
+    from constructel_bridge.i18n import tr
+
+    message = tr("conn.lost_failed", error="timeout expired")
+    STATE["snap"] = dataclasses.replace(snapshot(), connection_error=message)
+    lost = actions()
+    lost = dataclasses.replace(lost, list_projects=lambda: None)
+    dialog = HomeDialog(lost, None, page="projects")
+    dialog.show()
+    app.processEvents()
+    projects = dialog._pages["projects"]
+    assert projects._message.text() == message, projects._message.text()
+    assert projects._message.isVisible()
+    dialog.reject()
+    app.processEvents()
+    LOG.append(("connection_lost", 1))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -653,6 +677,7 @@ def main() -> int:
     smoke_211_projet_only()
     smoke_disquette()
     smoke_resources()
+    smoke_connection_lost()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -661,7 +686,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost")])
     return 0
 
 

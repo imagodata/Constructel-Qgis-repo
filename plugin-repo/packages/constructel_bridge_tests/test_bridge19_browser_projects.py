@@ -157,7 +157,8 @@ def test_projet_dun_operateur_utilisable_est_lu(plugin):
     plugin._password = "shared-pw"
     cursor = _XmlCursor("<qgis></qgis>")
     queries = []
-    cursor.execute = lambda sql, *_a, **_k: queries.append(sql)
+    # 2.3 : la verification de connexion (SELECT 1) precede la lecture du projet.
+    cursor.execute = lambda sql, *_a, **_k: sql == "SELECT 1" or queries.append(sql)
     plugin._conn.cursor = lambda: cursor
     assert plugin._read_and_clean_project(QgsProject.instance(), "orange", "proj") is True
     assert 'FROM "orange".qgis_projects' in queries[0]
@@ -180,7 +181,8 @@ def test_schema_mot_reserve_entre_guillemets(plugin, fake_cursor):
     plugin._password = "shared-pw"
     cursor = _XmlCursor("<qgis></qgis>")
     queries = []
-    cursor.execute = lambda sql, *_a, **_k: queries.append(sql)
+    # 2.3 : la verification de connexion (SELECT 1) precede la lecture du projet.
+    cursor.execute = lambda sql, *_a, **_k: sql == "SELECT 1" or queries.append(sql)
     plugin._conn.cursor = lambda: cursor
     assert plugin._read_and_clean_project(QgsProject.instance(), "order", "proj") is True
     assert 'FROM "order".qgis_projects' in queries[0]
