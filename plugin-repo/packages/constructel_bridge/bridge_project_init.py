@@ -193,11 +193,10 @@ LAYER_CATALOG = [
     # fourreaux par ref.fn_trench_segments_rebuild ; seuls status et
     # completion_date sont modifiables (droits colonne de ftth_editor).
     ("trench_segments",    "Infrastructure",  "wyre", "trench_segments",    "geom", "id",  "Segments de tranchee"),
-    # Avancement des fourreaux (migration Farois 480) : vue wyre.v_duct_progress
-    # (ducts + duct_progress, calculee par ref.fn_duct_progress_refresh), en
-    # lecture seule : vue non modifiable, SELECT seul pour ftth_editor.
-    # Cle "duct_progress" comme dans Farois ; i18n indexee par la table.
-    ("duct_progress",      "Infrastructure",  "wyre", "v_duct_progress",    "geom", "id",  "Avancement des fourreaux"),
+    # 2.2.1 : couche "Avancement des fourreaux" (cle duct_progress, vue
+    # wyre.v_duct_progress) retiree, la vue est supprimee cote Farois (mig 627).
+    # Une cle duct_progress d'un preset ou d'un dernier choix enregistre est
+    # ignoree (aucune entree du catalogue ne la porte).
 
     # -- Zones ------------------------------------------------------------
     ("zone_drop",          "Zones",           "wyre", "zone_drop",          "geom", "id",  "Zones Drop"),
@@ -274,7 +273,6 @@ EMBEDDED_STYLES = {
     "subducts":         "subducts.qml",
     "ducts":            "ducts.qml",
     "trench_segments":  "trench_segments.qml",
-    "duct_progress":    "duct_progress.qml",
     # Zones
     "zone_drop":        "zone_drop.qml",
     "zone_distribution":"zone_distribution.qml",
@@ -319,7 +317,6 @@ RELATION_DEFS = [
     ("zone_pop",       "ducts",              "zone_pop_id",          "ducts_to_pop"),
     ("zone_pop",       "subducts",           "zone_pop_id",          "subducts_to_pop"),
     ("zone_pop",       "trench_segments",    "zone_pop_id",          "trench_segments_to_pop"),
-    ("zone_pop",       "duct_progress",      "zone_pop_id",          "duct_progress_to_pop"),
     ("zone_pop",       "demand_points",      "zone_pop_id",          "dp_to_pop"),
     ("zone_drop",      "demand_points",      "zone_drop_id",         "dp_to_drop"),
     ("zone_distribution", "demand_points",   "zone_distribution_id", "dp_to_dist"),

@@ -99,11 +99,11 @@ def test_short_labels_and_table_in_tooltip(sel):
 
 
 def test_item_label_follows_the_layer_translations_then_the_catalog(sel):
-    from constructel_bridge.i18n.layer_translations import LAYER_DISPLAY_NAMES, LAYER_TREE_LABELS
+    from constructel_bridge.i18n.layer_translations import LAYER_TREE_LABELS
 
     widget = _two(sel)
     lang = sel.get_language()
-    assert widget._items[("wyre", "duct_progress")].text(0) == LAYER_DISPLAY_NAMES["v_duct_progress"][lang]
+    assert widget._items[("wyre", "zone_pop")].text(0) == LAYER_TREE_LABELS["zone_pop"][lang]
     assert widget._items[(None, "interventions")].text(0) == LAYER_TREE_LABELS["interventions"][lang]
     assert widget._items[(None, "wfs_buildings")].tip == "wfs.urbisvector:Buildings"
 
@@ -188,12 +188,12 @@ def test_tile_text_and_tooltip(sel):
     widget = _two(sel)
     head, count = widget._tiles["cables"].text().split("\n")
     assert sel.tr("home.tile.cables") in head and count == sel.tr("home.tile_layer_one")      # singulier (2.0.2)
-    assert widget._tiles["genie_civil"].text().split("\n")[1] == sel.tr("home.tile_layers", count=4)   # sans subducts
+    assert widget._tiles["genie_civil"].text().split("\n")[1] == sel.tr("home.tile_layers", count=3)   # sans subducts
     tip = widget._tiles["zones"].tooltip
     labels = [widget._items[("wyre", key)].text(0) for key in TILE_LAYERS["zones"]]
     assert tip == ", ".join(labels) and len(labels) == 4
     widget.set_show_expert(True)       # R10 : le nombre de couches d'une tuile n'inclut jamais l'expert
-    assert widget._tiles["genie_civil"].text().split("\n")[1] == sel.tr("home.tile_layers", count=4)
+    assert widget._tiles["genie_civil"].text().split("\n")[1] == sel.tr("home.tile_layers", count=3)
     assert widget._tiles["chantier"].text().split("\n")[1] == sel.tr("home.tile_layers", count=6)
 
 
@@ -455,13 +455,13 @@ def test_group_counter_excludes_expert_layers(sel):
     widget = _two(sel)
     widget.set_show_expert(True)
     group = widget._tree.children[1]                                  # Genie civil [Wyre]
-    assert group.text(0).endswith("0/4")
+    assert group.text(0).endswith("0/3")
     widget._items[("wyre", "subducts")].setCheckState(0, _CHECK.Checked)
-    assert group.text(0).endswith("0/4") and group.state == _CHECK.Unchecked   # R10 : expert jamais compte
+    assert group.text(0).endswith("0/3") and group.state == _CHECK.Unchecked   # R10 : expert jamais compte
     group.setCheckState(0, _CHECK.Checked)                            # case de groupe : couches hors expert
-    assert group.text(0).endswith("4/4") and group.state == _CHECK.Checked
+    assert group.text(0).endswith("3/3") and group.state == _CHECK.Checked
     group.setCheckState(0, _CHECK.Unchecked)                          # decocher vide aussi l'expert
-    assert not _checked(widget._items[("wyre", "subducts")]) and group.text(0).endswith("0/4")
+    assert not _checked(widget._items[("wyre", "subducts")]) and group.text(0).endswith("0/3")
 
 
 def test_operator_row_buttons_are_disabled_without_operator(sel):

@@ -535,7 +535,8 @@ def test_get_feature_refs_and_layer_id_table():
     assert bo.get_feature_refs("get_feature('a','id',1) || get_feature( 'd''O' ,'x',2)") == ["a", "d'O"]
     assert bo.layer_id_table("zone_pop_8f3a2b1c_4d5e") == "zone_pop"
     assert bo.layer_id_table("subducts_12") == "subducts"
-    assert bo.layer_id_table("v_duct_progress_3") == "v_duct_progress"
+    assert bo.layer_id_table("trench_segments_3") == "trench_segments"
+    assert bo.layer_id_table("v_duct_progress_3") is None   # 2.2.1 : couche retiree
     assert bo.layer_id_table("zone_pop") is None
     assert bo.layer_id_table("zone_pop_") is None
     assert bo.layer_id_table("interventions_3") is None

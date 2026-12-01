@@ -89,8 +89,9 @@ FIELD_ALIASES: dict[str, dict[str, dict[str, str]]] = {
         "end_point_id":        {"fr": "UUID fin",           "en": "End point UUID",         "pt": "UUID fim"},
         "length_m":            {"fr": "Longueur (m)",       "en": "Length (m)",             "pt": "Comprimento (m)"},
         "subduct_count":       {"fr": "Nb sous-fourreaux",  "en": "Subduct count",          "pt": "Nr subductos"},
-        # Migration Farois 501 : avancement en lecture seule (copie de
-        # duct_progress). FR = alias de styles/ducts.qml (Farois).
+        # Migration Farois 501 : avancement en lecture seule (copie de la
+        # table wyre.duct_progress, conservee par la mig 627 qui ne retire que
+        # la vue v_duct_progress). FR = alias de styles/ducts.qml (Farois).
         "progress_pct":        {"fr": "Avancement (%)",     "en": "Progress (%)",           "pt": "Progresso (%)"},
         "progress_built_m":    {"fr": "Construit (m)",      "en": "Built (m)",              "pt": "Construido (m)"},
         "progress_updated_at": {"fr": "Avancement modifié le", "en": "Progress updated at", "pt": "Progresso atualizado em"},
@@ -120,24 +121,6 @@ FIELD_ALIASES: dict[str, dict[str, dict[str, str]]] = {
         "carried_from_id":     {"fr": "Statut reporte de",    "en": "Status carried from",    "pt": "Estado transportado de"},
         "created_at":          {"fr": "Cree le",              "en": "Created at",             "pt": "Criado em"},
         "updated_at":          {"fr": "Modifie le",           "en": "Updated at",             "pt": "Atualizado em"},
-    },
-
-    # -----------------------------------------------------------------
-    # wyre.v_duct_progress (migration Farois 480), cle catalogue duct_progress
-    # Cle = nom de la vue : le sketcher resout la couche par la table de l'URI.
-    # FR = alias de styles/duct_progress.qml (Farois), sans _COMMON.
-    # -----------------------------------------------------------------
-    "v_duct_progress": {
-        "id":                  {"fr": "Fourreau",             "en": "Duct",                   "pt": "Ducto"},
-        "zone_pop_id":         {"fr": "POP",                  "en": "POP",                    "pt": "POP"},
-        "zone_mro_id":         {"fr": "MRO",                  "en": "MRO",                    "pt": "MRO"},
-        "model":               {"fr": "Modele",               "en": "Model",                  "pt": "Modelo"},
-        "status":              {"fr": "Statut",               "en": "Status",                 "pt": "Estado"},
-        "progress_pct":        {"fr": "Avancement (%)",       "en": "Progress (%)",           "pt": "Progresso (%)"},
-        "built_m":             {"fr": "Construit (m)",        "en": "Built (m)",              "pt": "Construido (m)"},
-        "length_m":            {"fr": "Longueur (m)",         "en": "Length (m)",             "pt": "Comprimento (m)"},
-        "blocked_reason":      {"fr": "Blocage",              "en": "Blocking reason",        "pt": "Motivo de bloqueio"},
-        "computed_at":         {"fr": "Calcule le",           "en": "Computed at",            "pt": "Calculado em"},
     },
 
     # -----------------------------------------------------------------
@@ -469,7 +452,6 @@ LAYER_DISPLAY_NAMES: dict[str, dict[str, str]] = {
     "ducts":              {"fr": "Conduites",            "en": "Ducts",                "pt": "Ductos"},
     "subducts":           {"fr": "Sous-fourreaux",       "en": "Subducts",             "pt": "Subductos"},
     "trench_segments":    {"fr": "Segments de tranchee", "en": "Trench segments",      "pt": "Segmentos de vala"},
-    "v_duct_progress":    {"fr": "Avancement des fourreaux", "en": "Duct progress",    "pt": "Progresso dos ductos"},
     "demand_points":      {"fr": "Points de demande",    "en": "Demand points",        "pt": "Pontos de procura"},
     "zone_mro":           {"fr": "Zones MRO",            "en": "MRO Zones",            "pt": "Zonas MRO"},
     "zone_pop":           {"fr": "Zones POP",            "en": "POP Zones",            "pt": "Zonas POP"},
@@ -493,7 +475,6 @@ LAYER_TREE_LABELS: dict[str, dict[str, str]] = {
     "subducts":           {"fr": "Sous-fourreaux",          "en": "Subducts",                "pt": "Subductos"},
     "ducts":              {"fr": "Conduites",               "en": "Ducts",                   "pt": "Ductos"},
     "trench_segments":    {"fr": "Segments de tranchée",    "en": "Trench segments",         "pt": "Segmentos de vala"},
-    "duct_progress":      {"fr": "Avancement des fourreaux", "en": "Duct progress",          "pt": "Progresso dos ductos"},
     # -- Zones (par operateur) --
     "zone_drop":          {"fr": "Zones Drop",              "en": "Drop zones",              "pt": "Zonas Drop"},
     "zone_distribution":  {"fr": "Zones de distribution",   "en": "Distribution zones",      "pt": "Zonas de distribuição"},
