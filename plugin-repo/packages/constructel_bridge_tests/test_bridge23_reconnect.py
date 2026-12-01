@@ -14,10 +14,12 @@ from __future__ import annotations
 import sys
 import types
 
+import pytest
+
 from constructel_bridge import bridge_nominatif as bn
 from constructel_bridge import bridge_projets as pj
 from constructel_bridge import bridge_qgis_store as qgis_store
-from constructel_bridge_tests.test_bridge18_connect import LOGIN, _PgErr, _make_plugin, _refused
+from constructel_bridge_tests.test_bridge18_connect import LOGIN, _ldap_failed, _PgErr, _make_plugin, _refused
 from constructel_bridge_tests.test_bridge18_layers import pi  # noqa: F401  (fixture)
 from constructel_bridge_tests.test_bridge21_plugin_projets import _ProjetCursor, _snapshot
 
@@ -348,21 +350,19 @@ def test_classification_des_erreurs_de_connexion():
     assert is_connection_lost(RuntimeError("boom"), closed)
 
 
-def test_reconnexion_fenetre_ouverte_redessine_l_accueil(bp18, monkeypatch, tmp_path):
+def test_reconnexion_fenetre_ouverte_aucun_redessin_differe(bp18, monkeypatch, tmp_path):
+    # Revue : un render() differe partait dans la boucle d'un dialogue enfant
+    # (Partager, Enregistrer) et detruisait la page sous lui. La lecture
+    # rejouee remplit la page ; l'accueil est verifie avant sa construction.
     from qgis.PyQt.QtCore import QTimer
 
     plugin, _calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path)
-    renders = []
-    plugin._home_dialog = types.SimpleNamespace(render=lambda: renders.append(len(plugin._projets)))
-    plugin._projets = ()
+    plugin._home_dialog = types.SimpleNamespace(render=lambda: pytest.fail("redessin pendant une action"))
     conns[0].dead = True
     QTimer._pending = []
 
-    plugin._list_qgis_projects()
-    assert renders == []                       # jamais pendant la lecture en cours
+    assert plugin._list_qgis_projects() is not None
     QTimer.run_pending()
-
-    assert renders == [1]                      # registre relu : projets metier de Charger
 
 
 def test_ouverture_de_l_accueil_verifie_la_connexion(bp18, monkeypatch, tmp_path):
@@ -385,3 +385,111 @@ def test_ouverture_de_l_accueil_verifie_la_connexion(bp18, monkeypatch, tmp_path
     plugin._on_home("projects")
 
     assert seen == [2]                         # reconnecte AVANT la construction de la fenetre
+
+
+# --- revue : refus du mot de passe, garde, etat degrade, effets de _connect --------------------
+
+
+def test_mot_de_passe_refuse_a_la_reconnexion_n_est_plus_jamais_rejoue(bp18, monkeypatch, tmp_path):
+    # I10 : un mot de passe AD change pendant la nuit -> UN bind refuse, puis
+    # plus aucune tentative automatique (verrouillage du compte AD).
+    plugin, calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path, outcomes=[_ldap_failed()])
+    conns[0].dead = True
+
+    plugin._list_qgis_projects()
+    plugin._reconnect_retry_after = 0                  # meme apres le delai de garde
+    plugin._list_qgis_projects()
+    plugin._list_db_projects()
+
+    assert len(calls) == 2
+    assert plugin._stored_ad_password(LOGIN) == "" and not plugin._ad_password
+    assert plugin._connection_error
+
+
+def test_connexion_manuelle_reussie_leve_le_blocage_et_le_message(bp18, monkeypatch, tmp_path):
+    plugin, calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path, outcomes=[_ldap_failed()])
+    conns[0].dead = True
+    plugin._list_qgis_projects()
+    assert plugin._connection_error
+
+    assert plugin._connect("new-pw", silent=True, login=LOGIN)       # « Se connecter »
+
+    assert plugin._connection_error == "" and plugin._error_item is None
+    conns[-1].dead = True
+    assert plugin._list_qgis_projects() is not None                  # reconnexion de nouveau permise
+    assert calls[-1]["password"] == "new-pw"
+
+
+def test_nouvelle_perte_juste_apres_la_reconnexion_pose_le_delai_de_garde(bp18, monkeypatch, tmp_path):
+    plugin, calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path, outcomes=["dead", "dead", "dead"])
+    conns[0].dead = True
+
+    for _ in range(3):
+        plugin._list_db_projects()
+
+    assert len(calls) == 2                              # une reconnexion, pas une par lecture
+
+
+def test_connexion_marquee_fermee_puis_nouvelle_perte_une_seule_reconnexion(bp18, monkeypatch, tmp_path):
+    plugin, calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path, outcomes=["dead", "dead"])
+    conns[0].closed = 2
+
+    assert plugin._list_qgis_projects() is None
+    assert len(calls) == 2
+
+
+def test_reconnexion_degradee_garde_registres_perimetre_et_message(bp18, monkeypatch, tmp_path):
+    # La nouvelle connexion meurt pendant la relecture des registres : ce
+    # n'est pas un succes -- etat de la session conserve, message affiche.
+    plugin, calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path, outcomes=["dead"])
+    caps, projets, scope = plugin._projet_caps, plugin._projets, plugin._scope
+    operators = list(plugin._operators)
+    successes = plugin.iface.messageBar().kinds().count("success")
+    conns[0].dead = True
+
+    assert plugin._list_qgis_projects() is None
+
+    assert plugin._projet_caps == caps and plugin._projets == projets and plugin._scope == scope
+    assert list(plugin._operators) == operators and plugin._operators_unavailable is False
+    assert plugin._connection_error
+    assert plugin.iface.messageBar().kinds().count("success") == successes
+
+
+def test_reconnexion_sans_message_de_succes_ni_avertissement_repete(bp18, monkeypatch, tmp_path):
+    plugin, _calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path)
+    bar = plugin.iface.messageBar()
+    before = (list(bar.messages), list(bar.items))
+    conns[0].dead = True
+
+    plugin._list_qgis_projects()
+
+    assert (bar.messages, bar.items) == before
+
+
+def test_reconnexion_ne_relance_pas_l_assistant_du_premier_setup(bp18, monkeypatch, tmp_path):
+    from qgis.core import QgsSettings
+
+    plugin, _calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path)
+    QgsSettings().setValue("constructel_bridge/onboarding_done", False)
+    opened = []
+    monkeypatch.setattr(plugin, "_open_first_setup", lambda is_new: opened.append(is_new))
+    conns[0].dead = True
+
+    plugin._list_qgis_projects()
+
+    assert opened == [] and plugin._pending_onboarding is None
+
+
+def test_ouverture_projet_reconnexion_impossible_message_sans_exception(bp18, monkeypatch, tmp_path):
+    from qgis.core import QgsProject
+    from qgis.PyQt.QtWidgets import QMessageBox
+
+    plugin, calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path, outcomes=[_refused()])
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: shown.append(a[2])), raising=False)
+    conns[0].closed = 2                                 # psycopg2 : cursor() leverait InterfaceError
+
+    assert plugin._read_and_clean_project(QgsProject.instance(), "wyre", "x") is False
+
+    expected_start = bp18.tr("conn.lost_failed", error="§").split("§")[0]
+    assert shown and shown[-1].startswith(expected_start)
