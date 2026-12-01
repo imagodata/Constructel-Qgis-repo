@@ -3,6 +3,8 @@
 Date : 2026-12-01 · Base : Constructel Bridge 2.2.0 (`origin/main` 44527b9) · Branche de cadrage : `docs/bridge-ressources-processing`
 Précédents : `2026-11-19-bridge-2.1-design.md` (projets QGIS enregistrés et partagés, neutralisation du code embarqué), dont ce document reprend les contraintes § 5 ; côté Farois, `sql/migrations/583_projet_qgis_projects.sql` (modèle de visibilité repris ici).
 
+> **Amendée le 01/12 (soir)** par `2026-12-01-bridge-ressources-collections-design.md` : partage par **collections** (décisions 13 à 19), qui remplace les § 8.3, § 8.7 et les lots 4-5 du § 9 ci-dessous.
+
 ## 1. Intention
 
 QGIS Resource Sharing, par lequel l'équipe distribue aujourd'hui ses outils Processing (`asbuilt_depth_geocoder`, `layers_to_atlas`, `merge_gpkg_by_jms`), n'existe plus sous QGIS 4. Le Bridge ne fait que configurer son dépôt (`bridge_onboarding.py`) ; il ne lit pas les collections.
