@@ -248,7 +248,8 @@ class ProjectsPage(QWidget):
             self._update_buttons()
             return
         if self._unreadable:
-            self._show_message(tr("home.projects_error"))
+            # 2.3 : connexion perdue et non rouverte -> le dire, pas « illisible ».
+            self._show_message(getattr(self._snapshot, "connection_error", "") or tr("home.projects_error"))
             self._update_buttons()
             return
         if self._mode == MODE_LEGACY:

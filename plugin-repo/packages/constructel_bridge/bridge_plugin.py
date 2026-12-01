@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import zlib
 from typing import Optional, Sequence
 from xml.sax.saxutils import escape as xml_escape, unescape as xml_unescape
@@ -59,6 +60,7 @@ from .bridge_presets import (
 )
 from .bridge_expressions import register_expressions, unregister_expressions
 from . import bridge_qgis_store as qgis_store
+from .bridge_db_session import TCP_KEEPALIVE_KWARGS, connection_closed, is_connection_lost
 from .bridge_projets import NO_CAPABILITIES, projet_layer_schemas
 from .bridge_relocate import relocate_project_layers
 from .bridge_project_archive import write_project_archive
@@ -230,6 +232,9 @@ NOMINAL_SSLMODE = "verify-full"
 # Revue 29/10 (I2) : delai maximal (s) de la sonde nominative -- annuaire AD
 # lent ou en panne -> repli au lieu d'un QGIS fige.
 NOMINAL_CONNECT_TIMEOUT = 10
+# 2.3 : apres une reconnexion manquee, aucune nouvelle tentative pendant ce
+# delai (secondes) -- une page qui relit plusieurs listes n'attend qu'une fois.
+RECONNECT_RETRY_DELAY = 30
 PG_SERVICE_NAME = _WYRE_CREDS.get("service_name", "constructel_bridge")
 EMAIL_DOMAIN = _WYRE_CREDS.get("email_domain", "constructel.be")
 
@@ -985,6 +990,20 @@ def _delete_dialog(dialog) -> None:
         pass
 
 
+def _ping_session(conn) -> bool:
+    """Requete triviale (2.3) : leve si la connexion est perdue."""
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT 1")
+        cur.fetchone()
+    finally:
+        try:
+            cur.close()
+        except Exception:  # noqa: BLE001 -- fermeture best effort
+            pass
+    return True
+
+
 class ConstructelBridgePlugin:
     """Plugin QGIS — point d'entree."""
 
@@ -1043,6 +1062,15 @@ class ConstructelBridgePlugin:
         self._banner = None  # (motif, login) du bandeau de repli D7
         self._blocking_error = None  # message d'erreur bloquant (cloture 1.8.x)
         self._error_item = None
+        # 2.3 : reconnexion apres veille (_reconnect_session) -- jamais
+        # imbriquee, jamais retentee avant _reconnect_retry_after (monotonic)
+        # apres un echec ; _connection_error = message de l'echec ("" sinon).
+        self._reconnecting = False
+        self._reconnect_retry_after = 0.0
+        self._connection_error = ""
+        # Mot de passe refuse (ou login non actif) a une reconnexion : plus
+        # aucune tentative automatique jusqu'a une connexion reussie (I10).
+        self._reconnect_blocked = False
         self._banner_item = None
         self._action_retry = None
         # Revue 29/10 (M6) : slots raiseError par id de couche. Le verrou
@@ -2294,10 +2322,15 @@ class ConstructelBridgePlugin:
                 "sslmode": NOMINAL_SSLMODE,
                 "sslrootcert": str(ca_bundle_path(os.path.dirname(__file__))),
             }
-        if nominal:
+        if nominal or self._reconnecting:
             # Revue 29/10 (I2) : AD lent ou en panne -> echec borne puis
             # repli, au lieu de geler QGIS jusqu'a authentication_timeout.
+            # 2.3 : une reconnexion (fil de l'interface) est bornee de meme,
+            # en partage aussi.
             ssl_kwargs["connect_timeout"] = NOMINAL_CONNECT_TIMEOUT
+        # 2.3 : keepalive TCP -- un socket mort pendant une veille ou une
+        # pause est detecte par libpq au lieu de rester « ouvert ».
+        ssl_kwargs.update(TCP_KEEPALIVE_KWARGS)
 
         try:
             import psycopg2
@@ -2462,6 +2495,16 @@ class ConstructelBridgePlugin:
         except Exception as exc:  # noqa: BLE001 -- jamais bloquant
             self._log(f"Scope lock failed: {exc}", Qgis.MessageLevel.Warning)
 
+        if self._reconnecting:
+            # 2.3 : reconnexion silencieuse -- ni message de succes, ni
+            # avertissement de perimetre repete, ni assistant du premier setup.
+            self._update_mode_indicator()
+            return True
+        # Connexion explicite ou demarrage reussi : la reconnexion automatique
+        # redevient possible, le message de connexion perdue disparait.
+        self._reconnect_blocked = False
+        self._reconnect_retry_after = 0.0
+        self._clear_connection_error()
         if nominal:
             self.iface.messageBar().pushSuccess(
                 "Constructel Bridge",
@@ -2698,12 +2741,17 @@ class ConstructelBridgePlugin:
             self._reset_projet_registry(notify_resources=False)
             if not self._conn or getattr(self._conn, "closed", False):
                 return
-            caps = qgis_store.read_capabilities(self._conn, log=self._log)
-            self._projet_caps = caps
-            if caps.registry:
-                projets = qgis_store.read_projets_or_none(self._conn, log=self._log)
-                self._projets_unreadable = projets is None
-                self._projets = projets or ()
+            try:
+                caps = qgis_store.read_capabilities(self._conn, log=self._log)
+                self._projet_caps = caps
+                if caps.registry:
+                    projets = qgis_store.read_projets_or_none(self._conn, log=self._log)
+                    self._projets_unreadable = projets is None
+                    self._projets = projets or ()
+            except Exception as exc:  # noqa: BLE001 -- connexion perdue (2.3) : jamais bloquant
+                self._log(f"Registre des projets metier illisible (connexion perdue) : {exc}",
+                          Qgis.MessageLevel.Warning)
+                self._projets_unreadable = True
             self._log("Projets metier visibles : " + (", ".join(p.code for p in self._projets) or "aucun"))
             self._load_catalog_sources()
         finally:
@@ -4140,6 +4188,10 @@ class ConstructelBridgePlugin:
             # L'assistant du premier setup passe par _open_first_setup.
             self._home_dialog.show_page(page)
             return
+        # 2.3 : apres une veille ou une pause, la connexion peut etre morte
+        # sans que psycopg2 le sache -> verifiee (et rouverte, registres
+        # relus) AVANT l'instantane : Charger et Projets se remplissent.
+        self._ensure_live_session()
         if self._connected and self._operators_unavailable:
             self._log("Liste des operateurs indisponible : chargement des couches Wyre (repli 1.8.4)",
                       Qgis.MessageLevel.Warning)
@@ -4205,24 +4257,176 @@ class ConstructelBridgePlugin:
             qgis=qgis,
         )
 
+    # -- connexion vivante (2.3 : reconnexion apres veille ou pause) ----------------------
+
+    def _session_conn(self):
+        """Point d'acces unique a la connexion de la session : la connexion
+        ouverte ; marquee fermee (psycopg2 passe ``closed`` a 2 apres une
+        perte) -> rouverte (_reconnect_session) ; None hors connexion ou si
+        la reconnexion echoue."""
+        if not self._connected:
+            return None
+        conn = self._conn
+        if conn is not None and not connection_closed(conn):
+            return conn
+        return self._conn if self._reconnect_session() else None
+
+    def _db_read(self, read, default=None):
+        """Lecture ``read(conn)`` sur la connexion vivante. Connexion perdue
+        (``is_connection_lost`` : socket mort apres une veille alors que
+        ``closed`` vaut encore 0) -> reconnexion avec les memes identifiants
+        puis lecture rejouee UNE fois ; reconnexion impossible ou nouvelle
+        perte -> *default* et message (jamais une liste vide silencieuse).
+        Toute autre erreur remonte a l'appelant, inchangee."""
+        before = self._conn
+        conn = self._session_conn()
+        if conn is None:
+            return default
+        reconnected = conn is not before   # _session_conn vient de la rouvrir
+        if not reconnected:
+            try:
+                return read(conn)
+            except Exception as exc:  # noqa: BLE001 -- filtre ci-dessous
+                if not is_connection_lost(exc, conn):
+                    raise
+                self._log(f"Connexion a la base perdue : {exc}", Qgis.MessageLevel.Warning)
+            if not self._reconnect_session():
+                return default
+            conn = self._conn
+        try:
+            return read(conn)
+        except Exception as exc:  # noqa: BLE001 -- filtre ci-dessous
+            if not is_connection_lost(exc, conn):
+                raise
+            # Perdue de nouveau juste apres la reconnexion : pas de seconde
+            # reconnexion, delai de garde comme apres un echec.
+            self._reconnect_retry_after = time.monotonic() + RECONNECT_RETRY_DELAY
+            self._report_connection_lost(exc)
+            return default
+
+    def _ensure_live_session(self) -> bool:
+        """Connexion verifiee par une requete triviale avant un ecran ou une
+        ecriture (ouverture de l'accueil, enregistrement, ouverture d'un
+        projet) : perdue -> reconnexion, registres relus AVANT l'instantane.
+        Hors connexion : False, sans acces reseau."""
+        if not self._connected:
+            return False
+        try:
+            return bool(self._db_read(_ping_session, default=False))
+        except Exception as exc:  # noqa: BLE001 -- erreur SQL ordinaire : la session reste
+            self._log(f"Verification de la connexion impossible : {exc}", Qgis.MessageLevel.Warning)
+            return True
+
+    # Etat relu par _connect : restaure si la reconnexion se revele degradee.
+    _SESSION_STATE = (
+        "_operators", "_operator_registry", "_operators_unavailable", "_projet_caps", "_projets",
+        "_projets_unreadable", "_catalog_fallbacks", "_scope", "_scope_names",
+        "_bridge_user", "_bridge_user_id", "_bridge_user_email",
+    )
+
+    def _reconnect_session(self) -> bool:
+        """Rouvre la connexion de la session courante, sans changer de mode :
+        nominatif = meme login, mot de passe AD de la session (en memoire,
+        sinon memorise pour ce login), verify-full ; partage = mot de passe
+        de la session. Passe par _connect, qui reapplique ce qui est pose par
+        session (app.current_user en partage) et relit operateurs, perimetre,
+        registre des projets metier et capacites projet.*, comme a la
+        connexion -- sans message de succes ni assistant (reconnexion
+        silencieuse). Succes verifie par une requete sur la nouvelle
+        connexion : perdue de nouveau -> echec, etat de la session restaure.
+
+        Jamais imbriquee, jamais de boucle : apres un echec, aucune tentative
+        avant RECONNECT_RETRY_DELAY secondes (le message est deja affiche) ;
+        mot de passe refuse ou login non actif -> plus aucune tentative
+        automatique (I10 : un mot de passe refuse n'est jamais rejoue, il est
+        oublie) jusqu'a une connexion reussie. L'attente du connect est
+        bornee par connect_timeout. Aucun dialogue : le message renvoie a
+        « Connexion base de donnees » (chemin de ressaisie existant)."""
+        if self._reconnecting or not self._connected or self._reconnect_blocked:
+            return False
+        if time.monotonic() < self._reconnect_retry_after:
+            return False
+        saved = {name: getattr(self, name, None) for name in self._SESSION_STATE}
+        nominal = self._auth_mode == AUTH_MODE_NOMINAL and bool(self._pg_login)
+        login = self._pg_login
+        password = None
+        self._reconnecting = True
+        ok, error = False, None
+        try:
+            self._log("Connexion a la base perdue : reconnexion")
+            if nominal:
+                password = self._ad_password or self._stored_ad_password(login)
+                if password:
+                    ok = self._connect(password, silent=True, login=login, project_hooks=False)
+            else:
+                password = self._password or _DEFAULT_PW
+                ok = self._connect(password, silent=True, project_hooks=False)
+            error = None if ok else self._last_connect_error
+            if ok:
+                _ping_session(self._conn)   # morte pendant la relecture ? -> echec
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers la page
+            if ok:
+                self._restore_session_state(saved)
+            ok, error = False, exc
+        finally:
+            self._reconnecting = False
+        if not ok:
+            self._reconnect_retry_after = time.monotonic() + RECONNECT_RETRY_DELAY
+            kind = classify_auth_failure(error) if error is not None else None
+            if kind in (AUTH_REFUSED, LOGIN_DISABLED):
+                self._reconnect_blocked = True
+                if kind == AUTH_REFUSED and nominal and password:
+                    self._forget_refused_password(login, password)
+                    self._ad_password = None
+            self._report_connection_lost(error)
+            return False
+        self._reconnect_retry_after = 0.0
+        self._clear_connection_error()
+        self._log("Connexion a la base retablie")
+        return True
+
+    def _restore_session_state(self, saved: dict) -> None:
+        """Reconnexion degradee : operateurs, registre, perimetre et identite
+        d'avant, verrous des couches reappliques, panneau Ressources informe."""
+        for name, value in saved.items():
+            setattr(self, name, value)
+        try:
+            self._apply_scope_to_layers()
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Scope lock failed: {exc}", Qgis.MessageLevel.Warning)
+        self._notify_resources_connected()
+
+    def _report_connection_lost(self, error) -> None:
+        """Reconnexion impossible : message traduit, sans expiration, dans la
+        barre de messages (et sur la page Projets via l'instantane)."""
+        message = tr("conn.lost_failed", error=str(error) if error else "-")
+        self._connection_error = message
+        self._log(message, Qgis.MessageLevel.Critical)
+        self._blocking_error = message
+        self._show_blocking_error()
+
+    def _clear_connection_error(self) -> None:
+        if self._connection_error and self._blocking_error == self._connection_error:
+            self._blocking_error = None
+            self._remove_blocking_error()
+        self._connection_error = ""
+
     # -- projets QGIS (2.1) : actions de la page Projets QGIS -----------------------------
 
     def _qgis_conn(self):
         """Connexion utilisable pour les fonctions projet.* (connectee ET
-        nominative : jamais en login partage), sinon None."""
-        conn = self._conn
-        if not self._connected or conn is None or getattr(conn, "closed", False):
-            return None
+        nominative : jamais en login partage), sinon None. 2.3 : connexion
+        marquee fermee -> rouverte (_session_conn)."""
         if not self._is_nominative_session():
             return None
-        return conn
+        return self._session_conn()
 
     def _list_qgis_projects(self):
         """``fn_qgis_projects_visible`` : jamais en login partage ni hors connexion."""
-        conn = self._qgis_conn()
-        if conn is None or not self._is_nominative_session() or not self._projet_caps.qgis_projects:
+        if not self._is_nominative_session() or not self._projet_caps.qgis_projects:
             return None
-        return qgis_store.list_visible(conn, log=self._log)
+        # 2.3 : connexion perdue -> reconnexion puis lecture rejouee une fois.
+        return self._db_read(lambda conn: qgis_store.list_visible(conn, log=self._log))
 
     def _delete_qgis_project(self, name: str):
         conn = self._qgis_conn()
@@ -4236,8 +4440,9 @@ class ConstructelBridgePlugin:
         return outcome
 
     def _qgis_shares_list(self, name: str):
-        conn = self._qgis_conn()
-        return None if conn is None else qgis_store.shares_list(conn, name, log=self._log)
+        if not self._is_nominative_session():
+            return None
+        return self._db_read(lambda conn: qgis_store.shares_list(conn, name, log=self._log))
 
     def _apply_qgis_shares(self, name: str, plan):
         conn = self._qgis_conn()
@@ -4246,8 +4451,10 @@ class ConstructelBridgePlugin:
         return qgis_store.apply_share_plan(conn, name, plan, log=self._log)
 
     def _eligible_users(self, projet_code, prefix: str, exclude):
-        conn = self._qgis_conn()
-        return None if conn is None else qgis_store.eligible_users(conn, projet_code, prefix, exclude, log=self._log)
+        if not self._is_nominative_session():
+            return None
+        return self._db_read(
+            lambda conn: qgis_store.eligible_users(conn, projet_code, prefix, exclude, log=self._log))
 
     def _save_user_presets(self, presets) -> None:
         """Presets utilisateur du poste (QgsSettings, JSON)."""
@@ -4316,6 +4523,7 @@ class ConstructelBridgePlugin:
             nominative=self._is_nominative_session(),
             opened_qgis_project=self._opened_qgis_project,
             operator_code_labels=tuple((op.code, op.label) for op in self._operator_registry.values()),
+            connection_error=self._connection_error if connected else "",
         )
 
     def _is_nominative_session(self) -> bool:
@@ -4681,9 +4889,13 @@ class ConstructelBridgePlugin:
         """« Ecraser » apres un conflit (``QgisProjectActions.overwrite``) :
         relit la version courante puis enregistre avec elle ; projet devenu
         invisible -> ``gone`` ; jamais de visibilite appliquee."""
-        if not self._is_nominative_session() or not self._conn or getattr(self._conn, "closed", False):
+        if not self._is_nominative_session() or self._session_conn() is None:
             return qgis_store.StoreOutcome(qgis_store.STATUS_NOMINATIVE)
-        version = qgis_store.current_version(self._conn, request.name, log=self._log)
+        lost = object()
+        version = self._db_read(
+            lambda conn: qgis_store.current_version(conn, request.name, log=self._log), default=lost)
+        if version is lost:   # 2.3 : connexion perdue, reconnexion impossible
+            return qgis_store.StoreOutcome(qgis_store.STATUS_ERROR, message=tr("home.projects_offline"))
         if version is None:
             return qgis_store.StoreOutcome(qgis_store.STATUS_GONE)
         return self._store_qgis_project(request, forced_version=version)
@@ -4765,8 +4977,11 @@ class ConstructelBridgePlugin:
         outcome_cls = qgis_store.StoreOutcome
         if not self._is_nominative_session():
             return outcome_cls(qgis_store.STATUS_NOMINATIVE)
-        if not self._conn or getattr(self._conn, "closed", False):
-            return outcome_cls(qgis_store.STATUS_ERROR, message=tr("home.projects_offline"))
+        # 2.3 : connexion verifiee (et rouverte si perdue) avant d'ecrire ;
+        # une ecriture n'est jamais rejouee.
+        if not self._ensure_live_session():
+            return outcome_cls(qgis_store.STATUS_ERROR,
+                               message=self._connection_error or tr("home.projects_offline"))
         if not project.mapLayers():
             return outcome_cls("empty")
         return None
@@ -4874,6 +5089,11 @@ class ConstructelBridgePlugin:
         if schema not in self._base_project_schemas() and not (
                 schema == PROJET_STORE_SCHEMA and self._projet_schema_exists()):
             self._log(f"Rejected invalid schema: {schema!r}", Qgis.MessageLevel.Warning)
+            return False
+        # 2.3 : schema valide -> connexion perdue (veille) rouverte avant la
+        # lecture ; reconnexion impossible -> message, jamais une exception.
+        if self._connected and not self._ensure_live_session():
+            self._refuse_open(self._connection_error or tr("conn.lost_failed", error="-"))
             return False
         if schema == PROJET_STORE_SCHEMA and PROJET_STORE_SCHEMA not in self._base_project_schemas():
             # 2.1 : lecture sous RLS (content, metadata, version, projet_id) ;
@@ -5060,10 +5280,17 @@ class ConstructelBridgePlugin:
         message par echec), le detail est au journal.
         """
         try:
-            cur = self._conn.cursor()
-        except Exception as exc:  # noqa: BLE001 -- connexion perdue : dit par la page Projets
+            # 2.3 : connexion perdue -> reconnexion puis lecture rejouee une fois.
+            return self._db_read(self._read_db_projects)
+        except Exception as exc:  # noqa: BLE001 -- dit par la page Projets
             self._log(tr("project.list_error", error=exc), Qgis.MessageLevel.Warning)
             return None
+
+    def _read_db_projects(self, conn) -> list[dict] | None:
+        """Lecture de _list_db_projects sur *conn* ; une connexion perdue
+        remonte (``is_connection_lost``) au lieu d'etre comptee comme un
+        schema illisible."""
+        cur = conn.cursor()
         try:
             results: list[dict] = []
             errors: list[Exception] = []
@@ -5096,6 +5323,8 @@ class ConstructelBridgePlugin:
                     columns = [desc[0] for desc in cur.description]
                     results.extend(dict(zip(columns, row)) for row in cur.fetchall())
                 except Exception as exc:  # noqa: BLE001 -- un schema illisible ne masque pas les autres
+                    if is_connection_lost(exc, conn):
+                        raise
                     errors.append(exc)
                     self._log(f"list_db_projects : schema {schema} ignore ({exc})", Qgis.MessageLevel.Warning)
 
@@ -5109,10 +5338,15 @@ class ConstructelBridgePlugin:
             return results
 
         except Exception as exc:  # noqa: BLE001 -- dit par la page Projets
+            if is_connection_lost(exc, conn):
+                raise   # 2.3 : _db_read rouvre la connexion
             self._log(tr("project.list_error", error=exc), Qgis.MessageLevel.Warning)
             return None
         finally:
-            cur.close()
+            try:
+                cur.close()
+            except Exception:  # noqa: BLE001 -- connexion deja morte
+                pass
 
     # =====================================================================
     # Onboarding

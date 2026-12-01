@@ -193,7 +193,8 @@ def test_snapshot_fields():
                           "project_operators", "user_presets"]
     assert names[12:15] == ["checkin", "login", "email"]   # tache 9 : profil du Check-in
     # 2.1 : champs ajoutes en fin, avec defauts (constructeur 2.0 inchange)
-    assert names[15:] == ["projets", "capabilities", "nominative", "opened_qgis_project", "operator_code_labels"]
+    assert names[15:] == ["projets", "capabilities", "nominative", "opened_qgis_project", "operator_code_labels",
+                          "connection_error"]
 
 
 def test_snapshot_login_and_email_default_to_empty():

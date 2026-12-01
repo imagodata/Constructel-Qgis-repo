@@ -49,6 +49,7 @@ from .bridge_operators import (
     relation_id,
     style_sources,
 )
+from .bridge_db_session import TCP_KEEPALIVE_KWARGS
 from .bridge_projets import projet_layer_schemas
 from .i18n.layer_translations import GROUP_NAMES
 
@@ -1445,6 +1446,7 @@ def _apply_styles_from_db(conn_params: dict, password: str, loaded: dict,
             user=conn_params.get("user", "ftth_editor"),
             password=password,
             **ssl_kwargs,
+            **TCP_KEEPALIVE_KWARGS,   # 2.3 : socket mort detecte (veille, pause)
         )
         cur = conn.cursor()
 

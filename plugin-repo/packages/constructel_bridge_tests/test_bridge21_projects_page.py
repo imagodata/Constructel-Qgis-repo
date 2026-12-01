@@ -120,10 +120,12 @@ class _Qgis:
         return lambda *a, **k: self.log.append((name, a)) or None
 
 
-def _page(page_mod, nominative=True, caps=FULL, connected=True, refs=REFS, rows=ROWS, with_qgis=True):
+def _page(page_mod, nominative=True, caps=FULL, connected=True, refs=REFS, rows=ROWS, with_qgis=True,
+          connection_error=""):
     log = []
     snapshot = snap(connected=connected, projets=(GOFIBER,), capabilities=caps, nominative=nominative,
-                    operator_code_labels=(("WYRE", "Wyre"),), labels={"wyre": "Wyre"})
+                    operator_code_labels=(("WYRE", "Wyre"),), labels={"wyre": "Wyre"},
+                    connection_error=connection_error)
     state = hm.home_state(snapshot)
     qgis = _Qgis(log, rows) if with_qgis else None
     noop = {f.name: (lambda *a, **k: None) for f in dataclasses.fields(hm.HomeActions)}
@@ -231,6 +233,16 @@ def test_visible_list_error_shows_the_error_message(page_mod):
     page.qgis.list_visible = lambda: None
     page._reload()
     assert page._message.text() == page_mod.tr("home.projects_error")
+
+
+def test_connexion_perdue_non_rouverte_la_page_le_dit(page_mod):
+    # 2.3 : reconnexion impossible -> message de connexion perdue, jamais une
+    # liste vide silencieuse ni le message generique « illisible ».
+    message = page_mod.tr("conn.lost_failed", error="timeout expired")
+    page = _page(page_mod, connection_error=message)
+    page.qgis.list_visible = lambda: None
+    page._reload()
+    assert page._message.text() == message
 
 
 # -- colonnes : en-tetes traduits, noms jamais tronques (correctif 2.1.x) --------------------

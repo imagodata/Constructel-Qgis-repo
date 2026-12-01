@@ -37,6 +37,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Connection messages --
         "conn.failed": "Connection failed:\n{error}",
+        "conn.lost_failed": "The connection to the database was lost (sleep, lock or network outage) and could not be reopened: {error}. Lists stay unavailable: use Constructel Bridge > Database connection to sign in again.",
         "conn.established": "Connection established (ftth_editor)",
         "conn.connected_as": "Connected as {user}",
 
@@ -567,6 +568,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Connection messages --
         "conn.failed": "Connexion impossible:\n{error}",
+        "conn.lost_failed": "La connexion à la base a été perdue (veille, verrouillage ou coupure réseau) et n'a pas pu être rouverte : {error}. Les listes restent indisponibles : utilisez Constructel Bridge > Connexion base de donnees pour vous reconnecter.",
         "conn.established": "Connexion etablie (ftth_editor)",
         "conn.connected_as": "Connecte en tant que {user}",
 
@@ -1099,6 +1101,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Connection messages --
         "conn.failed": "Ligacao impossivel:\n{error}",
+        "conn.lost_failed": "A ligação à base de dados perdeu-se (suspensão, bloqueio ou falha de rede) e não foi possível reabri-la: {error}. As listas ficam indisponíveis: use Constructel Bridge > Ligacao a base de dados para voltar a ligar-se.",
         "conn.established": "Ligacao estabelecida (ftth_editor)",
         "conn.connected_as": "Ligado como {user}",
 
