@@ -16,6 +16,7 @@ Simon veut que partager un script ou un modèle soit **intégré au Bridge et im
 17. **Modeleur et éditeur de scripts** : petit essai jetable (spike) sous QGIS 3.28 et 4.x avant de promettre l'accroche, faute de point d'extension officiel ; repli : enregistrer puis clic droit dans la boîte à outils.
 18. **Projet métier d'une collection = deux réglages, comme la 583** : « Projet métier », fixé à la création, **restreint** la collection à ses ayants droit ; la case « Partager avec tous les ayants droit » (`share_project`), modifiable à tout moment, **élargit** à tous. Une collection « GOFIBER, seulement 3 personnes » est donc possible.
 19. **Élargissement : auteurs prévenus dans le dock** : le propriétaire voit un avertissement nommant les autres auteurs avant de valider ; chaque auteur voit ensuite un badge « visibilité élargie » sur sa ressource, avec « Retirer de la collection » en un clic. Comptent comme élargissement : cocher « Partager avec tous les ayants droit », ajouter un lecteur ou un contributeur, rattacher un projet QGIS. La croissance naturelle d'un public (nouveaux ayants droit du projet métier, nouveaux lecteurs du projet QGIS) est acceptée sans badge.
+20. **Menu contextuel de la boîte à outils Processing** (01/12, soir) : sur les scripts et les modèles de l'utilisateur, trois entrées — « Ajouter à la collection Bridge… » (ou « Mettre à jour dans… » si la ressource est déjà publiée), « Nouvelle collection… » et « Gérer les collections… ». Créer et gérer une collection est donc possible **depuis la boîte à outils**, pas seulement depuis le dock. Une collection est liée à un projet métier ou non (projet métier fixé à la création, case « Partager avec tous les ayants droit », décision 18). C'est l'accroche à livrer en premier.
 
 ## 3. Objectifs
 
@@ -81,6 +82,8 @@ Proposition de modèle (noms au constructeur) :
 | Explorateur QGIS | fournisseur d'interface d'éléments de l'Explorateur (`QgsDataItemGuiProvider`) | fichiers `.py` contenant un `QgsProcessingAlgorithm`, fichiers `.model3` |
 | Modeleur, éditeur de scripts | **à confirmer par le spike** (décision 17) : greffe d'un bouton à l'ouverture de la fenêtre | le modèle / script en cours (enregistré d'abord) |
 | Dock Ressources | menu contextuel des lignes et des en-têtes de collection | ressources de l'utilisateur, fichiers ajoutés |
+
+**Boîte à outils, trois entrées (décision 20)** : « Ajouter à la collection Bridge… » (ou « Mettre à jour dans… »), « Nouvelle collection… », « Gérer les collections… » ; les deux dernières ouvrent la création et la gestion des collections sans passer par le dock.
 
 Une ressource déjà publiée par l'utilisateur (lien fichier local → ressource conservé sur le poste, sinon même nom chez le même auteur) propose **« Mettre à jour dans… »** (nouvelle version, même identifiant d'algorithme) au lieu de « Ajouter à la collection… ».
 
