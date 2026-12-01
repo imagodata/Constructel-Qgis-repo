@@ -26,11 +26,15 @@ from __future__ import annotations
 
 import configparser
 import hashlib
+import io
+import json
 import os
 import re
+import shutil
+import uuid
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 CATALOGUE_URL = os.environ.get("CONSTRUCTEL_RESOURCE_REPO_URL", "http://192.168.160.31:9080/")
 if not CATALOGUE_URL.endswith("/"):
@@ -146,3 +150,271 @@ def tree_content_sha256(root: Path) -> str:
             continue
         files.append(rel.as_posix())
     return _digest((rel, (root / rel).read_bytes()) for rel in sorted(files))
+
+
+# --- Copie locale : extraction sûre, index, purge ----------------------------
+
+MAX_ZIP_BYTES = 20 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_ENTRIES = 500
+
+STAGING = ".staging"
+INDEX_NAME = "index.json"
+INDEX_FORMAT = 1
+
+STATE_OK = "ok"
+STATE_KEPT = "kept_previous"
+STATE_UNAVAILABLE = "unavailable"
+STATES = (STATE_OK, STATE_KEPT, STATE_UNAVAILABLE)
+# "load_error" est posé par le fournisseur, jamais écrit dans l'index.
+REASONS = ("", "hash", "download", "unsafe", "too_large", "altered", "load_error")
+
+_CHUNK = 65536
+
+
+def catalogue_root(profile_dir: str) -> Path:
+    """<profil QGIS>/constructel_bridge/resources/catalogue"""
+    return Path(profile_dir) / "constructel_bridge" / "resources" / "catalogue"
+
+
+def copy_dir(root: Path, entry_id: str, sha: str) -> Path:
+    """Dossier d'une version : ``<root>/<id>/<sha256[:16]>`` (16 caractères :
+    limite de 260 caractères des chemins Windows ; l'empreinte complète reste
+    dans l'index et est recalculée avant chaque chargement)."""
+    return Path(root) / entry_id / sha[:16]
+
+
+def safe_member_path(name: str):
+    """Chemin relatif sûr d'une entrée de zip, ou None : vide, absolu, ``..``,
+    composante vide ou ``.``, antislash, ``:`` (lecteur), NUL, ou composante
+    ``__pycache__``."""
+    if not name or "\\" in name or ":" in name or "\0" in name or name.startswith("/"):
+        return None
+    parts = name.split("/")
+    if any(part in ("", ".", "..") or part in _IGNORED_TREE_PARTS for part in parts):
+        return None
+    return PurePosixPath(*parts)
+
+
+def _check_members(archive: zipfile.ZipFile):
+    """Contrôles d'avant extraction ; rend [(info, chemin sûr)] des fichiers."""
+    if len(archive.infolist()) > MAX_ENTRIES:
+        raise CatalogueError("too_large", "entries")
+    infos = [info for info in archive.infolist() if not info.is_dir()]
+    if sum(info.file_size for info in infos) > MAX_UNCOMPRESSED_BYTES:
+        raise CatalogueError("too_large", "uncompressed size")
+    members = []
+    for info in infos:
+        rel = safe_member_path(info.filename)
+        if rel is None:
+            raise CatalogueError("unsafe_path", info.filename)
+        members.append((info, rel))
+    names = [info.filename for info, _ in members]
+    if len(set(names)) != len(names):
+        raise CatalogueError("duplicate_entry")
+    # Windows et macOS confondent la casse ; un fichier ne peut pas être un dossier.
+    folded = {rel.as_posix().casefold() for _, rel in members}
+    if len(folded) != len(members):
+        raise CatalogueError("unsafe_path", "case collision")
+    parents = {parent.as_posix().casefold() for _, rel in members for parent in rel.parents}
+    if folded & parents:
+        raise CatalogueError("unsafe_path", "file and folder share a name")
+    return members
+
+
+def _read_member(archive: zipfile.ZipFile, info, budget: list) -> bytes:
+    """Octets décompressés, au plus le budget restant (taille déclarée menteuse)."""
+    chunks = []
+    with archive.open(info) as handle:
+        while True:
+            chunk = handle.read(_CHUNK)
+            if not chunk:
+                break
+            budget[0] -= len(chunk)
+            if budget[0] < 0:
+                raise CatalogueError("too_large", "uncompressed size")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def extract_verified(data: bytes, entry: CatalogueEntry, root: Path) -> Path:
+    """Contrôle le zip (taille, nombre d'entrées, chemins, doublons, PUIS
+    l'empreinte) et seulement alors l'extrait dans ``root/.staging/…`` puis le
+    renomme en ``copy_dir(root, id, sha)`` ; rend ce chemin. Rien n'est écrit
+    si un contrôle échoue ; le staging est supprimé en cas d'échec."""
+    root = Path(root)
+    if len(data) > MAX_ZIP_BYTES:
+        raise CatalogueError("too_large", "zip size")
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, EOFError, OSError) as exc:
+        raise CatalogueError("bad_zip", str(exc)) from exc
+    with archive:
+        members = _check_members(archive)
+        budget = [MAX_UNCOMPRESSED_BYTES]
+        try:
+            contents = [(rel, _read_member(archive, info, budget)) for info, rel in members]
+        except CatalogueError:
+            raise
+        except (zipfile.BadZipFile, NotImplementedError, ValueError, EOFError, OSError, RuntimeError) as exc:
+            raise CatalogueError("bad_zip", str(exc)) from exc  # CRC faux, chiffré, méthode inconnue
+    contents.sort(key=lambda item: item[0].as_posix())
+    if _digest((rel.as_posix(), body) for rel, body in contents) != entry.sha256:
+        raise CatalogueError("hash_mismatch")
+    target = copy_dir(root, entry.id, entry.sha256)
+    if verified_copy(root, entry.id, entry.sha256) is not None:
+        return target
+    staging = root / STAGING / f"{entry.id}-{entry.sha256[:12]}-{uuid.uuid4().hex}"
+    try:
+        for rel, body in contents:
+            path = staging.joinpath(*rel.parts)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(body)
+        # Le système de fichiers peut altérer un nom (point final sous Windows...).
+        if tree_content_sha256(staging) != entry.sha256:
+            raise CatalogueError("hash_mismatch", "extracted tree")
+        if target.exists():
+            shutil.rmtree(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging, target)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    return target
+
+
+def verified_copy(root: Path, entry_id: str, sha: str):
+    """``copy_dir(root, id, sha)`` si présent et d'empreinte recalculée égale
+    à *sha*, sinon None."""
+    if not isinstance(entry_id, str) or not _is_safe_id(entry_id):
+        return None
+    if not isinstance(sha, str) or SHA_RE.fullmatch(sha) is None:
+        return None
+    path = copy_dir(root, entry_id, sha)
+    try:
+        if path.is_dir() and not path.is_symlink() and tree_content_sha256(path) == sha:
+            return path
+    except OSError:
+        pass
+    return None
+
+
+@dataclass(frozen=True)
+class IndexEntry:
+    entry: CatalogueEntry
+    state: str
+    reason: str
+    local_sha: object  # str | None
+    local_version: str
+
+
+@dataclass(frozen=True)
+class CatalogueIndex:
+    read_at: str
+    source_url: str
+    entries: tuple
+
+
+def _entry_from_json(item):
+    if not isinstance(item, dict):
+        raise ValueError("collection")
+    texts = ("id", "name", "version", "sha256", "description", "state", "reason", "local_version")
+    if not all(isinstance(item.get(key), str) for key in texts):
+        raise ValueError("text")
+    if not _is_safe_id(item["id"]) or SHA_RE.fullmatch(item["sha256"]) is None:
+        raise ValueError("id/sha")
+    projets = item.get("projets")
+    if not isinstance(projets, list) or not all(isinstance(p, str) for p in projets):
+        raise ValueError("projets")
+    local_sha = item.get("local_sha")
+    if local_sha is not None and (not isinstance(local_sha, str) or SHA_RE.fullmatch(local_sha) is None):
+        raise ValueError("local_sha")
+    if item["state"] not in STATES or item["reason"] not in REASONS:
+        raise ValueError("state")
+    entry = CatalogueEntry(id=item["id"], name=item["name"], version=item["version"],
+                           sha256=item["sha256"], projets=tuple(projets), description=item["description"])
+    return IndexEntry(entry, item["state"], item["reason"], local_sha, item["local_version"])
+
+
+def read_index(root: Path):
+    """Index de la dernière lecture réussie, ou None (absent, illisible, autre
+    format, entrée invalide). Ne lève jamais."""
+    try:
+        data = json.loads((Path(root) / INDEX_NAME).read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("format") != INDEX_FORMAT:
+            return None
+        if not isinstance(data.get("read_at"), str) or not isinstance(data.get("source_url"), str):
+            return None
+        collections = data.get("collections")
+        if not isinstance(collections, list):
+            return None
+        entries = tuple(_entry_from_json(item) for item in collections)
+        if len({e.entry.id for e in entries}) != len(entries):
+            return None
+        return CatalogueIndex(read_at=data["read_at"], source_url=data["source_url"], entries=entries)
+    except Exception:  # noqa: BLE001 -- un index illisible vaut « jamais lu »
+        return None
+
+
+def write_index(root: Path, index: CatalogueIndex) -> None:
+    """index.json écrit dans index.json.tmp puis renommé (QGIS tué pendant
+    l'écriture : l'ancien index reste entier)."""
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    data = {
+        "format": INDEX_FORMAT,
+        "read_at": index.read_at,
+        "source_url": index.source_url,
+        "collections": [
+            {
+                "id": e.entry.id, "name": e.entry.name, "version": e.entry.version,
+                "sha256": e.entry.sha256, "projets": list(e.entry.projets),
+                "description": e.entry.description, "state": e.state, "reason": e.reason,
+                "local_sha": e.local_sha, "local_version": e.local_version,
+            }
+            for e in index.entries
+        ],
+    }
+    tmp = root / (INDEX_NAME + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, root / INDEX_NAME)
+
+
+def purge(root: Path, keep: dict) -> None:
+    """Supprime les versions hors *keep* (``{id: sha}``) et les collections
+    absentes de *keep* ; vide ``.staging/``. Ne touche ni index.json ni rien
+    hors de *root* (liens symboliques non suivis). Erreurs ignorées (fichier
+    verrouillé sous Windows : repris à la purge suivante)."""
+    root = Path(root)
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return
+    for child in children:
+        try:
+            if child.is_symlink() or not child.is_dir():
+                continue
+            if child.name == STAGING:
+                for leftover in list(child.iterdir()):
+                    _remove(leftover)
+                continue
+            sha = keep.get(child.name)
+            if sha is None:
+                _remove(child)
+                continue
+            for version in list(child.iterdir()):
+                if version.name != sha[:16]:
+                    _remove(version)
+        except OSError:
+            continue
+
+
+def _remove(path: Path) -> None:
+    try:
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+    except OSError:
+        pass
