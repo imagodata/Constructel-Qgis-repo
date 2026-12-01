@@ -50,7 +50,7 @@ Reprises de la spec 2.1 § 5 :
 
 Propres à ce chantier :
 
-- Le catalogue Constructel est servi en **HTTP simple** (`http://192.168.160.31:8080/resource-repo/`, filtrage IP, aucune identité). Le plugin lui-même est distribué par le même serveur ; le catalogue a donc le même niveau de confiance que le plugin (risque accepté, § 11).
+- Le catalogue Constructel est servi en **HTTP simple**, filtrage IP, aucune identité : le Bridge le lit sur `http://192.168.160.31:9080/` (port du conteneur Docker, même adresse que celle donnée à Resource Sharing par le Bridge ; amendé le 01/12, l'ancienne adresse `:8080/resource-repo/` datait du nginx). Le plugin lui-même est distribué par le même serveur ; le catalogue a donc le même niveau de confiance que le plugin (risque accepté, § 11).
 - Côté Farois : migration **N+1** au moment du lot (625 et 626 réservées, 627 prise au 01/12), avec son rollback ; règles du schéma `projet` (RLS forcée, écriture par fonctions `SECURITY DEFINER`, garde `check_projet_schema.sql`). Pas de trigger sur une table opérateur : les tables vivent dans `projet`.
 - **Merge au fur et à mesure** (consigne de Simon du 01/12) : chaque lot du § 9 est une PR autonome, mergée dès qu'elle est prête, après les vérifications locales (Actions désactivé) ; un lot mergé ne doit rien casser des versions publiées.
 
@@ -76,6 +76,8 @@ Simon a choisi **B** le 01/12.
 8. **Pas de partage « tout le monde »** par un utilisateur : le global, c'est le catalogue officiel ; pour toucher tout le monde, l'équipe SIG y reprend la ressource.
 9. **Départ d'un collaborateur** : ses ressources suivent le transfert et la purge prévus pour ses projets QGIS (mig 583).
 10. **Identifiants `script:<nom>` de Resource Sharing** : nouveaux identifiants dans le fournisseur Constructel, avec une aide à la migration des modèles du profil (§ 8.8).
+11. **Filtre `projets=` dans le dock ET dans la boîte à outils** (01/12, lot 2) : une collection dont `projets=` ne croise aucun projet métier de la session n'est ni affichée dans le dock ni chargée dans le fournisseur « Constructel ». Sans identité (pas de session nominative, registre des projets métier illisible) : tout est affiché et chargé. Un modèle qui appelle un algorithme ainsi retiré reçoit le message clair du § 8.5.
+12. **Dossier de la copie locale nommé par les 16 premiers caractères de l'empreinte** (01/12, lot 2) : `…/<id>/<sha256[:16]>/` (limite de 260 caractères des chemins Windows). L'empreinte complète reste dans l'index et est recalculée sur le contenu avant chaque chargement : aucune perte de sécurité.
 
 ## 8. Conception
 
@@ -128,7 +130,7 @@ Proposition de modèle, calquée sur la mig 583 (le constructeur ajuste les noms
 ### 8.4 Catalogue Constructel (resource-repo, lot 1)
 
 - Format inchangé et **compatible Resource Sharing** tant que des postes QGIS 3 l'utilisent : `metadata.ini` + `collections/<id>.zip`.
-- Clés ajoutées par collection : `sha256=` (empreinte du zip, écrite par `package_collection.py`), `version=` (déjà présente pour deux collections, rendue obligatoire pour les collections Processing), et facultativement `projets=` (codes de projets métier : filtre d'**affichage** seulement, la sécurité reste dans la base, cf. le géocodeur As-Built qui vérifie lui-même le scope PROJET GOFIBER).
+- Clés ajoutées par collection : `sha256=` (empreinte du zip, écrite par `package_collection.py`), `version=` (déjà présente pour deux collections, rendue obligatoire pour les collections Processing), et facultativement `projets=` (codes de projets métier : filtre du dock et du fournisseur, décision 11 ; ce n'est pas une barrière de sécurité, elle reste dans la base, cf. le géocodeur As-Built qui vérifie lui-même le scope PROJET GOFIBER).
 - Le Bridge ne retient d'une collection que `processing/*.py`, `models/*.model3` et les joints de la collection ; il ignore le reste en première version.
 - `package_collection.py` reçoit une liste autorisée pour `merge_gpkg_by_jms` ; toutes les collections Processing ont leur zip.
 - Déploiement constaté : le serveur sert `./resource-repo` du checkout du VPS (volume `docker-compose.yml`), rafraîchi par le hook post-receive du dépôt git :9082, qui reconstruit les zips. Les zips sont des produits de construction (`scripts/build_resource_zips.sh`, `package_collection.py`) : le lot 1 n'en committe pas de nouveaux, et merger ne met rien en ligne ; la mise en ligne du catalogue enrichi reste sur GO de Simon. Comme elle sert aussi les postes QGIS 3 sous Resource Sharing, le lot 1 vérifie que Resource Sharing lit toujours `metadata.ini` avec les nouvelles clés.
@@ -136,7 +138,7 @@ Proposition de modèle, calquée sur la mig 583 (le constructeur ajuste les noms
 
 ### 8.5 Copie locale et fournisseur Processing
 
-- Copie locale dans le profil QGIS (`<profil>/constructel_bridge/resources/<source>/<id>/<sha256>/…`), une arborescence par version ; l'index de la dernière lecture réussie y est gardé pour le hors connexion.
+- Copie locale dans le profil QGIS (`<profil>/constructel_bridge/resources/<source>/<id>/<sha256[:16]>/…`, décision 12), une arborescence par version ; l'index de la dernière lecture réussie y est gardé pour le hors connexion.
 - Une ressource partagée que la dernière lecture réussie ne renvoie plus (accès retiré, supprimée) est retirée du fournisseur et sa copie locale purgée. Hors connexion, la copie reste utilisable jusqu'à la prochaine lecture réussie.
 - **Fournisseur Processing « Constructel »** enregistré par le Bridge : il charge les modèles (`QgsProcessingModelAlgorithm`) et **seulement les scripts de confiance** (§ 8.6). Charger un script = exécuter son module : un script non approuvé n'est jamais importé.
 - Les joints sont posés à côté du script dans la copie locale (un script qui lit `os.path.dirname(__file__)` continue de fonctionner).
