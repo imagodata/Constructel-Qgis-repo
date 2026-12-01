@@ -70,7 +70,7 @@ for _path in (HERE.parent / "constructel_bridge").glob("*.py"):
 
 _utils = sys.modules["qgis.utils"]
 for _name in ("available_plugins", "active_plugins"):
-    if not hasattr(_utils, _name):
+    if not isinstance(getattr(_utils, _name, None), list):  # 2.3 : importee par nom (bridge_resources)
         setattr(_utils, _name, [])
 
 from constructel_bridge import bridge_home_model as hm  # noqa: E402
@@ -552,6 +552,67 @@ def smoke_resources() -> None:
     dock.deleteLater()
     app.processEvents()
     LOG.append(("resources", 4, len(runs) + len(details)))
+    smoke_resources_controller()
+
+
+def smoke_resources_controller() -> None:
+    """Contrôleur réel sur une vraie QMainWindow : install (aucun réseau),
+    dock affiché, lecture ⟳ hors connexion (fetch qui lève), unload."""
+    import tempfile
+
+    from constructel_bridge import bridge_diagnostic
+    from constructel_bridge import bridge_resources as br
+
+    window = QtWidgets.QMainWindow()
+    window.setCentralWidget(QtWidgets.QWidget())
+    messages = []
+
+    class _Bar:
+        def pushWarning(self, title, text):  # noqa: N802
+            messages.append(text)
+
+    class _Iface:
+        def mainWindow(self):  # noqa: N802
+            return window
+
+        def addDockWidget(self, area, dock):  # noqa: N802
+            window.addDockWidget(area, dock)
+
+        def removeDockWidget(self, dock):  # noqa: N802
+            window.removeDockWidget(dock)
+
+        def messageBar(self):  # noqa: N802
+            return _Bar()
+
+    fetched = []
+
+    def offline(url, timeout, max_bytes):
+        fetched.append(url)
+        raise OSError("hors réseau")
+
+    real_fetch = bridge_diagnostic.fetch_bytes
+    bridge_diagnostic.fetch_bytes = offline
+    try:
+        with tempfile.TemporaryDirectory() as profile:
+            controller = br.ResourcesController(_Iface(), profile, None, lambda message: None,
+                                                run_task=lambda fn, done: done(None, fn(None)))
+            action = controller.install()
+            assert fetched == [] and action.text() == br.tr("menu.resources")
+            window.show()
+            controller._dock.show()
+            app.processEvents()
+            assert fetched, "l'ouverture du dock lit le catalogue"
+            assert controller._dock._status.text() == br.tr("res.status_never")
+            controller._dock._refresh.click()
+            app.processEvents()
+            controller.unload()
+            app.processEvents()
+    finally:
+        bridge_diagnostic.fetch_bytes = real_fetch
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+    LOG.append(("resources_controller", len(fetched), len(messages)))
 
 
 def main() -> int:
@@ -600,7 +661,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller")])
     return 0
 
 

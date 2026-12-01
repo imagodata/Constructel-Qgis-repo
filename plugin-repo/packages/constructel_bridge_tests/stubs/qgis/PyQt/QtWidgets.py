@@ -123,6 +123,9 @@ class QMenu(_Widget):
     def addAction(self, *_args):
         pass
 
+    def insertAction(self, *_args):
+        pass
+
     def addSeparator(self):
         pass
 
