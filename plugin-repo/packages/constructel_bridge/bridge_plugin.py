@@ -1392,7 +1392,7 @@ class ConstructelBridgePlugin:
 
     def _install_collection_hooks(self) -> None:
         """Menu contextuel de la boite a outils Processing (mecanisme choisi
-        par capacite). Jamais bloquant."""
+        par capacite) et de l'Explorateur (.py, .model3). Jamais bloquant."""
         try:
             from . import bridge_toolbox_hooks
 
@@ -1401,6 +1401,14 @@ class ConstructelBridgePlugin:
                 self._toolbox_hooks = hooks
         except Exception as exc:  # noqa: BLE001
             self._log(f"Collections : menu de la boite a outils non pose ({exc})", Qgis.MessageLevel.Warning)
+        try:
+            from . import bridge_browser_hooks
+
+            hooks = bridge_browser_hooks.BrowserHooks()
+            if hooks.install(self._collection_handlers(), QgsApplication.qgisSettingsDirPath()):
+                self._browser_hooks = hooks
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Collections : menu de l'Explorateur non pose ({exc})", Qgis.MessageLevel.Warning)
 
     def _unload_collections(self) -> None:
         """Accroches retirees AVANT le controleur (aucune action ne doit

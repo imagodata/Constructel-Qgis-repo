@@ -123,10 +123,11 @@ def test_portuguese_common_only_text_is_accented():
 
 
 def test_metadata_is_231():
-    # 2.3.1 : version courante ; les entrees precedentes restent en retrait.
+    # 2.3.1 : version publiee ; l'entree 2.4.0 (collections, en cours de
+    # livraison par PR A a C) precede, version= ne change qu'a la PR C.
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.3.1\n" in meta and "\nchangelog=v2.3.1 - " in meta
-    assert (meta.index("\nchangelog=v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
+    assert "\nversion=2.3.1\n" in meta and "\nchangelog=v2.4.0 - " in meta
+    assert (meta.index("\nchangelog=v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
             < meta.index("\n    v2.2.0 - ") < meta.index("\n    v2.1.4 - ") < meta.index("\n    v2.1.3 - ")
             < meta.index("\n    v2.1.2 - ") < meta.index("\n    v2.1.1 - ") < meta.index("\n    v2.1.0 - ")
             < meta.index("\n    v2.0.4 - ")
@@ -134,11 +135,21 @@ def test_metadata_is_231():
             < meta.index("\n    v2.0.0 - ") < meta.index("\n    v1.9.0 - ") < meta.index("\n    v1.8.4 - "))
 
 
+def test_240_changelog_collections_pr_a():
+    meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
+    entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
+    assert entry.isascii() and "\n" not in entry
+    assert entry.startswith("changelog=v2.4.0 - feat(plugin): collections Bridge")
+    for word in ("Ajouter a la collection Bridge", "Mettre a jour dans Bridge", "Nouvelle collection Bridge",
+                 "Explorateur", "4.4", "login nominatif", "629"):
+        assert word in entry, word
+
+
 def test_231_changelog_is_ascii_and_names_the_change():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    entry = meta[meta.index("changelog=v2.3.1 - "):meta.index("\n    v2.3.0 - ")]
+    entry = meta[meta.index("\n    v2.3.1 - ") + 1:meta.index("\n    v2.3.0 - ")]
     assert entry.isascii() and "\n" not in entry
-    assert entry.startswith("changelog=v2.3.1 - fix(plugin): styles OSIRIS embarques plus lisibles")
+    assert entry.startswith("    v2.3.1 - fix(plugin): styles OSIRIS embarques plus lisibles")
     for word in ("Zones gelees", "turquoise", "Urgent P1", "En execution", "1:5 000", "Aucune hachure",
                  "farois styles init", "aucune migration"):
         assert word in entry, word

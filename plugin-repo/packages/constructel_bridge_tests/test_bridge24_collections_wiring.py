@@ -180,3 +180,48 @@ def test_accroches_boite_a_outils_branchees_sur_le_controleur(plugin, monkeypatc
     assert handlers.manage is None                         # « Gérer » arrive avec la PR B
     plugin._install_collections()                          # reconnexion / rechargement : retiré puis reposé
     assert RecordingHooks.journal[:3] == [("install", "Toolbox"), ("uninstall", "Toolbox"), ("install", "Toolbox")]
+
+
+def test_explorateur_branche_et_unload_retire_accroches_puis_controleur(plugin, monkeypatch, tmp_path):
+    import constructel_bridge.bridge_browser_hooks as bh
+    import constructel_bridge.bridge_toolbox_hooks as th
+
+    seen = []
+
+    class Toolbox(RecordingHooks):
+        def uninstall(self):
+            seen.append(("toolbox", plugin._collections is not None))
+
+    class Browser(RecordingHooks):
+        def install(self, handlers, profile_dir):
+            self.profile_dir = profile_dir
+            return super().install(handlers)
+
+        def uninstall(self):
+            seen.append(("browser", plugin._collections is not None))
+
+    monkeypatch.setattr(th, "ToolboxHooks", Toolbox)
+    monkeypatch.setattr(bh, "BrowserHooks", Browser)
+    plugin._install_collections()
+    assert plugin._browser_hooks.profile_dir == str(tmp_path)
+    assert plugin._browser_hooks.handlers.add == plugin._collections.publish
+    plugin._unload_collections()
+    assert seen == [("toolbox", True), ("browser", True)]
+    assert plugin._collections is None and plugin._toolbox_hooks is None and plugin._browser_hooks is None
+
+
+def test_unload_commence_par_les_collections(plugin, monkeypatch):
+    order = []
+
+    class Stop(Exception):
+        pass
+
+    def resources():
+        order.append("resources")
+        raise Stop
+
+    monkeypatch.setattr(plugin, "_unload_collections", lambda: order.append("collections"))
+    monkeypatch.setattr(plugin, "_unload_resources", resources)
+    with pytest.raises(Stop):
+        plugin.unload()
+    assert order == ["collections", "resources"]
