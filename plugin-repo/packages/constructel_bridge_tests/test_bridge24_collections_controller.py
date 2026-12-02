@@ -68,6 +68,45 @@ class FakeStore:
         self._log("set_qgis_project", (collection_id, name))
         return self._answer("set_qgis_project", CollOutcome("ok", value=name))
 
+    # -- PR B : gestion ------------------------------------------------------------------
+    WRITES = ("save_resource", "create_collection", "update_collection", "set_share_project", "set_qgis_project",
+              "members_remove", "members_set", "delete_collection", "leave", "item_remove", "item_acknowledge")
+
+    def writes(self):
+        return [(n, *args) for n, args in self.calls if n in self.WRITES]
+
+    def update_collection(self, conn, collection_id, name, description, expected_version, log=None):
+        self._log("update_collection", (collection_id, name, description, expected_version))
+        return self._answer("update_collection", CollOutcome("ok", value=expected_version + 1))
+
+    def set_share_project(self, conn, collection_id, flag, log=None):
+        self._log("set_share_project", (collection_id, flag))
+        return self._answer("set_share_project", CollOutcome("ok", value=flag))
+
+    def members_remove(self, conn, collection_id, logins, log=None):
+        self._log("members_remove", (collection_id, list(logins)))
+        return self._answer("members_remove", CollOutcome("ok", value=len(logins)))
+
+    def members_list(self, conn, collection_id, log=None):
+        self._log("members_list", (collection_id,))
+        return self._answer("members_list", [])
+
+    def delete_collection(self, conn, collection_id, log=None):
+        self._log("delete_collection", (collection_id,))
+        return self._answer("delete_collection", CollOutcome("ok", value=True))
+
+    def leave(self, conn, collection_id, log=None):
+        self._log("leave", (collection_id,))
+        return self._answer("leave", CollOutcome("ok", value=True))
+
+    def item_remove(self, conn, collection_id, resource_id, log=None):
+        self._log("item_remove", (collection_id, resource_id))
+        return self._answer("item_remove", CollOutcome("ok", value=True))
+
+    def item_acknowledge(self, conn, collection_id, resource_id, log=None):
+        self._log("item_acknowledge", (collection_id, resource_id))
+        return self._answer("item_acknowledge", CollOutcome("ok", value=True))
+
     def apply_steps(self, conn, steps, log=None):
         done = 0
         for function, args in steps:
@@ -157,6 +196,44 @@ class FakeDialogs:
     def pick_files(self, parent=None):
         return []
 
+    def manage(self, snapshot, selected_id, projets, qgis_projects, callbacks, parent=None):
+        self.opened.append(("manage", selected_id))
+        self.manage_dialog = FakeManageDialog(self, snapshot, selected_id, callbacks)
+        return self.manage_dialog
+
+    def pick_resource_file(self, parent=None):
+        self.picked = getattr(self, "picked", 0) + 1
+        return getattr(self, "resource_file", None)
+
+
+class FakeManageDialog:
+    """« Gérer » : exec() joue ``owner.on_manage(dialog)`` (gestes de l'utilisateur)."""
+
+    def __init__(self, owner, snapshot, selected_id, callbacks):
+        self.owner = owner
+        self.snapshot = snapshot
+        self.selected = selected_id
+        self.callbacks = callbacks
+        self.problems = []
+        self.reloads = []
+
+    def exec(self):
+        play = getattr(self.owner, "on_manage", None)
+        if play is not None:
+            play(self)
+        return 0
+
+    def reload(self, snapshot, selected_id, keep_edits=False):
+        self.reloads.append(selected_id)
+        self.keeps = getattr(self, "keeps", []) + [keep_edits]
+        self.snapshot = snapshot
+
+    def selected_id(self):
+        return self.selected
+
+    def show_problem(self, text):
+        self.problems.append(text)
+
 
 class FakeBar:
     def __init__(self):
@@ -184,13 +261,13 @@ def ctl(bp18, tmp_path):
     store = FakeStore(snap)
     holder = types.SimpleNamespace(
         session_view=mod.SessionView(True, True, ALL_CAPS, (f24.projet("GOFIBER"),), ("Tracé Ixelles",), frozenset()),
-        bar=FakeBar(), logs=[])
+        bar=FakeBar(), logs=[], asked=[], ask_answer=True)
     dialogs = FakeDialogs(mod)
     controller = mod.CollectionsController(
         conn=lambda: object(), db_read=lambda read, default=None: read(object()),
         session=lambda: holder.session_view, profile_dir=str(tmp_path / "profil"), parent=lambda: None,
         bar=lambda: holder.bar, log=holder.logs.append, dialogs=dialogs, store=store,
-        search=lambda *a: [])
+        search=lambda *a: [], ask=lambda title, text: (holder.asked.append((title, text)), holder.ask_answer)[1])
     holder.controller, holder.store, holder.dialogs, holder.mod = controller, store, dialogs, mod
     holder.src = PublishSource("script", "Export B1", str(script), None, "script", "exportb1")
     holder.tmp = tmp_path
@@ -198,6 +275,26 @@ def ctl(bp18, tmp_path):
     holder.publish = controller.publish
     holder.new_collection = controller.new_collection
     holder.links = controller.links
+
+    def snapshot_is(collections=(), items=(), resources=()):
+        store.snapshot = f24.snapshot(collections=collections, items=items, resources=resources)
+
+    def manage_save(collection_id, **changes):
+        """Ouvre « Gérer » sur *collection_id* et enregistre le formulaire
+        (réglages de l'instantané, membres lus, modifiés par *changes*)."""
+        from constructel_bridge.bridge_collections_model import SettingsForm
+
+        def play(dialog):
+            c = next(x for x in store.snapshot.collections if x.id == collection_id)
+            members = dialog.callbacks.members(collection_id)
+            form = SettingsForm(c.name, c.description, c.share_project, c.attached_qgis_project,
+                                tuple((m.username, m.role) for m in members) if members is not None else None)
+            dialog.callbacks.save(collection_id, replace(form, **changes))
+
+        dialogs.on_manage = play
+        return controller.manage(collection_id)
+
+    holder.snapshot_is, holder.manage_save, holder.manage = snapshot_is, manage_save, controller.manage
     return holder
 
 
@@ -483,3 +580,270 @@ def test_revue_joints_distants_illisibles_rien_n_est_envoye(ctl):
     assert ctl.publish(ctl.src) is False
     assert ctl.store.count("save_resource") == 0
     assert ctl.dialogs.problems[0] == ctl.tr("coll.err_remote_unreadable")
+
+
+
+# -- PR B, tâche 12 : gérer une collection ----------------------------------------------
+
+def _owner_c1(**kw):
+    base = dict(id="c1", name="Outils GoFiber", my_role="owner", owner="moi", version=4, projet_id="p1",
+                projet_code="GOFIBER", share_project=False)
+    base.update(kw)
+    return f24.collection_row(**base)
+
+
+def test_elargissement_avec_auteurs_etrangers_demande_confirmation(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()],
+                    items=[f24.item_row(collection_id="c1", resource_owner="jlemaire", resource_owner_display="J. Lemaire")])
+    ctl.ask_answer = False
+    ctl.manage_save("c1", share_project=True)
+    assert ctl.asked[-1][0] == ctl.tr("coll.widen_title")
+    assert ctl.asked[-1][1] == ctl.tr("coll.widen_confirm", authors="J. Lemaire")
+    assert ctl.store.writes() == []
+
+
+def test_ordre_des_appels_mise_a_jour_d_abord(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()],
+                    items=[f24.item_row(collection_id="c1", resource_owner="jlemaire", resource_owner_display="J. Lemaire")])
+    ctl.store.answers["members_list"] = [[f24.member("a", "reader")]]
+    ctl.ask_answer = True
+    ctl.manage_save("c1", name="Outils GoFiber 2", share_project=True, qgis_project="Tracé Ixelles",
+                    members=(("z", "contributor"), ("y", "reader")))
+    assert [name for name, *_ in ctl.store.writes()] == [
+        "update_collection", "set_share_project", "set_qgis_project", "members_remove", "members_set", "members_set"]
+    assert ctl.store.calls_of("update_collection")[0][-1] == 4
+    assert ctl.store.calls_of("members_remove")[0] == ("c1", ["a"])
+    assert ctl.store.calls_of("members_set") == [("c1", ["z"], "contributor"), ("c1", ["y"], "reader")]
+    assert ctl.bar.successes[-1] == ctl.tr("coll.saved", name="Outils GoFiber 2")
+    assert ctl.dialogs.manage_dialog.reloads == ["c1"]
+
+
+def test_sans_auteur_etranger_pas_de_confirmation(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()], items=[f24.item_row(collection_id="c1", resource_owner="moi")])
+    ctl.manage_save("c1", share_project=True)
+    assert ctl.asked == [] and [n for n, *_ in ctl.store.writes()] == ["set_share_project"]
+
+
+def test_rien_a_enregistrer_aucun_appel(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.manage_save("c1")
+    assert ctl.store.writes() == [] and ctl.asked == []
+
+
+def test_suppression_confirmee_dit_que_les_ressources_restent(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.dialogs.on_manage = lambda d: d.callbacks.delete("c1")
+    ctl.ask_answer = False
+    ctl.manage("c1")
+    assert ctl.asked[-1] == (ctl.tr("coll.delete_title"), ctl.tr("coll.delete_confirm", name="Outils GoFiber"))
+    assert ctl.store.writes() == []
+    ctl.ask_answer = True
+    ctl.manage("c1")
+    assert ctl.store.writes() == [("delete_collection", "c1")]
+    assert ctl.bar.successes[-1] == ctl.tr("coll.deleted", name="Outils GoFiber")
+
+
+def test_question_par_defaut_non(ctl, monkeypatch):
+    """Sans ``ask`` injecté : QMessageBox.question, bouton par défaut Non."""
+    from qgis.PyQt import QtWidgets
+    from constructel_bridge_tests.fakes_widgets import _MessageBox
+
+    seen = []
+
+    class Box(_MessageBox):
+        @classmethod
+        def question(cls, parent, title, text, buttons=None, default=None):
+            seen.append(default)
+            return cls.StandardButton.No
+
+    monkeypatch.setattr(QtWidgets, "QMessageBox", Box, raising=False)
+    ctl.controller._ask = None
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.dialogs.on_manage = lambda d: d.callbacks.delete("c1")
+    ctl.manage("c1")
+    assert seen == [Box.StandardButton.No] and ctl.store.writes() == []
+
+
+def test_quitter_confirme(ctl):
+    ctl.snapshot_is(collections=[_owner_c1(my_role="contributor", owner="jlemaire")])
+    ctl.dialogs.on_manage = lambda d: d.callbacks.leave("c1")
+    ctl.manage("c1")
+    assert ctl.asked[-1] == (ctl.tr("coll.leave_title"), ctl.tr("coll.leave_confirm", name="Outils GoFiber"))
+    assert ctl.store.writes() == [("leave", "c1")]
+    assert ctl.bar.successes[-1] == ctl.tr("coll.left", name="Outils GoFiber")
+
+
+def test_retirer_et_j_ai_vu_sans_confirmation(ctl):
+    ctl.snapshot_is(collections=[_owner_c1(my_role="contributor")])
+
+    def play(d):
+        d.callbacks.remove_item("c1", "r1")
+        d.callbacks.acknowledge("c1", "r2")
+
+    ctl.dialogs.on_manage = play
+    ctl.manage("c1")
+    assert ctl.asked == [] and ctl.store.writes() == [("item_remove", "c1", "r1"), ("item_acknowledge", "c1", "r2")]
+    assert ctl.dialogs.manage_dialog.reloads == ["c1", "c1"]
+
+
+def test_conflit_de_version_relit_et_signale(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["update_collection"] = [CollOutcome("conflict", hint="PRES_VERSION_CONFLICT")]
+    ctl.manage_save("c1", name="Autre nom", share_project=True)
+    assert [n for n, *_ in ctl.store.writes()] == ["update_collection"]      # arrêt au premier refus
+    assert ctl.dialogs.manage_dialog.problems == [ctl.tr("coll.err_conflict")]
+    assert ctl.dialogs.manage_dialog.reloads == ["c1"] and ctl.store.count("read_snapshot") >= 2
+    assert ctl.bar.successes == []
+
+
+def test_refus_jamais_brut(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["members_set"] = [CollOutcome("ineligible", hint="PRES_NOT_ELIGIBLE", count=2,
+                                                    message="42501 brut")]
+    ctl.manage_save("c1", members=(("z", "reader"),))
+    assert ctl.dialogs.manage_dialog.problems == [ctl.tr("coll.err_ineligible", count=2)]
+
+
+def test_aucune_collection_propose_d_en_creer_une(ctl):
+    ctl.snapshot_is()
+    ctl.ask_answer = False
+    assert ctl.manage() is False
+    assert ctl.asked[-1] == (ctl.tr("coll.manage_title"), ctl.tr("coll.none_visible_ask"))
+    assert ("new",) not in ctl.dialogs.opened
+    ctl.ask_answer = True
+    ctl.manage()
+    assert ("new",) in ctl.dialogs.opened
+
+
+def test_gardes_de_gestion(ctl):
+    ctl.session_view = replace(ctl.session_view, nominative=False)
+    assert ctl.manage() is False and ctl.bar.infos == [ctl.tr("coll.nominative_required")]
+    ctl.session_view = replace(ctl.session_view, nominative=True, caps=sql.CollectionCaps(True, True, False))
+    assert ctl.manage() is False
+    assert ctl.store.calls == [] and ctl.dialogs.opened == []
+
+
+def test_membres_lus_par_db_read_et_none_si_illisibles(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["members_list"] = [None]
+    got = []
+    ctl.dialogs.on_manage = lambda d: got.append(d.callbacks.members("c1"))
+    ctl.manage("c1")
+    assert got == [None]
+
+
+def test_mettre_a_jour_depuis_le_lien_sinon_choix_de_fichier(ctl, tmp_path):
+    ctl.snapshot_is(collections=[_owner_c1(my_role="contributor")],
+                    items=[f24.item_row(collection_id="c1", resource_id="r7", is_mine=True)],
+                    resources=[f24.resource_row(id="r7", name="Export B1", is_owner=True, version=3,
+                                                collection_ids=["c1"])])
+    ctl.links.record(ctl.src.path, "r7", ())
+    ctl.dialogs.next_form = ctl.mod.PublishForm(None, "Export B1", "", ())
+    ctl.dialogs.on_manage = lambda d: d.callbacks.update_resource("r7")
+    ctl.manage("c1")
+    assert ctl.dialogs.opened[-1] == ("add", "update") and getattr(ctl.dialogs, "picked", 0) == 0
+    assert ctl.store.calls_of("save_resource")[0].resource_id == "r7"
+
+    # sans lien : choix d'un fichier (*.py *.model3), mise à jour forcée de r7
+    ctl.links.forget("r7")
+    other = tmp_path / "autre_nom.py"
+    other.write_text(SCRIPT, encoding="utf-8")
+    ctl.dialogs.resource_file = str(other)
+    ctl.manage("c1")
+    assert ctl.dialogs.picked == 1 and ctl.dialogs.opened[-1] == ("add", "update")
+    assert ctl.store.calls_of("save_resource")[-1].resource_id == "r7"
+
+    assert ctl.links.path_of("r7") == str(other)          # le fichier choisi devient le lien
+    # choix annulé : rien
+    ctl.links.forget("r7")
+    before = ctl.store.count("save_resource")
+    ctl.dialogs.resource_file = None
+    ctl.manage("c1")
+    assert ctl.store.count("save_resource") == before
+
+
+def test_mettre_a_jour_type_different_refuse(ctl, tmp_path):
+    ctl.snapshot_is(collections=[_owner_c1()],
+                    resources=[f24.resource_row(id="r7", name="M", kind="model", is_owner=True)])
+    ctl.dialogs.resource_file = str(ctl.src.path)          # un script pour un modèle
+    ctl.dialogs.on_manage = lambda d: d.callbacks.update_resource("r7")
+    ctl.manage("c1")
+    assert ctl.store.count("save_resource") == 0
+    assert ctl.dialogs.manage_dialog.problems[-1] == ctl.tr("coll.err_kind_fixed")   # dans le dialogue modal
+
+
+
+# -- revue finale PR B ------------------------------------------------------------------
+
+def test_revue_enregistrement_partiel_garde_la_saisie_et_le_dit(ctl):
+    """I1 : un refus après des étapes réussies garde la saisie, relit les
+    membres et dit que le reste est enregistré."""
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["members_set"] = [CollOutcome("ineligible", hint="PRES_NOT_ELIGIBLE", count=1)]
+    ctl.manage_save("c1", name="Nouveau nom", members=(("z", "reader"),))
+    dialog = ctl.dialogs.manage_dialog
+    assert dialog.keeps == [True]
+    assert dialog.problems[-1] == ctl.tr("coll.saved_partially") + " " + ctl.tr("coll.err_ineligible", count=1)
+    assert ctl.store.count("members_list") == 2 and ctl.bar.successes == []
+
+
+def test_revue_refus_sans_etape_reussie_garde_la_saisie(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["set_share_project"] = [CollOutcome("projet_denied", hint="PRES_PROJET_FORBIDDEN")]
+    ctl.manage_save("c1", share_project=True)
+    assert ctl.dialogs.manage_dialog.keeps == [True]
+    assert ctl.dialogs.manage_dialog.problems[-1] == ctl.tr("coll.err_projet_denied")
+
+
+def test_revue_conflit_recharge_tout(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["update_collection"] = [CollOutcome("conflict", hint="PRES_VERSION_CONFLICT")]
+    ctl.manage_save("c1", name="Autre nom")
+    assert ctl.dialogs.manage_dialog.keeps == [False]
+
+
+def test_revue_actions_sur_ressource_gardent_la_saisie(ctl):
+    ctl.snapshot_is(collections=[_owner_c1(my_role="contributor")])
+
+    def play(d):
+        d.callbacks.remove_item("c1", "r1")
+        d.callbacks.acknowledge("c1", "r2")
+
+    ctl.dialogs.on_manage = play
+    ctl.manage("c1")
+    assert ctl.dialogs.manage_dialog.keeps == [True, True]
+
+
+def test_revue_succes_et_erreurs_affiches_dans_le_dialogue(ctl):
+    """#8/#9 : le dialogue modal cache la barre : succès et erreurs y sont écrits."""
+    ctl.snapshot_is(collections=[_owner_c1()], resources=[f24.resource_row(id="r7", kind="model", is_owner=True)])
+    ctl.dialogs.resource_file = str(ctl.src.path)
+
+    def play(d):
+        d.callbacks.save("c1", replace(_form_of(_owner_c1()), name="Nouveau"))
+        d.callbacks.update_resource("r7")
+
+    ctl.dialogs.on_manage = play
+    ctl.manage("c1")
+    assert ctl.dialogs.manage_dialog.problems == [ctl.tr("coll.saved", name="Nouveau"), ctl.tr("coll.err_kind_fixed")]
+
+
+def test_revue_hors_connexion_dans_le_dialogue(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.controller._conn = lambda: None
+    ctl.dialogs.on_manage = lambda d: d.callbacks.remove_item("c1", "r1")
+    ctl.manage("c1")
+    assert ctl.dialogs.manage_dialog.problems == [ctl.tr("coll.offline")]
+
+
+def test_revue_aucune_collection_question_dediee(ctl):
+    ctl.snapshot_is()
+    ctl.ask_answer = False
+    ctl.manage()
+    assert ctl.asked[-1] == (ctl.tr("coll.manage_title"), ctl.tr("coll.none_visible_ask"))
+
+
+def _form_of(c):
+    from constructel_bridge.bridge_collections_model import SettingsForm
+
+    return SettingsForm(c.name, c.description, c.share_project, c.attached_qgis_project, ())

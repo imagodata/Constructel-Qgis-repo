@@ -213,3 +213,11 @@ def test_revue_analyse_mise_en_cache_par_taille_et_date(browser, bh, tmp_path, m
     assert len(reads) == 1
     write_script(path, SCRIPT + "\n# modifié, plus long\n")
     assert browser.populate(path).texts() and len(reads) == 2
+
+
+def test_gerer_depuis_l_explorateur(browser, bh, handlers, tmp_path):
+    """PR B : « Gérer les collections Bridge… » appelle le contrôleur."""
+    opened = []
+    menu = browser.populate(write_script(tmp_path / "export.py"), made=handlers(manage=lambda: opened.append(1)))
+    menu.trigger(bh.tr("menu.coll_manage"))
+    assert opened == [1] and handlers.calls == []

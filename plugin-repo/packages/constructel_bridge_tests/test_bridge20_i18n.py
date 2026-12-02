@@ -145,6 +145,14 @@ def test_240_changelog_collections_pr_a():
         assert word in entry, word
 
 
+def test_240_changelog_collections_pr_b():
+    meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
+    entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
+    for word in ("PR B", "Gerer les collections Bridge", "Partager avec tous les ayants droit", "Quitter la collection",
+                 "visibilite elargie", "les ressources restent", "version courante"):
+        assert word in entry, word
+
+
 def test_231_changelog_is_ascii_and_names_the_change():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
     entry = meta[meta.index("\n    v2.3.1 - ") + 1:meta.index("\n    v2.3.0 - ")]

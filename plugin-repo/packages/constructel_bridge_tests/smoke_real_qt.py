@@ -838,6 +838,89 @@ def smoke_window_reconnect() -> None:
     LOG.append(("window_reconnect", link["checks"]))
 
 
+def smoke_collection_manage() -> None:
+    """Dialogue « Gérer les collections » (2.4, PR B) avec de VRAIS widgets :
+    propriétaire (réglages éditables, membres, retrait de toute ressource),
+    contributeur (ses ressources, dont une à visibilité élargie, quitter) et
+    lecteur (voir, quitter). Tailles bornées à 1366×768."""
+    from constructel_bridge import bridge_collections_manage as cm
+    from constructel_bridge import bridge_collections_store as cs
+
+    def item(rid, mine, widened=None, owner="jlemaire"):
+        return cs.ItemRow("c1", rid, owner, "J. Lemaire", "2026-12-01T10:00:00", True, mine, widened)
+
+    def resource(rid, name):
+        return cs.SharedResourceRow(rid, name, "script", "", "jlemaire", "J. Lemaire", 3, "0123456789abcdef" * 4,
+                                    "2026-12-01T14:32:00", "J. Lemaire", False, 0, 10, "u2", "u1", ("c1",))
+
+    calls = []
+    callbacks = cm.ManageCallbacks(
+        save=lambda cid, form: calls.append(("save", form)), delete=lambda cid: calls.append(("delete",)),
+        leave=lambda cid: calls.append(("leave",)), remove_item=lambda cid, rid: calls.append(("remove", rid)),
+        acknowledge=lambda cid, rid: calls.append(("ack", rid)), update_resource=lambda rid: calls.append(("upd", rid)),
+        members=lambda cid: [cs.MemberRow("jlemaire", "J. Lemaire", "SIG", "contributor", True),
+                             cs.MemberRow("abel", None, None, "reader", False)],
+        search=lambda code, prefix, exclude: [EligibleUser("zoe", "Zoé", "SIG")])
+    resources = (resource("r1", "Export_B1"), resource("r2", "Styles B1"))
+    for role, items in (("owner", (item("r1", False), item("r2", False))),
+                        ("contributor", (item("r1", True, True), item("r2", False))),
+                        ("reader", (item("r1", False),))):
+        snap = cs.CollectionsSnapshot(
+            (_collection_row(id="c1", my_role=role, projet_id="p1", projet_code="GOFIBER", share_project=False,
+                             attached_qgis_project="Tracé Uccle", reader_count=1, contributor_count=1),
+             _collection_row(id="c2", name="Mes brouillons")), items, resources)
+        d = cm.CollectionManageDialog(snap, "c1", (pj.ProjetInfo("p1", "GOFIBER", "GoFiber", None, ()),),
+                                      ("Tracé Ixelles",), callbacks)
+        d.show()
+        app.processEvents()
+        assert d.objectName() == "bridgeHome" and d.width() <= 1366 and d.height() <= 768
+        assert not d.projet_combo.isEnabled()
+        owner = role == "owner"
+        assert d.save_button.isVisible() is owner and d.delete_button.isVisible() is owner
+        assert d.leave_button.isVisible() is (not owner) and d.members_box.isVisible() is owner
+        assert d.name_edit.isEnabled() is owner
+        if owner:
+            assert d.member_logins() == ["abel", "jlemaire"] and d.row_buttons("r1") == [cm.tr("coll.res_remove")]
+            # revue I3 : colonnes à la taille du contenu (texte jamais élidé)
+            metrics = d.resources_tree.fontMetrics()
+            row0 = d.resources_tree.topLevelItem(0)
+            for column in range(3):
+                assert d.resources_tree.columnWidth(column) >= metrics.horizontalAdvance(row0.text(column)), column
+            caption = d.members_tree.topLevelItem(0).text(0)
+            assert d.members_tree.columnWidth(0) >= d.members_tree.fontMetrics().horizontalAdvance(caption)
+            # revue I2 : une action sur une ressource garde la saisie
+            d.name_edit.setText("Nom en cours")
+            d.reload(snap, "c1", keep_edits=True)
+            assert d.name_edit.text() == "Nom en cours"
+            d.name_edit.setText("Outils GoFiber")
+            d.picker.choose(EligibleUser("zoe", "Zoé", "SIG"))
+            d.set_member_role("abel", "contributor")
+            d.share_check.setChecked(True)
+            d.qgis_combo.setCurrentIndex(1)
+            d.save_button.click()
+            form = calls[-1][1]
+            assert form.share_project and form.qgis_project == "Tracé Ixelles"
+            assert form.members == (("abel", "contributor"), ("jlemaire", "contributor"), ("zoe", "reader"))
+            d.collection_combo.setCurrentIndex(0)       # « Mes brouillons » (c2) avant « Outils GoFiber »
+            app.processEvents()
+            assert d.selected_id() == "c2" and not d.share_check.isVisible()
+        elif role == "contributor":
+            assert d.row_buttons("r1") == [cm.tr("coll.res_update"), cm.tr("coll.res_remove"), cm.tr("coll.res_ack")]
+            assert d.row_buttons("r2") == []
+            for button in d.row_button_widgets("r1"):
+                button.click()
+            assert calls[-3:] == [("upd", "r1"), ("remove", "r1"), ("ack", "r1")]
+        else:
+            d.leave_button.click()
+            assert calls[-1] == ("leave",)
+        d.reload(cs.CollectionsSnapshot((), (), ()), None)
+        app.processEvents()
+        assert not d.empty_label.isHidden() and d.selected_id() is None
+        d.reject()
+    app.processEvents()
+    LOG.append(("collection_manage", 3))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -879,6 +962,7 @@ def main() -> int:
     smoke_connection_lost()
     smoke_collections_dialogs()
     smoke_window_reconnect()
+    smoke_collection_manage()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -887,7 +971,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
     return 0
 
 

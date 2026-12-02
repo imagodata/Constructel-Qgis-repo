@@ -1,6 +1,7 @@
-"""Contrôleur des collections Processing (Bridge 2.4, spec Collections § 6.3,
-§ 6.4) : instantané des collections, flux « Ajouter à la collection » /
-« Mettre à jour », « Nouvelle collection », messages traduits.
+"""Contrôleur des collections Processing (Bridge 2.4, spec Collections § 6.3
+à § 6.5) : instantané des collections, flux « Ajouter à la collection » /
+« Mettre à jour », « Nouvelle collection », « Gérer les collections »
+(réglages, membres, ressources, quitter, supprimer), messages traduits.
 
 Appelé par les accroches de la boîte à outils et de l'Explorateur. Lectures
 par ``db_read`` (fil de l'interface, reconnexion et relecture une fois) ;
@@ -17,10 +18,16 @@ from typing import Callable, Optional
 from . import bridge_collections_sql as sql
 from . import bridge_collections_store
 from .bridge_collections_model import (  # noqa: F401 - PublishForm, NewCollectionRequest réexportés
+    UNCHANGED,
+    ManageCallbacks,
     NewCollectionRequest,
     PublishForm,
     addable,
     collection_names,
+    foreign_authors,
+    is_widening,
+    plan_empty,
+    plan_settings,
     publish_choice,
 )
 from .bridge_collections_store import CollOutcome, CollectionRow, SaveRequest
@@ -35,6 +42,7 @@ from .bridge_resources_publish import (
     default_name,
     main_file_problem,
     read_limited,
+    source_from_file,
 )
 from .i18n import tr
 
@@ -83,6 +91,19 @@ class Dialogs:
         from .bridge_collections_dialogs import pick_attachment_files
 
         return pick_attachment_files(parent)
+
+    def manage(self, snapshot, selected_id, projets, qgis_projects, callbacks, parent=None):
+        from .bridge_collections_manage import CollectionManageDialog
+
+        return CollectionManageDialog(snapshot, selected_id, projets, qgis_projects, callbacks, parent)
+
+    def pick_resource_file(self, parent=None) -> Optional[str]:
+        """Fichier d'une ressource à mettre à jour (*.py *.model3), ou None."""
+        from qgis.PyQt.QtWidgets import QFileDialog
+
+        path, _filter = QFileDialog.getOpenFileName(parent, tr("coll.update_pick_title"), "",
+                                                    tr("coll.update_pick_filter"))
+        return str(path) if path else None
 
 
 def outcome_message(outcome: CollOutcome) -> str:
@@ -358,11 +379,16 @@ class CollectionsController:
                 return row
         return None
 
-    def publish(self, source: PublishSource, preselect: Optional[str] = None) -> bool:
+    def publish(self, source: PublishSource, preselect: Optional[str] = None, target=None) -> bool:
+        """*target* : ressource à mettre à jour d'office (« Mettre à jour… » du
+        dialogue Gérer), quel que soit le nom du fichier choisi."""
         if not self._guard():
             return False
         snapshot = self.refresh()
-        choice, existing = publish_choice(source, snapshot, self.links)
+        if target is not None:
+            choice, existing = "update", target
+        else:
+            choice, existing = publish_choice(source, snapshot, self.links)
         collections = addable(snapshot.collections) if snapshot is not None else []
         if choice == "update":
             collections = [c for c in collections if c.id not in existing.collection_ids]
@@ -521,3 +547,235 @@ class CollectionsController:
         if source is not None:
             self.publish(source, preselect=collection_id)
         return created
+
+    # -- gérer --------------------------------------------------------------------------------
+
+    def _question(self, title: str, text: str) -> bool:
+        """Oui / Non, bouton par défaut Non."""
+        if self._ask is not None:
+            return bool(self._ask(title, text))
+        from qgis.PyQt.QtWidgets import QMessageBox
+
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        answer = QMessageBox.question(self._parent(), title, text, buttons, QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _collection(self, collection_id: str) -> Optional[CollectionRow]:
+        for c in (self.snapshot.collections if self.snapshot is not None else ()):
+            if c.id == collection_id:
+                return c
+        return None
+
+    def manage(self, collection_id: Optional[str] = None) -> bool:
+        """Dialogue « Gérer les collections » (toutes les collections visibles,
+        *collection_id* présélectionnée)."""
+        if not self._guard():
+            return False
+        view = self._session()
+        if not view.caps.manage:
+            self._log("Collections : gestion indisponible (fonctions de la migration 629 sans droit EXECUTE)")
+            return False
+        snapshot = self.refresh()
+        if snapshot is None:
+            self._push("warning", tr("coll.err_read"))
+            return False
+        if not snapshot.collections:
+            if not self._question(tr("coll.manage_title"), tr("coll.none_visible_ask")):
+                return False
+            created = self.new_collection(None)
+            if created is None or self.snapshot is None or not self.snapshot.collections:
+                return False
+            collection_id, snapshot = created.id, self.snapshot
+        qgis_projects = view.qgis_projects_editable
+        if self._qgis_projects is not None:
+            try:
+                qgis_projects = tuple(self._qgis_projects())
+            except Exception as exc:  # noqa: BLE001
+                self._log(f"Collections : projets QGIS illisibles ({exc})")
+        session = _ManageSession(self)
+        dialog = self._dialogs.manage(snapshot, collection_id, view.projets, qgis_projects,
+                                      session.callbacks(), self._parent())
+        session.dialog = dialog
+        dialog.exec()
+        return True
+
+
+class _ManageSession:
+    """Gestes du dialogue « Gérer » : écritures, confirmations, relecture."""
+
+    def __init__(self, ctl: CollectionsController):
+        self.ctl = ctl
+        self.dialog = None
+        self.members_before = {}
+
+    def callbacks(self):
+        return ManageCallbacks(save=self.save, delete=self.delete, leave=self.leave, remove_item=self.remove_item,
+                               acknowledge=self.acknowledge, update_resource=self.update_resource,
+                               members=self.members, search=self.ctl._search)
+
+    def _problem(self, text: str) -> None:
+        """Message écrit DANS le dialogue (le dialogue modal cache la barre)."""
+        if self.dialog is not None:
+            try:
+                self.dialog.show_problem(text)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        self.ctl._push("warning", text)
+
+    def _reload(self, selected: Optional[str], keep_edits: bool = False) -> None:
+        """Relecture (les auditeurs, dont le dock, sont notifiés) puis dialogue
+        rechargé, même après un refus ; *keep_edits* : la saisie non
+        enregistrée des réglages et des membres est gardée."""
+        self.ctl.refresh()
+        if self.dialog is not None:
+            self.dialog.reload(self.ctl.snapshot, selected, keep_edits=keep_edits)
+
+    def _conn(self):
+        conn = self.ctl._conn()
+        if conn is None:
+            self._problem(tr("coll.offline"))
+        return conn
+
+    def members(self, collection_id: str) -> Optional[list]:
+        ctl = self.ctl
+        try:
+            rows = ctl._db_read(lambda c: ctl._store.members_list(c, collection_id, log=ctl._log))
+        except Exception as exc:  # noqa: BLE001
+            ctl._log(f"Collections : membres de {collection_id} illisibles ({exc})")
+            rows = None
+        self.members_before[collection_id] = rows
+        return rows
+
+    def save(self, collection_id: str, form) -> None:
+        ctl = self.ctl
+        before = ctl._collection(collection_id)
+        if before is None:
+            self._problem(tr("coll.err_coll_not_found"))
+            self._reload(collection_id)
+            return
+        members_before = self.members_before.get(collection_id)
+        plan = plan_settings(before, members_before, form)
+        if plan_empty(plan):
+            return
+        if is_widening(before, members_before, plan):
+            authors = foreign_authors(ctl.snapshot, collection_id, before.owner)
+            if authors and not ctl._question(tr("coll.widen_title"),
+                                             tr("coll.widen_confirm", authors=", ".join(authors))):
+                return
+        store = ctl._store
+        steps = []
+        if plan.update is not None:
+            # en tête : les autres gestes incrémentent la version de la collection
+            steps.append((store.update_collection, (collection_id, plan.update[0], plan.update[1], before.version)))
+        if plan.share_project is not None:
+            steps.append((store.set_share_project, (collection_id, plan.share_project)))
+        if plan.qgis_project is not UNCHANGED:
+            steps.append((store.set_qgis_project, (collection_id, plan.qgis_project)))
+        if plan.remove:
+            steps.append((store.members_remove, (collection_id, list(plan.remove))))
+        for batch in plan.contributors:
+            steps.append((store.members_set, (collection_id, list(batch), sql.ROLE_CONTRIBUTOR)))
+        for batch in plan.readers:
+            steps.append((store.members_set, (collection_id, list(batch), sql.ROLE_READER)))
+        conn = self._conn()
+        if conn is None:
+            return
+        result = store.apply_steps(conn, steps, log=ctl._log)
+        if result.status == sql.STATUS_OK:
+            name = plan.update[0] if plan.update is not None else before.name
+            ctl._push("success", tr("coll.saved", name=name))
+            self._reload(collection_id)
+            self._problem(tr("coll.saved", name=name))
+            return
+        if result.status == sql.STATUS_CONFLICT:
+            # modifiée ailleurs : état réel affiché, à relire avant de réessayer
+            self._reload(collection_id)
+            self._problem(outcome_message(result))
+            return
+        # refus : saisie gardée ; état et membres relus pour qu'un nouvel essai
+        # ne rejoue que les étapes restantes
+        self.members(collection_id)
+        self._reload(collection_id, keep_edits=True)
+        message = outcome_message(result)
+        if isinstance(result.value, int) and result.value > 0:
+            message = tr("coll.saved_partially") + " " + message
+        self._problem(message)
+
+    def _single(self, outcome: CollOutcome, selected: Optional[str], success: Optional[str] = None,
+                keep_edits: bool = False) -> bool:
+        ok = outcome.status == sql.STATUS_OK
+        if ok and success:
+            self.ctl._push("success", success)
+        self._reload(selected, keep_edits=keep_edits)
+        if not ok:
+            self._problem(outcome_message(outcome))
+        else:
+            self._problem(success or "")
+        return ok
+
+    def delete(self, collection_id: str) -> None:
+        ctl = self.ctl
+        collection = ctl._collection(collection_id)
+        name = collection.name if collection is not None else ""
+        if not ctl._question(tr("coll.delete_title"), tr("coll.delete_confirm", name=name)):
+            return
+        conn = self._conn()
+        if conn is None:
+            return
+        outcome = ctl._store.delete_collection(conn, collection_id, log=ctl._log)
+        if outcome.status == sql.STATUS_OK and outcome.value is False:
+            outcome = CollOutcome(sql.STATUS_GONE, hint=sql.HINT_COLL_NOT_FOUND)
+        self._single(outcome, None, tr("coll.deleted", name=name))
+
+    def leave(self, collection_id: str) -> None:
+        ctl = self.ctl
+        collection = ctl._collection(collection_id)
+        name = collection.name if collection is not None else ""
+        if not ctl._question(tr("coll.leave_title"), tr("coll.leave_confirm", name=name)):
+            return
+        conn = self._conn()
+        if conn is None:
+            return
+        self._single(ctl._store.leave(conn, collection_id, log=ctl._log), None, tr("coll.left", name=name))
+
+    def remove_item(self, collection_id: str, resource_id: str) -> None:
+        ctl = self.ctl
+        conn = self._conn()
+        if conn is None:
+            return
+        self._single(ctl._store.item_remove(conn, collection_id, resource_id, log=ctl._log), collection_id,
+                     keep_edits=True)
+
+    def acknowledge(self, collection_id: str, resource_id: str) -> None:
+        ctl = self.ctl
+        conn = self._conn()
+        if conn is None:
+            return
+        self._single(ctl._store.item_acknowledge(conn, collection_id, resource_id, log=ctl._log), collection_id,
+                     keep_edits=True)
+
+    def update_resource(self, resource_id: str) -> None:
+        """Fichier lié s'il existe encore, sinon choix d'un fichier ; puis
+        « Mettre à jour » de cette ressource."""
+        ctl = self.ctl
+        row = ctl._row(resource_id)
+        if row is None:
+            self._problem(tr("coll.err_resource_not_found"))
+            return
+        path = ctl.links.path_of(resource_id)
+        if not path or not os.path.isfile(path):
+            path = ctl._dialogs.pick_resource_file(self.dialog if self.dialog is not None else ctl._parent())
+            if not path:
+                return
+        source = source_from_file(path)
+        if source is None:
+            self._problem(tr("coll.err_source_unreadable"))
+            return
+        if source.kind != row.kind:
+            self._problem(tr("coll.err_kind_fixed"))
+            return
+        selected = self.dialog.selected_id() if self.dialog is not None else None
+        ctl.publish(source, target=row)
+        if self.dialog is not None:
+            self.dialog.reload(ctl.snapshot, selected, keep_edits=True)

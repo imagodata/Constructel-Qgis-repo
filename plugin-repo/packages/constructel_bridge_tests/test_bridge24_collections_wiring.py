@@ -177,7 +177,7 @@ def test_accroches_boite_a_outils_branchees_sur_le_controleur(plugin, monkeypatc
     ctl = plugin._collections
     assert handlers.eligible == ctl.eligible and handlers.choice == ctl.choice
     assert handlers.add == ctl.publish and handlers.update == ctl.publish and handlers.new == ctl.new_collection
-    assert handlers.manage is None                         # « Gérer » arrive avec la PR B
+    assert handlers.manage == ctl.manage                   # PR B : « Gérer les collections Bridge… »
     plugin._install_collections()                          # reconnexion / rechargement : retiré puis reposé
     assert RecordingHooks.journal[:3] == [("install", "Toolbox"), ("uninstall", "Toolbox"), ("install", "Toolbox")]
 
@@ -225,3 +225,24 @@ def test_unload_commence_par_les_collections(plugin, monkeypatch):
     with pytest.raises(Stop):
         plugin.unload()
     assert order == ["collections", "resources"]
+
+
+def test_entree_gerer_dans_la_boite_a_outils_et_l_explorateur(plugin, monkeypatch):
+    """PR B : « Gérer les collections Bridge… » branchée sur le contrôleur dans
+    la boîte à outils ET l'Explorateur."""
+    import constructel_bridge.bridge_browser_hooks as bh
+    import constructel_bridge.bridge_toolbox_hooks as th
+
+    class Toolbox(RecordingHooks):
+        pass
+
+    class Browser(RecordingHooks):
+        pass
+
+    RecordingHooks.journal = []
+    monkeypatch.setattr(th, "ToolboxHooks", Toolbox)
+    monkeypatch.setattr(bh, "BrowserHooks", Browser)
+    plugin._install_collections()
+    ctl = plugin._collections
+    assert plugin._toolbox_hooks.handlers.manage == ctl.manage
+    assert plugin._browser_hooks.handlers.manage == ctl.manage
