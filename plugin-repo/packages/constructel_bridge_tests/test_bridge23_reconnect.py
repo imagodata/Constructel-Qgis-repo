@@ -350,19 +350,24 @@ def test_classification_des_erreurs_de_connexion():
     assert is_connection_lost(RuntimeError("boom"), closed)
 
 
-def test_reconnexion_fenetre_ouverte_aucun_redessin_differe(bp18, monkeypatch, tmp_path):
-    # Revue : un render() differe partait dans la boucle d'un dialogue enfant
-    # (Partager, Enregistrer) et detruisait la page sous lui. La lecture
-    # rejouee remplit la page ; l'accueil est verifie avant sa construction.
+def test_reconnexion_fenetre_ouverte_jamais_de_render_direct(bp18, monkeypatch, tmp_path):
+    # Revue 2.3 : un render() differe partait dans la boucle d'un dialogue
+    # enfant (Partager, Enregistrer) et detruisait la page sous lui. 2.3.1 :
+    # le plugin ne fait que DEMANDER un redessin (schedule_redraw) ; la
+    # fenetre l'applique a un moment sur (aucun dialogue enfant ouvert,
+    # test_bridge231_home_refresh).
     from qgis.PyQt.QtCore import QTimer
 
     plugin, _calls, conns, _cur = _nominal(bp18, monkeypatch, tmp_path)
-    plugin._home_dialog = types.SimpleNamespace(render=lambda: pytest.fail("redessin pendant une action"))
+    asked = []
+    plugin._home_dialog = types.SimpleNamespace(render=lambda: pytest.fail("redessin pendant une action"),
+                                                schedule_redraw=lambda: asked.append(1))
     conns[0].dead = True
     QTimer._pending = []
 
     assert plugin._list_qgis_projects() is not None
     QTimer.run_pending()
+    assert asked == [1]
 
 
 def test_ouverture_de_l_accueil_verifie_la_connexion(bp18, monkeypatch, tmp_path):

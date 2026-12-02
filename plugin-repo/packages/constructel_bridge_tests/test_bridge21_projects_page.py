@@ -132,7 +132,9 @@ def _page(page_mod, nominative=True, caps=FULL, connected=True, refs=REFS, rows=
     actions = hm.HomeActions(**{**noop, "snapshot": lambda: snapshot,
                                 "list_projects": lambda: log.append("list_projects") or list(refs),
                                 "open_project": lambda schema, name: log.append(("open_project", schema, name)),
-                                "qgis": qgis})
+                                "qgis": qgis,
+                                # 2.3.1 : message de connexion perdue lu en direct
+                                "connection_error": lambda: connection_error})
     page = page_mod.ProjectsPage(actions, snapshot, state, lambda: log.append("on_open"))
     page.log, page.qgis = log, qgis
     return page
@@ -387,12 +389,16 @@ def plugin(bp18, monkeypatch, tmp_path):
     return p
 
 
-def test_home_actions_carry_qgis_actions_when_connected(plugin):
+def test_home_actions_carry_qgis_actions_connected_or_not(plugin):
     actions = plugin._home_actions()
     assert actions.qgis is not None and actions.qgis.open == plugin._open_qgis_project
     assert actions.qgis.save == plugin._save_qgis_project and actions.qgis.overwrite == plugin._overwrite_qgis_project
+    # 2.3.1 : aussi hors connexion -- une fenetre ouverte hors connexion puis
+    # connectee par « Se connecter » garde ses actions (page Projets 2.1) ;
+    # chaque action se garde elle-meme.
     plugin._connected = False
-    assert plugin._home_actions().qgis is None
+    offline = plugin._home_actions().qgis
+    assert offline is not None and offline.list_visible() is None
 
 
 def test_list_qgis_projects_never_in_shared_login(plugin, monkeypatch):

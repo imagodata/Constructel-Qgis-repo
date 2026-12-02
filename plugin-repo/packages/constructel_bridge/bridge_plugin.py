@@ -4367,20 +4367,22 @@ class ConstructelBridgePlugin:
     def _home_actions(self):
         from .bridge_home_model import HomeActions, QgisProjectActions
 
-        qgis = None
-        if self._connected:
-            qgis = QgisProjectActions(
-                list_visible=self._list_qgis_projects,
-                open=self._open_qgis_project,
-                save=self._save_qgis_project,
-                overwrite=self._overwrite_qgis_project,
-                delete=self._delete_qgis_project,
-                shares_list=self._qgis_shares_list,
-                apply_shares=self._apply_qgis_shares,
-                eligible_users=self._eligible_users,
-                current_state=self._current_project_state,
-                opened=lambda: self._opened_qgis_project,
-            )
+        # 2.3.1 : fournies meme hors connexion -- la fenetre garde ses actions
+        # et peut se connecter (« Se connecter ») sans etre rouverte ; chaque
+        # action se garde elle-meme (session nominative), la page choisit son
+        # mode sur l'instantane.
+        qgis = QgisProjectActions(
+            list_visible=self._list_qgis_projects,
+            open=self._open_qgis_project,
+            save=self._save_qgis_project,
+            overwrite=self._overwrite_qgis_project,
+            delete=self._delete_qgis_project,
+            shares_list=self._qgis_shares_list,
+            apply_shares=self._apply_qgis_shares,
+            eligible_users=self._eligible_users,
+            current_state=self._current_project_state,
+            opened=lambda: self._opened_qgis_project,
+        )
         return HomeActions(
             snapshot=self.home_snapshot,
             connect=self._on_connect,
@@ -4394,6 +4396,10 @@ class ConstructelBridgePlugin:
             set_language=self._set_language,
             save_presets=self._save_user_presets,
             qgis=qgis,
+            # 2.3.1 : fenetre restee ouverte -- verification avant redessin,
+            # message d'echec lu en direct.
+            check_session=self._ensure_live_session,
+            connection_error=lambda: self._connection_error if self._connected else "",
         )
 
     # -- connexion vivante (2.3 : reconnexion apres veille ou pause) ----------------------
@@ -4522,6 +4528,11 @@ class ConstructelBridgePlugin:
         self._reconnect_retry_after = 0.0
         self._clear_connection_error()
         self._log("Connexion a la base retablie")
+        # 2.3.1 : registres relus -> l'accueil ouvert se redessine, en
+        # differe et a un moment sur (HomeDialog.schedule_redraw).
+        redraw = getattr(self._home_dialog, "schedule_redraw", None)
+        if callable(redraw):
+            redraw()
         return True
 
     def _restore_session_state(self, saved: dict) -> None:

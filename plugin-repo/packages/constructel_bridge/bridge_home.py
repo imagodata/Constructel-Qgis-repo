@@ -21,14 +21,30 @@ enregistre (D11, T9-c1b). La sonde reseau du Diagnostic est close
 (``close_panel``) quand la fenetre se ferme, quand on quitte sa page et
 avant que ``render()`` ne la remplace. Aucune couleur de fond codee en dur :
 la barre suit la palette de QGIS (theme clair ou sombre).
+
+2.3.1 (fenetre restee ouverte pendant une pause ou une deconnexion) : quand
+la fenetre redevient active ou qu'on change de page, si la derniere
+verification de la connexion date de plus de ``SESSION_CHECK_INTERVAL``
+secondes, la connexion est verifiee (``actions.check_session``, reconnexion
+comprise). La fenetre ne se redessine (``render()``, instantane relu) que si
+quelque chose a change : reconnexion silencieuse (le plugin appelle
+``schedule_redraw``) ou message de connexion perdue different de celui
+affiche ; une session saine ne detruit rien (recherche, selection, message
+d'un partage gardes). Le redessin est differe (``QTimer.singleShot``) et ne
+s'applique qu'a un moment sur : jamais pendant l'assistant heberge (R13), un
+dialogue enfant (Partager, Enregistrer, confirmation), un menu, une action
+de page en cours (page desactivee, curseur d'attente) -- render() detruirait
+la page sous son slot --, jamais imbrique ; sinon retente plus tard. La page
+Projets retrouve sa recherche, sa selection et son message apres un redessin.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import time
 
 from qgis.core import QgsApplication
-from qgis.PyQt.QtCore import QSize
+from qgis.PyQt.QtCore import QEvent, QSize, QTimer
 from qgis.PyQt.QtGui import QBrush, QColor
 from qgis.PyQt.QtWidgets import (
     QDialog,
@@ -62,6 +78,10 @@ _DEFAULT_SIZE = (1100, 720)
 _MINIMUM_SIZE = (980, 640)
 _FRAME_MARGIN = (16, 48)
 _STATUS_DOT = "●"
+# 2.3.1 : delai (s) au-dela duquel la connexion est reverifiee quand la
+# fenetre redevient active ou qu'on change de page.
+SESSION_CHECK_INTERVAL = 60.0
+_REDRAW_RETRY_MS = 1000     # redessin en attente d'un moment sur : nouvel essai
 # Icone de chaque entree de la barre : icone du theme QGIS (suit le theme
 # clair ou sombre), sinon icone standard du style Qt.
 _NAV_ICONS = {
@@ -79,6 +99,7 @@ class HomeDialog(QDialog):
     (premier setup), une seule fois."""
 
     PAGES = PAGES
+    SESSION_CHECK_INTERVAL = SESSION_CHECK_INTERVAL
 
     def __init__(self, actions: HomeActions, parent=None, page: str = "load", start_wizard: bool = False):
         super().__init__(parent)
@@ -95,6 +116,15 @@ class HomeDialog(QDialog):
         self._footer = None
         self._connect_button = None
         self._lang_buttons: dict = {}
+        # 2.3.1 : le plugin vient de verifier la connexion (ouverture). Horloge
+        # murale : time.monotonic() n'avance pas pendant une veille sous Linux.
+        self._checked_at = time.time()
+        self._redraw_pending = False    # reconnexion ou message change : redessin a faire
+        self._retry_armed = False       # un nouvel essai differe est deja programme
+        self._refreshing = False        # verification en cours (jamais imbriquee)
+        self._finished = False          # fenetre fermee : plus aucun redessin differe
+        self._rendered_error = ""       # message de connexion perdue du dernier redessin
+        self._projects_view = None      # recherche, selection, message de Projets, d'un redessin a l'autre
 
         self.setWindowTitle("Constructel Bridge")
         size, minimum = self._fitted_sizes()
@@ -135,6 +165,7 @@ class HomeDialog(QDialog):
             self._current = page if page in PAGES else self._current
             self._start_wizard = self._start_wizard or start_wizard
         self._keep_load_choice()
+        self._keep_projects_view()
         self._close_diagnostic()
         # R13 : un Check-in qui heberge l'assistant n'est jamais detruit (sinon
         # l'assistant disparait sans « finished » et le setup se rejoue au
@@ -155,6 +186,7 @@ class HomeDialog(QDialog):
         self._indexes = {name: index for index, name in enumerate(kept)}
         self._diagnostic_left = False
         self._read_snapshot()
+        self._rendered_error = self._live_error()
         self._build_chrome()
         self.show_page(self._current)
 
@@ -309,7 +341,12 @@ class HomeDialog(QDialog):
             options = self._load_options if self._load_choice is not None else None
             return LoadPage(snapshot, state, actions, self._on_load_done, self._stack, options=options)
         if name == "projects":
-            return ProjectsPage(actions, snapshot, self._state, self.accept, self._stack)
+            page = ProjectsPage(actions, snapshot, self._state, self.accept, self._stack,
+                                check_session=self._check_session)
+            view, self._projects_view = self._projects_view, None
+            if view is not None:
+                page.restore_view(view)
+            return page
         if name == "checkin":
             start, self._start_wizard = self._start_wizard, False   # premier setup : une fois
             page = CheckinPage(snapshot, actions, self._stack, start_wizard=start, email=snapshot.email)
@@ -334,6 +371,11 @@ class HomeDialog(QDialog):
         kept = UserPreset(LAST_SELECTION_NAME, choice.schemas, choice.selection)
         snapshot = dataclasses.replace(self._snapshot, last_selection=kept)
         return snapshot, home_state(snapshot)
+
+    def _keep_projects_view(self) -> None:
+        page = self._pages.get("projects")
+        if page is not None:
+            self._projects_view = page.view_state()
 
     def _keep_load_choice(self) -> None:
         page = self._pages.get("load")
@@ -401,7 +443,129 @@ class HomeDialog(QDialog):
 
     def _on_row_changed(self, row: int) -> None:
         if 0 <= row < len(PAGES) and PAGES[row] != self._current:
+            # 2.3.1 : verification AVANT de construire la page (une seule
+            # construction quand la session est saine).
+            if self._session_due() and self._can_redraw():
+                self._check_session()
             self.show_page(PAGES[row])
+
+    # -- fenetre restee ouverte (2.3.1) -----------------------------------------------------
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.WindowActivate:
+            self._on_activated()
+        return super().event(event)
+
+    def _on_activated(self) -> None:
+        """La fenetre redevient active : verification et redessin differes si
+        dus (derniere verification trop ancienne, ou reconnexion en attente)."""
+        self._schedule_refresh_if_due()
+
+    def _session_due(self) -> bool:
+        return time.time() - self._checked_at > self.SESSION_CHECK_INTERVAL
+
+    def _schedule_refresh_if_due(self) -> None:
+        if self._redraw_pending or self._session_due():
+            QTimer.singleShot(0, self._refresh_when_safe)
+
+    def schedule_redraw(self) -> None:
+        """Demande du plugin apres une reconnexion silencieuse (et de la
+        fenetre quand le message de connexion perdue change) : redessin
+        differe, jamais pendant le clic ou la lecture en cours."""
+        self._redraw_pending = True
+        QTimer.singleShot(0, self._refresh_when_safe)
+
+    def _can_redraw(self) -> bool:
+        """Moment sur pour render() : fenetre ouverte, pas de verification en
+        cours, pas d'assistant heberge (R13), aucun dialogue enfant ni menu
+        ouvert, aucune action de page en cours (render() detruirait la page
+        sous le code qui tourne)."""
+        if self._finished or self._refreshing or self._wizard_hosted():
+            return False
+        return not self._child_window_open() and not self._page_busy()
+
+    def _child_window_open(self) -> bool:
+        try:
+            from qgis.PyQt.QtWidgets import QApplication
+
+            modal = QApplication.activeModalWidget()
+            popup = QApplication.activePopupWidget()
+        except Exception:  # noqa: BLE001 -- hors application Qt (doublures) : rien d'ouvert
+            return False
+        return popup is not None or (modal is not None and modal is not self)
+
+    def _page_busy(self) -> bool:
+        """Action de page en cours qui fait tourner la boucle d'evenements sans
+        dialogue modal (ex. telechargement de git portable du Check-in) : page
+        desactivee pendant l'action, ou curseur d'attente pose."""
+        if any(not page.isEnabled() for page in self._pages.values()):
+            return True
+        try:
+            from qgis.PyQt.QtWidgets import QApplication
+
+            return QApplication.overrideCursor() is not None
+        except Exception:  # noqa: BLE001 -- hors application Qt (doublures)
+            return False
+
+    def _refresh_when_safe(self) -> None:
+        """Rappel differe : connexion verifiee si la derniere verification est
+        trop ancienne (elle demande un redessin si quelque chose a change),
+        puis redessin s'il est demande. Moment pas sur : redessin demande
+        retente plus tard (jamais pendant l'assistant : a sa fin)."""
+        if self._finished:
+            return
+        if not self._can_redraw():
+            if self._redraw_pending and not self._wizard_hosted() and not self._retry_armed:
+                self._retry_armed = True        # un seul nouvel essai programme a la fois
+                QTimer.singleShot(_REDRAW_RETRY_MS, self._retry_redraw)
+            return
+        if self._session_due():
+            self._refreshing = True
+            try:
+                self._check_session()
+            finally:
+                self._refreshing = False
+        if not self._redraw_pending:
+            return
+        self._redraw_pending = False
+        try:
+            self.render()
+        except RuntimeError as exc:
+            if "deleted" not in str(exc):
+                raise
+            # fenetre deja detruite par Qt (rappel tardif) : rien a redessiner
+
+    def _retry_redraw(self) -> None:
+        self._retry_armed = False
+        self._refresh_when_safe()
+
+    def _check_session(self) -> bool:
+        """Connexion verifiee par le plugin (reconnexion comprise, garde de
+        RECONNECT_RETRY_DELAY chez lui ; une reconnexion demande elle-meme un
+        redessin) ; message de connexion perdue different de celui affiche ->
+        redessin demande. True si la session est vivante."""
+        self._checked_at = time.time()
+        check = getattr(self.actions, "check_session", None)
+        alive = True
+        if callable(check):
+            try:
+                alive = bool(check())
+            except Exception:  # noqa: BLE001 -- jamais d'exception vers la fenetre
+                alive = False
+        if self._live_error() != self._rendered_error:
+            self.schedule_redraw()
+        return alive
+
+    def _live_error(self) -> str:
+        """Message de connexion perdue lu en direct (plugin), sinon celui de
+        l'instantane ; "" si la session est saine."""
+        live = getattr(self.actions, "connection_error", None)
+        if callable(live):
+            try:
+                return live() or ""
+            except Exception:  # noqa: BLE001 -- repli : l'instantane
+                pass
+        return getattr(self._snapshot, "connection_error", "") or ""
 
     def _wizard_hosted(self) -> bool:
         page = self._pages.get("checkin")
@@ -421,6 +585,8 @@ class HomeDialog(QDialog):
         self._read_snapshot()
         self._build_chrome()
         self._set_default_buttons()
+        if self._redraw_pending and not self._wizard_hosted():
+            QTimer.singleShot(0, self._refresh_when_safe)   # 2.3.1 : reporte pendant l'assistant
 
     # -- gestes ----------------------------------------------------------------------------
 
@@ -457,6 +623,7 @@ class HomeDialog(QDialog):
     def done(self, result) -> None:
         # Toute fermeture (bouton, Echap, croix, chargement, projet ouvert) :
         # un resultat reseau tardif du Diagnostic est ignore.
+        self._finished = True
         self._close_diagnostic()
         super().done(result)
 
@@ -466,4 +633,5 @@ class HomeDialog(QDialog):
         try:
             return super().exec()
         finally:
+            self._finished = True
             self._close_diagnostic()

@@ -710,6 +710,134 @@ def smoke_collections_dialogs() -> None:
     LOG.append(("collections_dialogs", 4))
 
 
+def smoke_window_reconnect() -> None:
+    """2.3.1 : fenetre ouverte, connexion perdue puis retablie. Activation de
+    la fenetre apres une pause -> verification (echec : message en direct sur
+    Projets et sur la rangee Projets metier de Charger) ; dialogue enfant
+    ouvert -> redessin reporte ; « Actualiser » apres le retour du reseau ->
+    reconnexion, redessin differe, listes relues."""
+    import dataclasses
+
+    from constructel_bridge.bridge_home import HomeDialog
+    from constructel_bridge.i18n import tr
+
+    message = tr("conn.lost_failed", error="timeout expired")
+    link = {"alive": True, "error": "", "dialog": None, "checks": 0}
+    STATE["snap"] = dataclasses.replace(snapshot21(), connection_error="")
+
+    def check_session():
+        link["checks"] += 1
+        if not link["alive"]:
+            link["error"] = message
+            return False
+        if link["error"]:                       # reconnexion reussie : redessin differe (plugin)
+            link["error"] = ""
+            link["dialog"].schedule_redraw()
+        return True
+
+    def list_projects():
+        if not link["alive"]:
+            return None
+        return [{"name": "Ixelles", "schema": "wyre", "description": "essai", "updated": ""}]
+
+    def list_visible():
+        return list([MINE]) if link["alive"] else None
+
+    base = actions()
+    live = dataclasses.replace(base, list_projects=list_projects, check_session=check_session,
+                               connection_error=lambda: link["error"],
+                               qgis=dataclasses.replace(qgis_actions(), list_visible=list_visible))
+    dialog = HomeDialog(live, None, page="projects")
+    link["dialog"] = dialog
+    dialog.show()
+    app.processEvents()
+    projects = dialog._pages["projects"]
+    assert projects._refresh_button.isVisible() and projects._tree.topLevelItemCount() > 0
+
+    # Pause : la connexion meurt ; la fenetre redevient active apres 61 s.
+    link["alive"] = False
+    dialog._checked_at -= 61
+    QtWidgets.QApplication.sendEvent(dialog, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
+    app.processEvents()
+    assert link["checks"] == 1, link
+    projects = dialog._pages["projects"]
+    assert projects._message.text() == message, projects._message.text()
+    assert projects._message.isVisible() and not projects._tree.isVisible()
+    dialog._sidebar.setCurrentRow(0)            # page Charger : rangee Projets metier
+    app.processEvents()
+    load = dialog._pages["load"]
+    assert load._projets_error is not None and load._projets_error.text() == message
+
+    # Dialogue enfant ouvert : un redessin demande attend sa fermeture.
+    child = QtWidgets.QDialog(dialog)
+    child.setModal(True)
+    child.show()
+    app.processEvents()
+    dialog.schedule_redraw()
+    app.processEvents()
+    assert dialog._pages["load"] is load, "redessin pendant un dialogue enfant"
+    child.reject()
+    app.processEvents()
+    QtWidgets.QApplication.sendEvent(dialog, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
+    app.processEvents()
+    assert dialog._pages["load"] is not load
+
+    # Reseau revenu : « Actualiser » sur Projets -> reconnexion, listes relues.
+    link["alive"] = True
+    dialog._sidebar.setCurrentRow(1)
+    app.processEvents()
+    projects = dialog._pages["projects"]
+    projects._refresh_button.click()
+    app.processEvents()
+    projects = dialog._pages["projects"]
+    assert not projects._message.isVisible(), projects._message.text()
+    # Recherche gardee d'un redessin a l'autre ; session saine apres une
+    # pause : verifiee, page jamais detruite.
+    projects._search.setText("Ixe")
+    dialog._checked_at -= 61
+    checks = link["checks"]
+    QtWidgets.QApplication.sendEvent(dialog, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
+    app.processEvents()
+    assert link["checks"] == checks + 1 and dialog._pages["projects"] is projects
+    assert projects._search.text() == "Ixe"
+    # Curseur d'attente (action de page en cours) : redessin reporte.
+    QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.CursorShape.WaitCursor))
+    dialog.schedule_redraw()
+    app.processEvents()
+    assert dialog._pages["projects"] is projects, "redessin pendant une action de page"
+    QtWidgets.QApplication.restoreOverrideCursor()
+    QtWidgets.QApplication.sendEvent(dialog, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
+    app.processEvents()
+    projects = dialog._pages["projects"]
+    assert projects._search.text() == "Ixe", projects._search.text()
+    projects._search.setText("")
+    assert projects._tree.topLevelItemCount() > 0
+    assert any(entry[0] == "qgis" and entry[1].name == MINE.name for entry in projects._entries)
+    assert dialog._pages.get("load") is None or dialog._pages["load"]._projets_error is None
+    dialog.reject()
+    app.processEvents()
+
+    # Cas de production : fenetre en exec() (elle est alors le modal actif).
+    modal = HomeDialog(live, None, page="projects")
+    link["dialog"] = modal
+    seen = {}
+
+    def inside_exec():
+        page = modal._pages["projects"]
+        seen["modal_is_self"] = QtWidgets.QApplication.activeModalWidget() is modal
+        modal.schedule_redraw()
+        app.processEvents()
+        seen["redrawn"] = modal._pages["projects"] is not page
+        modal.accept()
+
+    QtCore.QTimer.singleShot(0, inside_exec)
+    modal.exec()
+    assert seen == {"modal_is_self": True, "redrawn": True}, seen
+    modal.deleteLater()
+    app.processEvents()
+    LOG.append(("window_reconnect", link["checks"]))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -750,6 +878,7 @@ def main() -> int:
     smoke_resources()
     smoke_connection_lost()
     smoke_collections_dialogs()
+    smoke_window_reconnect()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -758,7 +887,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost", "collections_dialogs")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect")])
     return 0
 
 
