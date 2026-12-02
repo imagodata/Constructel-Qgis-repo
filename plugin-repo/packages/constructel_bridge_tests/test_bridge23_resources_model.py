@@ -41,22 +41,23 @@ def keys(groups):
 
 
 def test_groupes_dans_l_ordre_de_la_spec_et_vides_masques():
-    groups = rm.build_groups([gi("mine", [row("x")]), gi("catalogue", [row("a")]), gi("shared", [])])
+    groups = rm.build_groups([gi("mine", [row("x")]), gi("catalogue", [row("a")]), gi("collection", [])])
     assert [g.key for g in groups] == ["catalogue", "mine"]
-    assert rm.GROUP_ORDER == ("catalogue", "qgis_project", "projet", "shared", "mine")
+    # 2.4 (spec Collections § 6.6) : groupes par collection
+    assert rm.GROUP_ORDER == ("catalogue", "collection_attached", "collection", "mine")
 
 
-def test_ligne_visible_a_plusieurs_titres_seulement_dans_le_premier_groupe():
-    groups = rm.build_groups([gi("shared", [row("k")]), gi("projet", [row("k")], "GOFIBER")])
-    assert [(g.key, [r.key for r in g.rows]) for g in groups] == [("projet", ["k"])]
-    assert groups[0].title_param == "GOFIBER"
+def test_ligne_dedoublonnee_dans_son_groupe_seulement():
+    # 2.4 : une ressource présente dans deux collections apparaît dans chacune
+    groups = rm.build_groups([gi("collection", [row("k"), row("k")], "B"), gi("collection", [row("k")], "A")])
+    assert [(g.title_param, [r.key for r in g.rows]) for g in groups] == [("B", ["k"]), ("A", ["k"])]
 
 
-def test_plusieurs_groupes_projet_gardent_leur_ordre():
-    groups = rm.build_groups([gi("projet", [row("a")], "ORFEO"), gi("catalogue", [row("c")]),
-                              gi("projet", [row("b")], "GOFIBER")])
-    assert [(g.key, g.title_param) for g in groups] == [("catalogue", ""), ("projet", "ORFEO"),
-                                                        ("projet", "GOFIBER")]
+def test_plusieurs_groupes_collection_gardent_leur_ordre():
+    groups = rm.build_groups([gi("collection", [row("a")], "ORFEO"), gi("catalogue", [row("c")]),
+                              gi("collection", [row("b")], "GOFIBER")])
+    assert [(g.key, g.title_param) for g in groups] == [("catalogue", ""), ("collection", "ORFEO"),
+                                                        ("collection", "GOFIBER")]
 
 
 @pytest.mark.parametrize("codes, visible", [(None, True), (frozenset(), False),

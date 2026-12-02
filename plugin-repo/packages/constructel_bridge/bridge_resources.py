@@ -123,7 +123,7 @@ class ResourcesController:
         d'affichage du dock. Aucun accès réseau."""
         self._index = read_index(self._root)
         self._dock = ResourcesDock(self._iface.mainWindow(), lambda: self.request_sync("refresh"),
-                                   self.run, self.details)
+                                   self.run, self.on_action)
         # QgisApp::addDockWidget affiche le dock : caché APRÈS l'ajout (QGIS
         # rétablit ensuite l'état mémorisé sous DOCK_OBJECT_NAME), puis seulement
         # branché sur visibilityChanged (pas de lecture à l'installation).
@@ -304,6 +304,14 @@ class ResourcesController:
             bar.pushWarning("Constructel Bridge", tr("res.processing_unavailable"))
             return
         processing.execAlgorithmDialog(algorithm_id)
+
+    def on_action(self, key: str, row, group) -> None:
+        """Actions du dock autres que ▶ (clés de ``row_actions`` /
+        ``group_actions``)."""
+        if key in ("view_code", "details") and row is not None:
+            self.details(row)
+            return
+        self._log(f"Ressources : action {key} non disponible")
 
     def details(self, row) -> None:
         dialog = ResourceDetailsDialog(self._iface.mainWindow(), row)

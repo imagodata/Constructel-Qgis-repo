@@ -9,6 +9,12 @@ Mise en forme par la feuille de style du Bridge (objet ``bridgeResources``,
 couleurs de la palette QGIS, aucune couleur de fond codée en dur). Le dialogue
 Détails montre la copie locale en LECTURE SEULE : il ne l'ouvre dans aucun
 éditeur (une copie modifiée ne vérifierait plus son empreinte).
+
+2.4 (lot 4) : groupes par collection (en-tête « nom · visibilité » avec ⚙),
+menu contextuel construit à partir de ``row_actions`` / ``group_actions`` ;
+la charge utile d'un élément est retrouvée par une CLÉ CHAÎNE posée en
+``UserRole`` (un ``QTreeWidgetItem`` n'est jamais une clé de dictionnaire :
+plantage 2.0.0) ; badge « visibilité élargie » ; « + Nouvelle collection ».
 """
 from __future__ import annotations
 
@@ -17,6 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 from qgis.core import QgsApplication
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -29,6 +36,7 @@ from qgis.PyQt.QtWidgets import (
     QListWidget,
     QMenu,
     QPlainTextEdit,
+    QPushButton,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -36,9 +44,10 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from .bridge_collections_text import parts_text
 from .bridge_home_style import home_style_sheet, set_role
 from .bridge_qgis_dialogs import fitted_size, style_dialog
-from .bridge_resources_model import filter_rows
+from .bridge_resources_model import COLLECTION_GROUPS, filter_rows, group_actions, row_actions
 from .i18n import tr
 
 DOCK_OBJECT_NAME = "ConstructelBridgeResourcesDock"
@@ -55,6 +64,7 @@ class DockView:
     status_params: dict
     syncing: bool
     rs_available: bool
+    can_create: bool = False   # 2.4 : « + Nouvelle collection » (base 629, connecté)
 
 
 def _theme_icon(name: str):
@@ -71,13 +81,47 @@ def _theme_icon(name: str):
 def group_title(group) -> str:
     if group.key == "catalogue":
         return tr("res.group_catalogue")
+    if group.key == "mine":
+        return tr("res.group_mine")
+    if group.key in COLLECTION_GROUPS and group.parts:
+        return f"{group.title_param} · {parts_text(group.parts)}"
     return group.title_param
+
+
+def action_label(key: str) -> str:
+    """Libellé d'une action de ligne ou d'en-tête (décision 20 : mêmes
+    libellés que la boîte à outils et l'Explorateur)."""
+    if key == "run":
+        return tr("res.run")
+    if key == "view_code":
+        return tr("res.view_code")
+    if key == "details":
+        return tr("res.details")
+    if key == "update":
+        return tr("menu.coll_update")
+    if key == "add_to_collection":
+        return tr("menu.coll_add")
+    if key == "remove_from_collection":
+        return tr("res.remove_from_collection")
+    if key == "acknowledge":
+        return tr("res.acknowledge")
+    if key == "delete_resource":
+        return tr("res.delete_resource")
+    if key == "manage":
+        return tr("menu.coll_manage")
+    if key == "new_collection":
+        return tr("menu.coll_new")
+    if key == "add_file":
+        return tr("res.add_file")
+    return key
 
 
 def state_label(row) -> str:
     version = row.kept_version
     if row.state == "ok":
         return tr("res.state_ok")
+    if row.state == "pending":
+        return tr("res.state_pending")
     if row.state == "kept_previous":
         if row.reason == "hash":
             return tr("res.state_kept_hash", version=version)
@@ -90,6 +134,8 @@ def state_label(row) -> str:
         return tr("res.state_load_error")
     if row.reason == "qgis_version":
         return tr("res.state_qgis_version", version=row.required_qgis)
+    if row.reason == "offline_missing":
+        return tr("res.state_offline_missing")
     return tr("res.state_unavailable_download")
 
 
@@ -128,10 +174,14 @@ class ResourcesDock(QDockWidget):
     """Dock caché par défaut ; QGIS mémorise visibilité et position par son
     nom d'objet."""
 
-    def __init__(self, parent, on_refresh: Callable, on_run: Callable, on_details: Callable):
+    def __init__(self, parent, on_refresh: Callable, on_run: Callable, on_action: Callable):
+        """*on_run(row, algorithm_id or None)* ; *on_action(key, row or None,
+        group or None)* pour toutes les autres actions (clés de
+        ``row_actions`` / ``group_actions``)."""
         super().__init__(parent)
         self._on_run = on_run
-        self._on_details = on_details
+        self._on_action = on_action
+        self._payloads: dict = {}
         self._view = DockView((), "res.status_never", {}, False, False)
         self.setObjectName(DOCK_OBJECT_NAME)
         self.setWindowTitle(tr("res.dock_title"))
@@ -169,7 +219,15 @@ class ResourcesDock(QDockWidget):
         tree_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
         tree_header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._tree.setColumnWidth(2, 120)
+        self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._tree.customContextMenuRequested.connect(self._on_context_menu)
         layout.addWidget(self._tree)
+
+        self._new_collection = QPushButton(tr("res.new_collection"))
+        self._new_collection.setAutoDefault(False)
+        self._new_collection.clicked.connect(lambda *_args: self._on_action("new_collection", None, None))
+        self._new_collection.setVisible(False)
+        layout.addWidget(self._new_collection)
 
         self._empty = QLabel(tr("res.empty_search"))
         set_role(self._empty, "muted")
@@ -190,26 +248,92 @@ class ResourcesDock(QDockWidget):
         self._view = view
         self._refresh.setEnabled(not view.syncing)
         self._status.setText(status_text(view))
+        self._new_collection.setVisible(bool(view.can_create))
         self._fill()
 
     def _fill(self) -> None:
         view = self._view
         self._tree.clear()
+        self._payloads = {}
         text = self._search.text()
         groups = filter_rows(list(view.groups), text)
-        for group in groups:
+        for group_index, group in enumerate(groups):
+            key = f"g{group_index}"
             top = QTreeWidgetItem(self._tree, [group_title(group)])
-            top.setFirstColumnSpanned(True)
-            for row in group.rows:
-                self._add_row(top, row)
+            top.setData(0, Qt.ItemDataRole.UserRole, key)
+            self._payloads[key] = (None, group)
+            if group.key in COLLECTION_GROUPS:
+                top.setToolTip(0, group_title(group))
+                gear = QToolButton()
+                gear.setText("⚙")
+                gear.setToolTip(tr("res.manage_collection"))
+                gear.setAutoRaise(True)
+                gear.clicked.connect(lambda *_args, g=group: self._on_action("manage", None, g))
+                self._tree.setItemWidget(top, 3, gear)
+            else:
+                top.setFirstColumnSpanned(True)
+            for row_index, row in enumerate(group.rows):
+                self._add_row(top, row, group, f"{key}:r{row_index}")
             top.setExpanded(True)
         self._empty.setVisible(bool(view.groups) and not groups and bool(text.strip()))
 
-    def _add_row(self, parent, row) -> None:
+    # -- menus ------------------------------------------------------------------------
+
+    def _run_row(self, row) -> None:
+        if row.trust == "pending":
+            self._on_run(row, None)
+        elif row.algorithm_ids:
+            self._on_run(row, row.algorithm_ids[0])
+
+    def _fill_menu(self, menu, keys, row, group) -> None:
+        for key in keys:
+            if key == "run" and row is not None and len(row.algorithm_ids) > 1:
+                names = list(row.algorithm_names) + [""] * len(row.algorithm_ids)
+                for alg_id, name in zip(row.algorithm_ids, names):
+                    action = menu.addAction(f"{action_label('run')} — {name or alg_id}")
+                    action.triggered.connect(lambda *_args, r=row, a=alg_id: self._on_run(r, a))
+                continue
+            action = menu.addAction(action_label(key))
+            if key == "run":
+                if row.trust != "pending" and not row.algorithm_ids:
+                    action.setEnabled(False)
+                action.triggered.connect(lambda *_args, r=row: self._run_row(r))
+            else:
+                action.triggered.connect(lambda *_args, k=key, r=row, g=group: self._on_action(k, r, g))
+
+    def context_menu_for(self, item):
+        """Menu contextuel d'un élément (None : rien à proposer)."""
+        if item is None:
+            return None
+        payload = self._payloads.get(item.data(0, Qt.ItemDataRole.UserRole))
+        if payload is None:
+            return None
+        row, group = payload
+        keys = group_actions(group) if row is None else row_actions(row, group)
+        if not keys:
+            return None
+        menu = QMenu(self._tree)
+        self._fill_menu(menu, keys, row, group)
+        return menu
+
+    def _on_context_menu(self, pos) -> None:
+        menu = self.context_menu_for(self._tree.itemAt(pos))
+        if menu is None:
+            return
+        try:
+            menu.exec(self._tree.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
+    def _add_row(self, parent, row, group, key: str) -> None:
         state = state_label(row)
         if row.duplicate_of:
             state = state + " · " + tr("res.duplicate")
+        if row.widened:
+            state = state + " · " + tr("res.badge_widened")
         item = QTreeWidgetItem(parent, [row.name, row.detail, state])
+        item.setData(0, Qt.ItemDataRole.UserRole, key)
+        self._payloads[key] = (row, group)
         if row.duplicate_of:
             tip = duplicate_hint(row, self._view.rs_available)
             icon = _theme_icon("/mIconWarning.svg")
@@ -217,7 +341,7 @@ class ResourcesDock(QDockWidget):
             tip = kind_label(row) + (" — " + row.description if row.description else "")
             icon = _theme_icon("/processingModel.svg" if row.kind == "model" else "/processingAlgorithm.svg")
         item.setToolTip(0, tip)
-        item.setToolTip(2, state)
+        item.setToolTip(2, state + ("\n" + tr("res.widened_tip") if row.widened else ""))
         if icon is not None:
             item.setIcon(0, icon)
 
@@ -230,7 +354,9 @@ class ResourcesDock(QDockWidget):
         run.setText("▶")
         run.setToolTip(tr("res.run"))
         run.setAutoRaise(True)
-        if not row.algorithm_ids:
+        if row.trust == "pending":
+            run.clicked.connect(lambda *_args, r=row: self._on_run(r, None))
+        elif not row.algorithm_ids:
             run.setEnabled(False)
         elif len(row.algorithm_ids) == 1:
             alg_id = row.algorithm_ids[0]
@@ -249,10 +375,7 @@ class ResourcesDock(QDockWidget):
         more.setToolTip(tr("res.more"))
         more.setAutoRaise(True)
         more_menu = QMenu(more)
-        view_code = more_menu.addAction(tr("res.view_code"))
-        view_code.triggered.connect(lambda *_args, r=row: self._on_details(r))
-        details = more_menu.addAction(tr("res.details"))
-        details.triggered.connect(lambda *_args, r=row: self._on_details(r))
+        self._fill_menu(more_menu, [k for k in row_actions(row, group) if k != "run"], row, group)
         more.setMenu(more_menu)
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
 

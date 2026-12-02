@@ -540,6 +540,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.missing_algorithms": "This model calls algorithms that are not available: {ids}. Re-read the catalogue, or check that the resource is visible to you.",
         "res.processing_unavailable": "The Processing plugin is not enabled: enable it in Plugins › Manage and Install Plugins.",
         "res.state_qgis_version": "Unavailable: requires QGIS {version}",
+        # -- Bridge 2.4 : dock par collection --
+        "res.group_mine": "My resources outside collections",
+        "res.manage_collection": "Manage this collection",
+        "res.badge_widened": "visibility widened",
+        "res.widened_tip": "The owner widened the visibility of this collection after you added this resource: remove it from the collection, or click “Seen”.",
+        "res.state_pending": "To approve",
+        "res.state_offline_missing": "Unavailable: content not retrieved, re-read",
+        "res.new_collection": "+ New collection",
+        "res.remove_from_collection": "Remove from the collection",
+        "res.acknowledge": "Seen",
+        "res.delete_resource": "Delete the resource…",
+        "res.add_file": "Publish a file…",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "{code} entitled users",
@@ -1219,6 +1231,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.missing_algorithms": "Ce modèle appelle des algorithmes absents : {ids}. Relisez le catalogue ou vérifiez que la ressource vous est accessible.",
         "res.processing_unavailable": "L'extension Traitements (Processing) n'est pas activée : activez-la dans Extensions › Installer/Gérer les extensions.",
         "res.state_qgis_version": "Indisponible : requiert QGIS {version}",
+        # -- Bridge 2.4 : dock par collection --
+        "res.group_mine": "Mes ressources hors collection",
+        "res.manage_collection": "Gérer cette collection",
+        "res.badge_widened": "visibilité élargie",
+        "res.widened_tip": "Le propriétaire a élargi la visibilité de cette collection après votre ajout : retirez la ressource de la collection, ou cliquez « J'ai vu ».",
+        "res.state_pending": "À approuver",
+        "res.state_offline_missing": "Indisponible : contenu non récupéré, relisez",
+        "res.new_collection": "+ Nouvelle collection",
+        "res.remove_from_collection": "Retirer de la collection",
+        "res.acknowledge": "J'ai vu",
+        "res.delete_resource": "Supprimer la ressource…",
+        "res.add_file": "Publier un fichier…",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "ayants droit {code}",
@@ -1898,6 +1922,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.missing_algorithms": "Este modelo chama algoritmos indisponíveis: {ids}. Volte a ler o catálogo ou verifique se o recurso lhe está acessível.",
         "res.processing_unavailable": "O módulo Processamento não está ativo: ative-o em Módulos › Gerir e instalar módulos.",
         "res.state_qgis_version": "Indisponível: requer o QGIS {version}",
+        # -- Bridge 2.4 : dock par collection --
+        "res.group_mine": "Os meus recursos fora de coleções",
+        "res.manage_collection": "Gerir esta coleção",
+        "res.badge_widened": "visibilidade alargada",
+        "res.widened_tip": "O proprietário alargou a visibilidade desta coleção depois de adicionar este recurso: retire-o da coleção ou clique em «Visto».",
+        "res.state_pending": "Por aprovar",
+        "res.state_offline_missing": "Indisponível: conteúdo não obtido, volte a ler",
+        "res.new_collection": "+ Nova coleção",
+        "res.remove_from_collection": "Retirar da coleção",
+        "res.acknowledge": "Visto",
+        "res.delete_resource": "Eliminar o recurso…",
+        "res.add_file": "Publicar um ficheiro…",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "titulares de direitos {code}",

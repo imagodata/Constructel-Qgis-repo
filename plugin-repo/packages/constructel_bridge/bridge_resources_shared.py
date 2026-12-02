@@ -8,7 +8,7 @@ Module SANS Qt ni qgis (spec Ressources § 8.5, § 8.6 ; spec Collections § 6.6
     (décision 12), fichier principal ``script.py`` ou ``model.model3`` (noms de
     l'empreinte de la base), joints à côté. Écrite dans ``.staging/`` puis
     renommée seulement si l'empreinte recalculée sur le disque est celle que la
-    base a rendue avec le contenu (``fn_processing_resource_fetch``).
+    base a rendue avec le contenu (fonction de récupération de la 629).
   * Confiance : catalogue et modèles de confiance d'office ; un script est de
     confiance si SA version a été écrite par la session
     (``updated_by_user_id == session_user_id``, contrat 629) ou si son
