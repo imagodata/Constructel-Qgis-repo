@@ -207,7 +207,8 @@ def test_home_actions_fields():
     assert [f.name for f in fields(hm.HomeActions)] == [
         "snapshot", "connect", "load", "list_projects", "open_project", "diagnostic_inputs",
         "diagnostic_action", "configure_sharing", "make_wizard", "set_language", "save_presets",
-        "qgis"]   # 2.1 : facultatif, defaut None
+        "qgis",   # 2.1 : facultatif, defaut None
+        "check_session", "connection_error"]   # 2.3.1 : facultatifs, defaut None
 
 
 def test_home_state_fields():

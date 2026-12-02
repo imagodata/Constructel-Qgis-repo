@@ -18,6 +18,11 @@ lot (b) (``QGIS_UNAVAILABLE``) : page 2.0 (groupes par schema, ``projet``
 compris en lecture seule). Hors connexion : message, aucune requete.
 
 La fenetre se ferme AVANT l'ouverture (D11) : ``on_open()`` puis l'ouverture.
+
+2.3.1 : bouton « Actualiser » (connecte) : connexion verifiee (reconnexion
+comprise) puis listes relues. Liste illisible : message de connexion perdue
+lu en direct (``actions.connection_error``), jamais dans l'instantane de la
+construction de la page.
 """
 
 from __future__ import annotations
@@ -91,9 +96,11 @@ class ProjectsPage(QWidget):
     """Page « Projets QGIS » (voir la docstring du module). *on_open* : ferme
     la fenetre, appele avant l'ouverture."""
 
-    def __init__(self, actions: HomeActions, snapshot, state, on_open: Callable[[], None], parent=None):
+    def __init__(self, actions: HomeActions, snapshot, state, on_open: Callable[[], None], parent=None,
+                 check_session: Optional[Callable[[], bool]] = None):
         super().__init__(parent)
         self._actions = actions
+        self._check_session = check_session or getattr(actions, "check_session", None)
         self._snapshot = snapshot
         self._state = state
         self._qgis = getattr(actions, "qgis", None)
@@ -123,6 +130,11 @@ class ProjectsPage(QWidget):
         title.setStyleSheet("font-weight: bold;")
         header.addWidget(title)
         header.addStretch()
+        self._refresh_button = QPushButton(tr("home.projects_refresh"))
+        self._refresh_button.setToolTip(tr("home.projects_refresh_tip"))
+        self._refresh_button.clicked.connect(lambda _checked=False: self._on_refresh())
+        self._refresh_button.setVisible(self._mode != MODE_OFFLINE)
+        header.addWidget(self._refresh_button)
         self._save_button = QPushButton(tr("qgis.save_current"))
         self._save_button.clicked.connect(lambda _checked=False: self._save_current())
         header.addWidget(self._save_button)
@@ -249,7 +261,7 @@ class ProjectsPage(QWidget):
             return
         if self._unreadable:
             # 2.3 : connexion perdue et non rouverte -> le dire, pas « illisible ».
-            self._show_message(getattr(self._snapshot, "connection_error", "") or tr("home.projects_error"))
+            self._show_message(self._connection_error() or tr("home.projects_error"))
             self._update_buttons()
             return
         if self._mode == MODE_LEGACY:
@@ -404,6 +416,29 @@ class ProjectsPage(QWidget):
     def _reload(self, select: Optional[str] = None) -> None:
         self._load()
         self._refresh(select)
+
+    def _connection_error(self) -> str:
+        """Message de connexion perdue, lu en direct (2.3.1) : l'echec a pu
+        survenir pendant la lecture des listes, apres l'instantane."""
+        live = getattr(self._actions, "connection_error", None)
+        if callable(live):
+            try:
+                return live() or ""
+            except Exception:  # noqa: BLE001 -- message de repli de la page
+                return ""
+        return getattr(self._snapshot, "connection_error", "") or ""
+
+    def _on_refresh(self) -> None:
+        """« Actualiser » : connexion verifiee (reconnexion comprise) puis
+        listes relues ; le projet selectionne reste selectionne."""
+        if self._mode == MODE_OFFLINE:
+            return
+        entry = self._selected()
+        name = entry[1].name if entry is not None and entry[0] == "qgis" else None
+        if callable(self._check_session):
+            self._check_session()
+        self._feedback.setText("")
+        self._reload(name)
 
     def _opened(self):
         getter = getattr(self._qgis, "opened", None)

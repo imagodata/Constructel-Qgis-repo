@@ -16,6 +16,10 @@ qui a ajoute quelque chose (la fenetre se ferme), ``on_done(False)`` sinon
 chargement n'a rien ajoute : le dernier choix (LAST_SELECTION_KEY, preset
 reserve LAST_SELECTION_NAME) et le suffixe (§ 9.5) ne le sont qu'apres un
 chargement reussi.
+
+2.3.1 : connexion perdue et non rouverte -> la rangee « Projets metier » le
+dit (message lu en direct, ``actions.connection_error``) au lieu de
+disparaitre ou de rester perimee sans un mot.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from qgis.core import QgsSettings
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
@@ -192,6 +197,9 @@ class LoadPage(QWidget):
         self._projets_row = self._build_projets_row() if state.projet_groups else None
         if self._projets_row is not None:
             one.addWidget(self._projets_row)
+        self._projets_error = self._build_projets_error()
+        if self._projets_error is not None:
+            one.addWidget(self._projets_error)
         layout.addWidget(step_one)
 
         # -- Etape 2 : presets (menu a droite de l'en-tete) puis tuiles (cadre) ----------------
@@ -286,6 +294,26 @@ class LoadPage(QWidget):
                 self._projet_buttons[projet.code] = button
         line.addStretch()
         return row
+
+    def _build_projets_error(self):
+        """2.3.1 : connexion perdue et non rouverte -> le message (lu en
+        direct ; il dit que les listes sont indisponibles), sous la rangee
+        « Projets metier » ou a sa place ; None si la session est saine ou
+        hors connexion."""
+        if not self._snapshot.connected:
+            return None
+        error = ""
+        live = getattr(self._actions, "connection_error", None)
+        try:
+            error = live() if callable(live) else self._snapshot.connection_error
+        except Exception:  # noqa: BLE001 -- repli : l'instantane
+            error = self._snapshot.connection_error
+        if not error:
+            return None
+        label = QLabel(error)
+        label.setWordWrap(True)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        return label
 
     def _fill_presets_menu(self) -> None:
         menu = self._presets_menu

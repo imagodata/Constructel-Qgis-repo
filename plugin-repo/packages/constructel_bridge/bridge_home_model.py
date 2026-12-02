@@ -143,6 +143,11 @@ class HomeActions:
     set_language: Callable[[str], None]
     save_presets: Callable[[list], None]             # list[UserPreset]
     qgis: Optional[QgisProjectActions] = None        # 2.1 ; None hors connexion ou doublures 2.0
+    # 2.3.1 : fenetre restee ouverte -- connexion verifiee (et rouverte,
+    # registres relus) avant un redessin ; message d'echec lu en direct
+    # (jamais dans un instantane perime). None : doublures anterieures.
+    check_session: Optional[Callable[[], bool]] = None
+    connection_error: Optional[Callable[[], str]] = None
 
 
 def checkin_badge(state: Optional[CheckinState]) -> int:

@@ -33,3 +33,17 @@ class QTimer:
 class QSize:
     def __init__(self, *_args):
         pass
+
+
+class QEvent:
+    """Evenement minimal : type() seulement (fenetre d'accueil, 2.3.1)."""
+
+    class Type:
+        WindowActivate = 24
+        ActivationChange = 99
+
+    def __init__(self, kind=0):
+        self._kind = kind
+
+    def type(self):
+        return self._kind
