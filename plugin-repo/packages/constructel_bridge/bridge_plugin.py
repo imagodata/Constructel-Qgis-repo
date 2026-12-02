@@ -1406,7 +1406,14 @@ class ConstructelBridgePlugin:
             self._log(f"Panneau Ressources : collections non branchees ({exc})", Qgis.MessageLevel.Warning)
 
     def _fetch_shared_resource(self, resource_id: str):
-        return self._db_read(lambda c: collections_store.fetch_resource(c, resource_id, log=self._log))
+        # Une reconnexion impossible conserve la copie vérifiée précédente ;
+        # seul un résultat vide obtenu de la base signifie « disparue ».
+        unavailable = object()
+        result = self._db_read(lambda c: collections_store.fetch_resource(c, resource_id, log=self._log),
+                               default=unavailable)
+        if result is unavailable:
+            raise collections_store.ResourceFetchError("connexion indisponible")
+        return result
 
     def _collections_login(self) -> str:
         """Login de la session pour l'index partage (vide hors connexion)."""

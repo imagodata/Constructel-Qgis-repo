@@ -263,3 +263,21 @@ def test_bouton_nouvelle_collection_selon_disponibilite(ctl):
     ctl.collections.snapshots = [snap(R1_V1)]
     ctl.request_sync("connect")
     assert ctl._dock._new_collection.isVisible()
+
+
+def test_echec_sql_du_fetch_garde_la_copie_verifiee_et_le_fournisseur(ctl, tmp_path):
+    from constructel_bridge import bridge_collections_sql as sql
+
+    ctl.collections.snapshots = [snap(R1_V1)]
+    ctl.request_sync("connect")
+    path = shared_root(tmp_path) / R1 / R1_V1.sha256[:16]
+    newer = rrow(R1, 2)
+    broken = f24.FakeConn({sql.FN["resource_fetch"]: f24.PgError("57014", message="statement timeout")})
+    ctl._fetch = lambda rid: store.fetch_resource(broken, rid)
+    ctl.collections.snapshots = [snap(newer)]
+    ctl.clock.t += 120
+    ctl.request_sync("refresh")
+    assert path.exists() and (path / "script.py").read_bytes() == content(R1, 1)
+    assert provider_names(ctl) == [sh.shared_algorithm_name(R1, "export_b1")]
+    assert ctl._shared_index.entries[0].row.version == 1
+    assert ctl._shared_index.entries[0].reason == "offline_missing"

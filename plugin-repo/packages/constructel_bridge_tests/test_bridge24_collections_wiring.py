@@ -315,3 +315,11 @@ def test_projet_qgis_ouvert_transmis_au_dock(plugin):
     assert plugin._opened_qgis_project.name == "Tracé Ixelles"
     plugin._opened_qgis_project = None
     assert plugin._resources.opened == ["Tracé Ixelles", None]
+
+
+def test_fetch_du_dock_connexion_indisponible_ne_signifie_pas_disparue(plugin, monkeypatch):
+    from constructel_bridge import bridge_collections_store as store
+
+    monkeypatch.setattr(plugin, "_db_read", lambda read, default=None: default)
+    with pytest.raises(store.ResourceFetchError):
+        plugin._fetch_shared_resource("06290000-0000-4000-8000-000000000601")

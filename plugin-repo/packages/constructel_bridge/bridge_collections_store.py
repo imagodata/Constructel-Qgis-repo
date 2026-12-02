@@ -235,6 +235,11 @@ def member_from_dict(d: dict) -> MemberRow:
 
 # -- Exécution ------------------------------------------------------------------------------
 
+class ResourceFetchError(Exception):
+    """Contenu indisponible : conserver la copie précédente, sans le confondre
+    avec une ressource qui a disparu de la lecture."""
+
+
 class MissingColumn(Exception):
     """Colonne attendue absente du résultat (contrat de la base changé)."""
 
@@ -321,6 +326,8 @@ def read_snapshot(conn, log: Log = None) -> Optional[CollectionsSnapshot]:
 
 def fetch_resource(conn, resource_id: str, log: Log = None) -> Optional[FetchResult]:
     rows = _read(conn, f"du contenu de {resource_id}", sql.FETCH_QUERY, (resource_id,), sql.FETCH_COLUMNS, log)
+    if rows is None:
+        raise ResourceFetchError(f"contenu de {resource_id} indisponible")
     if not rows:
         return None
     first = rows[0]

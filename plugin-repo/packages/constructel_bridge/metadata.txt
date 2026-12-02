@@ -79,4 +79,4 @@ category=Database
 icon=constructel_bridge_icon.png
 experimental=False
 deprecated=False
-hasProcessingProvider=no
+hasProcessingProvider=yes

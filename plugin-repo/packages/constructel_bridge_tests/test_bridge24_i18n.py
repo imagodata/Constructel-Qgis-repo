@@ -215,6 +215,7 @@ def test_libelles_fr_du_dock_et_de_la_confiance():
 def test_metadata_240_et_changelog_complet():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
     assert "\nversion=2.4.0\n" in meta
+    assert "\nhasProcessingProvider=yes\n" in meta
     entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
     assert entry.isascii() and "\n" not in entry
     assert entry.startswith("changelog=v2.4.0 - feat(plugin): collections de ressources")
