@@ -403,3 +403,17 @@ def test_modele_du_projet_publie_par_contenu(ctl):
     assert ctl.publish(PublishSource("model", "Contrôle", None, b"<model/>", "project", "controle"))
     req = ctl.store.calls_of("save_resource")[0]
     assert req.content == b"<model/>" and req.kind == "model" and ctl.links.path_of("r1") is None
+
+
+def test_projets_qgis_lus_a_l_ouverture_de_nouvelle_collection(ctl):
+    seen = []
+    ctl.controller._qgis_projects = lambda: ("Tracé Ixelles", "Autre")
+    original = ctl.dialogs.new
+
+    def new(projets, qgis_projects, search, parent=None):
+        seen.append(tuple(qgis_projects))
+        return original(projets, qgis_projects, search, parent)
+
+    ctl.dialogs.new = new
+    ctl.new_collection()
+    assert seen == [("Tracé Ixelles", "Autre")]

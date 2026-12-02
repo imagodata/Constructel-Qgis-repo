@@ -242,6 +242,17 @@ class ResourcesController:
         self._reload_provider()
         self._render()
 
+    def catalogue_algorithm_names(self) -> frozenset:
+        """2.4 : noms des algorithmes du catalogue chargés (``constructel:<name>``) :
+        un script de même nom dans la boîte à outils est un doublon Resource
+        Sharing, jamais proposé à la publication."""
+        loads = self._provider.load_report() if self._provider is not None else {}
+        names = set()
+        for load in loads.values():
+            for algorithm_id in getattr(load, "algorithm_ids", ()) or ():
+                names.add(str(algorithm_id).split(":", 1)[-1])
+        return frozenset(names)
+
     def _apply_plan(self, provider) -> bool:
         """Plan du fournisseur ; rend vrai s'il diffère du plan chargé."""
         plan, altered = plan_loading(self._index, self._root, self._identity, _qgis_version())

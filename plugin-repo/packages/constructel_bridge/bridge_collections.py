@@ -177,7 +177,8 @@ class CollectionsController:
     def __init__(self, conn: Callable[[], object], db_read: Callable, session: Callable[[], SessionView],
                  profile_dir: str, parent: Callable[[], object], bar: Callable[[], object],
                  log: Callable[[str], None], dialogs: Optional[Dialogs] = None, store=bridge_collections_store,
-                 ask: Optional[Callable[[str, str], bool]] = None, search: Optional[Callable] = None):
+                 ask: Optional[Callable[[str, str], bool]] = None, search: Optional[Callable] = None,
+                 qgis_projects: Optional[Callable[[], tuple]] = None):
         self._conn = conn
         self._db_read = db_read
         self._session = session
@@ -189,6 +190,7 @@ class CollectionsController:
         self._store = store
         self._ask = ask
         self._search = search or (lambda *_a: [])
+        self._qgis_projects = qgis_projects
         self._listeners: list = []
         self.snapshot = None
         self.links = LinkStore(Path(self._profile_dir) / "constructel_bridge" / "resources" / "links.json")
@@ -422,7 +424,13 @@ class CollectionsController:
         if not self._guard():
             return None
         view = self._session()
-        dialog = self._dialogs.new(view.projets, view.qgis_projects_editable, self._search, self._parent())
+        qgis_projects = view.qgis_projects_editable
+        if self._qgis_projects is not None:
+            try:
+                qgis_projects = tuple(self._qgis_projects())
+            except Exception as exc:  # noqa: BLE001
+                self._log(f"Collections : projets QGIS illisibles ({exc})")
+        dialog = self._dialogs.new(view.projets, qgis_projects, self._search, self._parent())
         while True:
             if not _accepted(dialog.exec()):
                 return None
