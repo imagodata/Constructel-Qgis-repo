@@ -53,7 +53,7 @@ def th(bp18, monkeypatch):
     module = importlib.import_module("constructel_bridge.bridge_toolbox_hooks")
     scripts = {}
     script_utils = types.ModuleType("processing.script.ScriptUtils")
-    script_utils.ScriptUtils = type("ScriptUtils", (), {"findAlgorithmSource": staticmethod(lambda n: scripts.get(n))})
+    script_utils.findAlgorithmSource = lambda name: scripts.get(name)
     for name in ("processing", "processing.script"):
         monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
     monkeypatch.setitem(sys.modules, "processing.script.ScriptUtils", script_utils)

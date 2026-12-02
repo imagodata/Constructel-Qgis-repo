@@ -89,9 +89,9 @@ def _algorithm(provider_id: str, algorithm_name: str):
 
 def _script_path(algorithm_name: str) -> Optional[str]:
     try:
-        from processing.script.ScriptUtils import ScriptUtils
+        from processing.script.ScriptUtils import findAlgorithmSource
 
-        return ScriptUtils.findAlgorithmSource(algorithm_name) or None
+        return findAlgorithmSource(algorithm_name) or None
     except Exception:  # noqa: BLE001
         return None
 
