@@ -127,8 +127,29 @@ KEYS_24 = [
     "coll.err_source_unreadable",
     # revue : joints distants
     "coll.err_remote_unreadable",
+    # PR B, tâche 11 : dialogue Gérer
+    "coll.manage_title",
+    "coll.settings",
+    "coll.members",
+    "coll.members_error",
+    "coll.members_add",
+    "coll.member_inoperant",
+    "coll.member_remove",
+    "coll.resources",
+    "coll.res_empty",
+    "coll.res_unknown",
+    "coll.res_version",
+    "coll.res_widened",
+    "coll.res_update",
+    "coll.res_remove",
+    "coll.res_ack",
+    "coll.save",
+    "coll.delete",
+    "coll.leave",
+    "coll.close",
+    "coll.none_visible",
 ]
-MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
+MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections_manage.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
               "bridge_browser_hooks.py"]
 PURE_MODULES_24 = ["bridge_collections_sql.py", "bridge_collections_store.py", "bridge_resources_publish.py",
                    "bridge_collections_model.py"]

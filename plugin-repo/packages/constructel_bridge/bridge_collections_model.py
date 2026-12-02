@@ -5,6 +5,7 @@ droits par rôle, plan des réglages et des membres, élargissement (décision 1
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional, Sequence, Tuple
 
 from .bridge_collections_sql import MAX_LOGINS_PER_CALL, ROLE_CONTRIBUTOR, ROLE_OWNER, ROLE_READER
@@ -196,3 +197,81 @@ def foreign_authors(snapshot, collection_id: str, owner: str) -> list:
             continue
         names.setdefault(_login(item.resource_owner), item.resource_owner_display or item.resource_owner)
     return sorted(set(names.values()), key=sort_key)
+
+
+# -- Lignes du dialogue « Gérer » ------------------------------------------------------------
+
+ACTION_UPDATE, ACTION_REMOVE, ACTION_ACK = "update", "remove", "ack"
+SHA_SHORT = 12
+
+
+@dataclass(frozen=True)
+class ManageRow:
+    """Ressource d'une collection, version courante seule (la base ne garde
+    pas d'historique) ; ``name`` None si la ressource n'est pas lisible."""
+    resource_id: str
+    name: Optional[str]
+    author: str
+    version: Optional[int]
+    date: str
+    sha_short: str
+    widened: bool
+    actions: tuple
+
+
+def manageable(snapshot) -> list:
+    """Collections visibles, triées par nom (casse et accents ignorés) puis id."""
+    if snapshot is None:
+        return []
+    return sorted(snapshot.collections, key=lambda c: (sort_key(c.name), c.id))
+
+
+def item_actions(item, collection) -> tuple:
+    """Auteur : mettre à jour, retirer, « J'ai vu » (si visibilité élargie) ;
+    propriétaire de la collection : retirer toute ressource."""
+    if item.is_mine:
+        actions = [ACTION_UPDATE, ACTION_REMOVE]
+        if item.widened:
+            actions.append(ACTION_ACK)
+        return tuple(actions)
+    if permissions(collection).remove_any_item:
+        return (ACTION_REMOVE,)
+    return ()
+
+
+def format_version_date(iso: str) -> str:
+    """« 01/12/2026 14:32 » (heure locale si l'horodatage porte un fuseau) ;
+    vide ou illisible → tel quel."""
+    if not iso:
+        return ""
+    try:
+        moment = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return iso
+    if moment.tzinfo is not None:
+        moment = moment.astimezone()
+    return moment.strftime("%d/%m/%Y %H:%M")
+
+
+def manage_rows(snapshot, collection_id: str) -> list:
+    if snapshot is None:
+        return []
+    collection = next((c for c in snapshot.collections if c.id == collection_id), None)
+    if collection is None:
+        return []
+    resources = {r.id: r for r in snapshot.resources}
+    rows = []
+    for item in snapshot.items:
+        if item.collection_id != collection_id:
+            continue
+        resource = resources.get(item.resource_id)
+        rows.append(ManageRow(
+            resource_id=item.resource_id,
+            name=resource.name if resource is not None else None,
+            author=item.resource_owner_display or item.resource_owner,
+            version=resource.version if resource is not None else None,
+            date=format_version_date(resource.updated_at) if resource is not None else "",
+            sha_short=(resource.sha256 or "")[:SHA_SHORT] if resource is not None else "",
+            widened=bool(item.widened),
+            actions=item_actions(item, collection)))
+    return sorted(rows, key=lambda r: (r.name is None, sort_key(r.name or ""), r.resource_id))

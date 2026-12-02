@@ -129,3 +129,38 @@ def test_auteurs_etrangers_nommes():
                                f24.item_row(collection_id="c2", resource_owner="x")])
     assert cm.foreign_authors(snap, "c1", "moi") == ["abel", "J. Lemaire"]
     assert cm.foreign_authors(None, "c1", "moi") == []
+
+
+# -- PR B, tâche 11 : lignes du dialogue « Gérer » (sans Qt) ---------------------------
+
+def test_collections_gerables_triees():
+    snap = f24.snapshot(collections=[f24.collection_row(id="2", name="Écoles"), f24.collection_row(id="1", name="dépôt"),
+                                     f24.collection_row(id="3", name="Lu", my_role="reader")])
+    assert [c.id for c in cm.manageable(snap)] == ["1", "2", "3"] and cm.manageable(None) == []
+
+
+def test_actions_d_une_ressource_selon_auteur_et_proprietaire():
+    owner = f24.collection_row(my_role="owner")
+    contributor = f24.collection_row(my_role="contributor")
+    mine_widened = f24.item_row(is_mine=True, widened=True)
+    others = f24.item_row(is_mine=False)
+    assert cm.item_actions(mine_widened, contributor) == ("update", "remove", "ack")
+    assert cm.item_actions(f24.item_row(is_mine=True, widened=False), contributor) == ("update", "remove")
+    assert cm.item_actions(others, contributor) == ()
+    assert cm.item_actions(others, owner) == ("remove",)
+    assert cm.item_actions(others, f24.collection_row(my_role="reader")) == ()
+
+
+def test_lignes_ressources_version_courante_seule():
+    snap = f24.snapshot(collections=[f24.collection_row(id="c1")],
+                        items=[f24.item_row(collection_id="c1", resource_id="r1", resource_owner_display="J. Lemaire",
+                                            is_mine=False),
+                               f24.item_row(collection_id="c1", resource_id="r9", resource_owner="abel",
+                                            resource_owner_display=None, is_mine=False),
+                               f24.item_row(collection_id="c2", resource_id="r1")],
+                        resources=[f24.resource_row(id="r1", name="Export_B1", version=3, sha256="0123456789abcdef" * 4,
+                                                    updated_at="2026-12-01T14:32:00")])
+    rows = cm.manage_rows(snap, "c1")
+    assert [(r.resource_id, r.name, r.author) for r in rows] == [("r1", "Export_B1", "J. Lemaire"), ("r9", None, "abel")]
+    assert (rows[0].version, rows[0].date, rows[0].sha_short) == (3, "01/12/2026 14:32", "0123456789ab")
+    assert (rows[1].version, rows[1].date, rows[1].sha_short) == (None, "", "")
