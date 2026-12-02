@@ -3,10 +3,32 @@
 (clés de traduction, la vue traduit), choix ajout ou mise à jour."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
 
 from .bridge_projets import sort_key
 from .bridge_resources_publish import LinkStore, PublishSource, find_published
+
+
+@dataclass(frozen=True)
+class PublishForm:
+    """Saisie du dialogue « Ajouter à une collection » (joints : chemins absolus)."""
+    collection_id: Optional[str]
+    name: str
+    description: str
+    attachments: tuple
+
+
+@dataclass(frozen=True)
+class NewCollectionRequest:
+    """Saisie du dialogue « Nouvelle collection »."""
+    name: str
+    description: str
+    projet_id: Optional[str]
+    share_project: bool
+    qgis_project: Optional[str]
+    readers: tuple
+    contributors: tuple
 
 
 def addable(collections: Sequence) -> list:

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import types
-from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 from qgis.PyQt.QtWidgets import (
@@ -26,7 +25,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .bridge_collections_model import visibility_parts
+from .bridge_collections_model import NewCollectionRequest, PublishForm, visibility_parts  # noqa: F401
 from .bridge_home_style import set_role
 from .bridge_people_picker import PeoplePicker
 from .bridge_qgis_dialogs import (  # noqa: F401 - CHOICE_* réexportés
@@ -78,25 +77,6 @@ def name_valid(text: str) -> bool:
     """1 à 100 caractères, sans caractère de contrôle, sans blanc en tête ni en queue (après strip)."""
     name = (text or "").strip()
     return 0 < len(name) <= MAX_NAME_CHARS and not any(ord(ch) < 32 or 127 <= ord(ch) < 160 for ch in name)
-
-
-@dataclass(frozen=True)
-class PublishForm:
-    collection_id: Optional[str]
-    name: str
-    description: str
-    attachments: tuple   # chemins absolus
-
-
-@dataclass(frozen=True)
-class NewCollectionRequest:
-    name: str
-    description: str
-    projet_id: Optional[str]
-    share_project: bool
-    qgis_project: Optional[str]
-    readers: tuple
-    contributors: tuple
 
 
 def _buttons_row(dialog, ok_text: str):

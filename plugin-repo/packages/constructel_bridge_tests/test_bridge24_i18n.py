@@ -71,8 +71,55 @@ KEYS_24 = [
     "coll.conflict_other_name",
     "coll.conflict_overwrite",
     "coll.conflict_save_as",
+    # tâche 6 : contrôleur, messages
+    "coll.offline",
+    "coll.nominative_required",
+    "coll.published",
+    "coll.updated",
+    "coll.updated_added",
+    "coll.choose_other_name",
+    "coll.created_partially",
+    "coll.step_contributors",
+    "coll.step_readers",
+    "coll.step_qgis",
+    "coll.err_conflict",
+    "coll.err_name_taken",
+    "coll.err_collection_name_taken",
+    "coll.err_gone",
+    "coll.err_coll_not_found",
+    "coll.err_resource_not_found",
+    "coll.err_coll_not_owner",
+    "coll.err_not_owner",
+    "coll.err_denied",
+    "coll.err_not_contributor",
+    "coll.err_projet_denied",
+    "coll.err_qgis_denied",
+    "coll.err_ineligible",
+    "coll.err_successor_ineligible",
+    "coll.err_bad_path",
+    "coll.err_bad_content",
+    "coll.err_kind_fixed",
+    "coll.err_not_attached",
+    "coll.err_bad_name",
+    "coll.err_bad_kind",
+    "coll.err_projet_fixed",
+    "coll.err_invalid",
+    "coll.err_too_large",
+    "coll.err_too_many_files",
+    "coll.err_error",
+    "coll.err_main_unreadable",
+    "coll.err_main_empty",
+    "coll.err_main_too_large",
+    "coll.err_main_not_utf8",
+    "coll.err_main_not_model",
+    "coll.err_att_too_many",
+    "coll.err_att_bad_path",
+    "coll.err_att_too_large",
+    "coll.err_att_duplicate",
+    "coll.err_att_clash",
+    "coll.err_att_unreadable",
 ]
-MODULES_24 = ["bridge_collections_dialogs.py"]
+MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections.py"]
 PURE_MODULES_24 = ["bridge_collections_sql.py", "bridge_collections_store.py", "bridge_resources_publish.py",
                    "bridge_collections_model.py"]
 
@@ -97,6 +144,14 @@ def test_libelles_fr_de_reference():
     assert fr["coll.visible_from"] == "Visible de : {parts}" and fr["coll.present_in"] == "Présente dans : {names}"
     assert fr["coll.new_inline"] == "+ Nouvelle collection…" and fr["coll.attach"] == "+ Joindre"
     assert fr["coll.also_add_to"] == "Ajouter aussi à :"
+    assert "login nominatif" in fr["coll.nominative_required"] and "login partagé" in fr["coll.nominative_required"]
+
+
+def test_aucun_message_d_erreur_ne_cite_un_code_serveur():
+    for lang in ("en", "fr", "pt"):
+        for key, text in TRANSLATIONS[lang].items():
+            if key.startswith("coll."):
+                assert "42501" not in text and "PRES" not in text and "SQLSTATE" not in text, (lang, key)
 
 
 @pytest.mark.parametrize("module", MODULES_24)
