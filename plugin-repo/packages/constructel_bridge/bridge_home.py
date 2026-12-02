@@ -512,13 +512,12 @@ class HomeDialog(QDialog):
         trop ancienne (elle demande un redessin si quelque chose a change),
         puis redessin s'il est demande. Moment pas sur : redessin demande
         retente plus tard (jamais pendant l'assistant : a sa fin)."""
-        self._retry_armed = False
         if self._finished:
             return
         if not self._can_redraw():
             if self._redraw_pending and not self._wizard_hosted() and not self._retry_armed:
-                self._retry_armed = True
-                QTimer.singleShot(_REDRAW_RETRY_MS, self._refresh_when_safe)
+                self._retry_armed = True        # un seul nouvel essai programme a la fois
+                QTimer.singleShot(_REDRAW_RETRY_MS, self._retry_redraw)
             return
         if self._session_due():
             self._refreshing = True
@@ -535,6 +534,10 @@ class HomeDialog(QDialog):
             if "deleted" not in str(exc):
                 raise
             # fenetre deja detruite par Qt (rappel tardif) : rien a redessiner
+
+    def _retry_redraw(self) -> None:
+        self._retry_armed = False
+        self._refresh_when_safe()
 
     def _check_session(self) -> bool:
         """Connexion verifiee par le plugin (reconnexion comprise, garde de

@@ -535,3 +535,16 @@ def test_ouverte_hors_connexion_puis_connectee_la_page_projets_est_complete(home
     page = dialog._pages["projects"]
     assert page._mode == hp.MODE_QGIS
     assert "Mon projet" in _names(page)
+
+
+def test_redessin_reporte_un_seul_nouvel_essai_programme(home):  # noqa: F811
+    from qgis.PyQt.QtCore import QTimer
+
+    dialog = _logged(home, page="checkin")
+    dialog._pages["checkin"].setEnabled(False)
+    for _ in range(3):
+        dialog.schedule_redraw()
+    for _ in range(4):
+        _run()
+
+    assert len(QTimer._pending) == 1           # jamais une chaine de rappels par demande
