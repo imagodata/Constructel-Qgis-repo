@@ -215,3 +215,43 @@ def test_probleme_affiche(manage):
     d = manage.open()
     d.show_problem("refus")
     assert d.problem_label.text() == "refus"
+
+
+
+# -- revue finale PR B ------------------------------------------------------------------
+
+def test_revue_recharger_en_gardant_la_saisie(manage):
+    """I2 : après une action sur une ressource, la saisie non enregistrée reste."""
+    d = manage.open(my_role="owner", items=[f24.item_row(resource_id="r1"), f24.item_row(resource_id="r2")])
+    d.name_edit.setText("Nom en cours")
+    d.set_member_role("abel", "contributor")
+    d.picker.choose(EligibleUser("zoe", "Zoé", "SIG"))
+    calls_before = len(manage.calls)
+    snap = f24.snapshot(collections=[f24.collection_row(id="c1", name="Outils GoFiber", my_role="owner")],
+                        items=[f24.item_row(resource_id="r2")], resources=[f24.resource_row(id="r2", name="R2")])
+    d.reload(snap, "c1", keep_edits=True)
+    assert d.name_edit.text() == "Nom en cours" and d.row_buttons("r1") is None and d.row_buttons("r2") is not None
+    assert d.form().members == (("abel", "contributor"), ("jlemaire", "contributor"), ("zoe", "reader"))
+    assert len(manage.calls) == calls_before                # membres non relus
+
+
+def test_revue_garder_la_saisie_mais_collection_disparue_recharge(manage):
+    d = manage.open(my_role="owner")
+    d.name_edit.setText("Nom en cours")
+    d.reload(f24.snapshot(collections=[f24.collection_row(id="c2", name="Autre", my_role="owner")]), "c1",
+             keep_edits=True)
+    assert d.selected_id() == "c2" and d.name_edit.text() == "Autre"
+
+
+def test_revue_colonnes_a_la_taille_du_contenu_et_infobulles(manage):
+    """I3 : colonnes lisibles (taille du contenu), texte complet en infobulle."""
+    from qgis.PyQt.QtWidgets import QHeaderView
+
+    d = manage.open(my_role="owner", items=[f24.item_row(resource_id="r1")])
+    fit = QHeaderView.ResizeMode.ResizeToContents
+    assert all(d.resources_tree.header().modes.get(c) == fit for c in range(4))
+    assert d.members_tree.header().modes.get(0) == fit and d.members_tree.header().modes.get(1) == fit
+    item = d.members_tree.topLevelItem(0)
+    assert item.toolTip(0) == item.text(0)
+    res = d.resources_tree.topLevelItem(0)
+    assert res.toolTip(0) == res.text(0) and res.toolTip(2) == res.text(2)

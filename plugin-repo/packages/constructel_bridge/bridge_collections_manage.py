@@ -22,6 +22,7 @@ from qgis.PyQt.QtWidgets import (
     QDialog,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -144,6 +145,9 @@ class CollectionManageDialog(QDialog):
         self.members_tree.setColumnCount(3)
         self.members_tree.setHeaderHidden(True)
         self.members_tree.setRootIsDecorated(False)
+        members_header = self.members_tree.header()
+        members_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        members_header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         members.addWidget(self.members_tree)
         members.addWidget(QLabel(tr("coll.members_add")))
         self.picker = PeoplePicker(self._search_people, self,
@@ -161,6 +165,9 @@ class CollectionManageDialog(QDialog):
         self.resources_tree.setColumnCount(5)
         self.resources_tree.setHeaderHidden(True)
         self.resources_tree.setRootIsDecorated(False)
+        resources_header = self.resources_tree.header()
+        for column in range(4):
+            resources_header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         resources.addWidget(self.resources_tree)
         layout.addWidget(self.resources_box)
         layout.addStretch()
@@ -197,9 +204,19 @@ class CollectionManageDialog(QDialog):
 
     # -- collections --------------------------------------------------------------------------
 
-    def reload(self, snapshot, selected_id: Optional[str]) -> None:
+    def reload(self, snapshot, selected_id: Optional[str], keep_edits: bool = False) -> None:
         """Instantané relu (après une écriture) ; collection gardée si elle est
-        encore visible, sinon la première."""
+        encore visible, sinon la première. *keep_edits* (même collection
+        toujours visible) : la saisie des réglages et des membres est gardée,
+        seuls la visibilité et les ressources sont relues."""
+        current = self._collection.id if self._collection is not None else None
+        fresh = next((c for c in manageable(snapshot) if c.id == selected_id), None)
+        if keep_edits and fresh is not None and current == selected_id:
+            self._snapshot = snapshot
+            self._collection = fresh
+            self.visible_label.setText(tr("coll.visible_from", parts=visibility_text(fresh)))
+            self._fill_resources(fresh)
+            return
         self._snapshot = snapshot
         collections = manageable(snapshot)
         blocked = self.collection_combo.blockSignals(True)
@@ -325,6 +342,7 @@ class CollectionManageDialog(QDialog):
             member, role = self._members[login]
             caption = _person_caption(member)
             item = QTreeWidgetItem(self.members_tree, [caption])
+            item.setToolTip(0, caption)
             combo = QComboBox()
             combo.addItem(tr("coll.role_reader"), ROLE_READER)
             combo.addItem(tr("coll.role_contributor"), ROLE_CONTRIBUTOR)
@@ -375,6 +393,9 @@ class CollectionManageDialog(QDialog):
             badge = tr("coll.res_widened") if row.widened else ""
             texts = [name, row.author, version, badge]
             item = QTreeWidgetItem(self.resources_tree, texts)
+            for column, text in enumerate(texts):
+                if text:
+                    item.setToolTip(column, text)
             buttons = []
             if row.actions:
                 cell = QWidget()

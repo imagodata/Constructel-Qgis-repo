@@ -679,6 +679,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "coll.err_read": "Bridge collections could not be read: try again (details in the Constructel Bridge log).",
         "coll.update_pick_title": "Script or model file to publish",
         "coll.update_pick_filter": "Processing scripts and models (*.py *.model3)",
+        "coll.none_visible_ask": "No visible collection. Create a new Bridge collection now?",
+        "coll.saved_partially": "Part of the settings was saved (your input is kept);",
 
         # -- Bridge 2.4 : collections, revue --
         "coll.err_remote_unreadable": "The files already attached to this resource could not be read again (they would be lost): retry, or attach them again.",
@@ -1356,6 +1358,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "coll.err_read": "Les collections Bridge n'ont pas pu être lues : réessayez (détail dans le journal Constructel Bridge).",
         "coll.update_pick_title": "Fichier du script ou du modèle à publier",
         "coll.update_pick_filter": "Scripts et modèles Processing (*.py *.model3)",
+        "coll.none_visible_ask": "Aucune collection visible. Créer une nouvelle collection Bridge maintenant ?",
+        "coll.saved_partially": "Une partie des réglages a été enregistrée (votre saisie est gardée) ;",
 
         # -- Bridge 2.4 : collections, revue --
         "coll.err_remote_unreadable": "Les fichiers déjà joints à cette ressource n'ont pas pu être relus (ils seraient perdus) : réessayez, ou joignez-les de nouveau.",
@@ -2033,6 +2037,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "coll.err_read": "Não foi possível ler as coleções Bridge: tente de novo (detalhes no registo do Constructel Bridge).",
         "coll.update_pick_title": "Ficheiro do script ou do modelo a publicar",
         "coll.update_pick_filter": "Scripts e modelos do Processamento (*.py *.model3)",
+        "coll.none_visible_ask": "Nenhuma coleção visível. Criar já uma nova coleção Bridge?",
+        "coll.saved_partially": "Parte das definições foi guardada (o que escreveu é mantido);",
 
         # -- Bridge 2.4 : collections, revue --
         "coll.err_remote_unreadable": "Os ficheiros já anexados a este recurso não puderam ser relidos (perder-se-iam): tente de novo ou anexe-os outra vez.",

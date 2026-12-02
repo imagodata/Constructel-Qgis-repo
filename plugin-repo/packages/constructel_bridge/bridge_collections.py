@@ -580,7 +580,7 @@ class CollectionsController:
             self._push("warning", tr("coll.err_read"))
             return False
         if not snapshot.collections:
-            if not self._question(tr("coll.manage_title"), tr("coll.none_visible")):
+            if not self._question(tr("coll.manage_title"), tr("coll.none_visible_ask")):
                 return False
             created = self.new_collection(None)
             if created is None or self.snapshot is None or not self.snapshot.collections:
@@ -614,6 +614,7 @@ class _ManageSession:
                                members=self.members, search=self.ctl._search)
 
     def _problem(self, text: str) -> None:
+        """Message écrit DANS le dialogue (le dialogue modal cache la barre)."""
         if self.dialog is not None:
             try:
                 self.dialog.show_problem(text)
@@ -622,12 +623,19 @@ class _ManageSession:
                 pass
         self.ctl._push("warning", text)
 
-    def _reload(self, selected: Optional[str]) -> None:
+    def _reload(self, selected: Optional[str], keep_edits: bool = False) -> None:
         """Relecture (les auditeurs, dont le dock, sont notifiés) puis dialogue
-        rechargé, même après un refus."""
+        rechargé, même après un refus ; *keep_edits* : la saisie non
+        enregistrée des réglages et des membres est gardée."""
         self.ctl.refresh()
         if self.dialog is not None:
-            self.dialog.reload(self.ctl.snapshot, selected)
+            self.dialog.reload(self.ctl.snapshot, selected, keep_edits=keep_edits)
+
+    def _conn(self):
+        conn = self.ctl._conn()
+        if conn is None:
+            self._problem(tr("coll.offline"))
+        return conn
 
     def members(self, collection_id: str) -> Optional[list]:
         ctl = self.ctl
@@ -670,24 +678,40 @@ class _ManageSession:
             steps.append((store.members_set, (collection_id, list(batch), sql.ROLE_CONTRIBUTOR)))
         for batch in plan.readers:
             steps.append((store.members_set, (collection_id, list(batch), sql.ROLE_READER)))
-        conn = ctl._write_conn()
+        conn = self._conn()
         if conn is None:
             return
         result = store.apply_steps(conn, steps, log=ctl._log)
         if result.status == sql.STATUS_OK:
             name = plan.update[0] if plan.update is not None else before.name
             ctl._push("success", tr("coll.saved", name=name))
-        self._reload(collection_id)
-        if result.status != sql.STATUS_OK:
+            self._reload(collection_id)
+            self._problem(tr("coll.saved", name=name))
+            return
+        if result.status == sql.STATUS_CONFLICT:
+            # modifiée ailleurs : état réel affiché, à relire avant de réessayer
+            self._reload(collection_id)
             self._problem(outcome_message(result))
+            return
+        # refus : saisie gardée ; état et membres relus pour qu'un nouvel essai
+        # ne rejoue que les étapes restantes
+        self.members(collection_id)
+        self._reload(collection_id, keep_edits=True)
+        message = outcome_message(result)
+        if isinstance(result.value, int) and result.value > 0:
+            message = tr("coll.saved_partially") + " " + message
+        self._problem(message)
 
-    def _single(self, outcome: CollOutcome, selected: Optional[str], success: Optional[str] = None) -> bool:
+    def _single(self, outcome: CollOutcome, selected: Optional[str], success: Optional[str] = None,
+                keep_edits: bool = False) -> bool:
         ok = outcome.status == sql.STATUS_OK
         if ok and success:
             self.ctl._push("success", success)
-        self._reload(selected)
+        self._reload(selected, keep_edits=keep_edits)
         if not ok:
             self._problem(outcome_message(outcome))
+        else:
+            self._problem(success or "")
         return ok
 
     def delete(self, collection_id: str) -> None:
@@ -696,7 +720,7 @@ class _ManageSession:
         name = collection.name if collection is not None else ""
         if not ctl._question(tr("coll.delete_title"), tr("coll.delete_confirm", name=name)):
             return
-        conn = ctl._write_conn()
+        conn = self._conn()
         if conn is None:
             return
         outcome = ctl._store.delete_collection(conn, collection_id, log=ctl._log)
@@ -710,24 +734,26 @@ class _ManageSession:
         name = collection.name if collection is not None else ""
         if not ctl._question(tr("coll.leave_title"), tr("coll.leave_confirm", name=name)):
             return
-        conn = ctl._write_conn()
+        conn = self._conn()
         if conn is None:
             return
         self._single(ctl._store.leave(conn, collection_id, log=ctl._log), None, tr("coll.left", name=name))
 
     def remove_item(self, collection_id: str, resource_id: str) -> None:
         ctl = self.ctl
-        conn = ctl._write_conn()
+        conn = self._conn()
         if conn is None:
             return
-        self._single(ctl._store.item_remove(conn, collection_id, resource_id, log=ctl._log), collection_id)
+        self._single(ctl._store.item_remove(conn, collection_id, resource_id, log=ctl._log), collection_id,
+                     keep_edits=True)
 
     def acknowledge(self, collection_id: str, resource_id: str) -> None:
         ctl = self.ctl
-        conn = ctl._write_conn()
+        conn = self._conn()
         if conn is None:
             return
-        self._single(ctl._store.item_acknowledge(conn, collection_id, resource_id, log=ctl._log), collection_id)
+        self._single(ctl._store.item_acknowledge(conn, collection_id, resource_id, log=ctl._log), collection_id,
+                     keep_edits=True)
 
     def update_resource(self, resource_id: str) -> None:
         """Fichier lié s'il existe encore, sinon choix d'un fichier ; puis
@@ -744,12 +770,12 @@ class _ManageSession:
                 return
         source = source_from_file(path)
         if source is None:
-            ctl._push("warning", tr("coll.err_source_unreadable"))
+            self._problem(tr("coll.err_source_unreadable"))
             return
         if source.kind != row.kind:
-            ctl._push("warning", tr("coll.err_kind_fixed"))
+            self._problem(tr("coll.err_kind_fixed"))
             return
-        selected = self.dialog.selected_id() if hasattr(self.dialog, "selected_id") else None
+        selected = self.dialog.selected_id() if self.dialog is not None else None
         ctl.publish(source, target=row)
         if self.dialog is not None:
-            self.dialog.reload(ctl.snapshot, selected or getattr(self.dialog, "selected", None))
+            self.dialog.reload(ctl.snapshot, selected, keep_edits=True)

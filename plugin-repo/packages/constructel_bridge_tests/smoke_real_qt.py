@@ -881,6 +881,18 @@ def smoke_collection_manage() -> None:
         assert d.name_edit.isEnabled() is owner
         if owner:
             assert d.member_logins() == ["abel", "jlemaire"] and d.row_buttons("r1") == [cm.tr("coll.res_remove")]
+            # revue I3 : colonnes à la taille du contenu (texte jamais élidé)
+            metrics = d.resources_tree.fontMetrics()
+            row0 = d.resources_tree.topLevelItem(0)
+            for column in range(3):
+                assert d.resources_tree.columnWidth(column) >= metrics.horizontalAdvance(row0.text(column)), column
+            caption = d.members_tree.topLevelItem(0).text(0)
+            assert d.members_tree.columnWidth(0) >= d.members_tree.fontMetrics().horizontalAdvance(caption)
+            # revue I2 : une action sur une ressource garde la saisie
+            d.name_edit.setText("Nom en cours")
+            d.reload(snap, "c1", keep_edits=True)
+            assert d.name_edit.text() == "Nom en cours"
+            d.name_edit.setText("Outils GoFiber")
             d.picker.choose(EligibleUser("zoe", "Zoé", "SIG"))
             d.set_member_role("abel", "contributor")
             d.share_check.setChecked(True)

@@ -161,6 +161,9 @@ KEYS_24 = [
     "coll.err_read",
     "coll.update_pick_title",
     "coll.update_pick_filter",
+    # revue PR B
+    "coll.none_visible_ask",
+    "coll.saved_partially",
 ]
 MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections_manage.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
               "bridge_browser_hooks.py"]

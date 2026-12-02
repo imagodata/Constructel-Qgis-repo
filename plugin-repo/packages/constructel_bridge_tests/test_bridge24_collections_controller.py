@@ -223,9 +223,13 @@ class FakeManageDialog:
             play(self)
         return 0
 
-    def reload(self, snapshot, selected_id):
+    def reload(self, snapshot, selected_id, keep_edits=False):
         self.reloads.append(selected_id)
+        self.keeps = getattr(self, "keeps", []) + [keep_edits]
         self.snapshot = snapshot
+
+    def selected_id(self):
+        return self.selected
 
     def show_problem(self, text):
         self.problems.append(text)
@@ -704,7 +708,7 @@ def test_aucune_collection_propose_d_en_creer_une(ctl):
     ctl.snapshot_is()
     ctl.ask_answer = False
     assert ctl.manage() is False
-    assert ctl.asked[-1] == (ctl.tr("coll.manage_title"), ctl.tr("coll.none_visible"))
+    assert ctl.asked[-1] == (ctl.tr("coll.manage_title"), ctl.tr("coll.none_visible_ask"))
     assert ("new",) not in ctl.dialogs.opened
     ctl.ask_answer = True
     ctl.manage()
@@ -764,4 +768,82 @@ def test_mettre_a_jour_type_different_refuse(ctl, tmp_path):
     ctl.dialogs.resource_file = str(ctl.src.path)          # un script pour un modèle
     ctl.dialogs.on_manage = lambda d: d.callbacks.update_resource("r7")
     ctl.manage("c1")
-    assert ctl.store.count("save_resource") == 0 and ctl.bar.warnings[-1] == ctl.tr("coll.err_kind_fixed")
+    assert ctl.store.count("save_resource") == 0
+    assert ctl.dialogs.manage_dialog.problems[-1] == ctl.tr("coll.err_kind_fixed")   # dans le dialogue modal
+
+
+
+# -- revue finale PR B ------------------------------------------------------------------
+
+def test_revue_enregistrement_partiel_garde_la_saisie_et_le_dit(ctl):
+    """I1 : un refus après des étapes réussies garde la saisie, relit les
+    membres et dit que le reste est enregistré."""
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["members_set"] = [CollOutcome("ineligible", hint="PRES_NOT_ELIGIBLE", count=1)]
+    ctl.manage_save("c1", name="Nouveau nom", members=(("z", "reader"),))
+    dialog = ctl.dialogs.manage_dialog
+    assert dialog.keeps == [True]
+    assert dialog.problems[-1] == ctl.tr("coll.saved_partially") + " " + ctl.tr("coll.err_ineligible", count=1)
+    assert ctl.store.count("members_list") == 2 and ctl.bar.successes == []
+
+
+def test_revue_refus_sans_etape_reussie_garde_la_saisie(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["set_share_project"] = [CollOutcome("projet_denied", hint="PRES_PROJET_FORBIDDEN")]
+    ctl.manage_save("c1", share_project=True)
+    assert ctl.dialogs.manage_dialog.keeps == [True]
+    assert ctl.dialogs.manage_dialog.problems[-1] == ctl.tr("coll.err_projet_denied")
+
+
+def test_revue_conflit_recharge_tout(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.store.answers["update_collection"] = [CollOutcome("conflict", hint="PRES_VERSION_CONFLICT")]
+    ctl.manage_save("c1", name="Autre nom")
+    assert ctl.dialogs.manage_dialog.keeps == [False]
+
+
+def test_revue_actions_sur_ressource_gardent_la_saisie(ctl):
+    ctl.snapshot_is(collections=[_owner_c1(my_role="contributor")])
+
+    def play(d):
+        d.callbacks.remove_item("c1", "r1")
+        d.callbacks.acknowledge("c1", "r2")
+
+    ctl.dialogs.on_manage = play
+    ctl.manage("c1")
+    assert ctl.dialogs.manage_dialog.keeps == [True, True]
+
+
+def test_revue_succes_et_erreurs_affiches_dans_le_dialogue(ctl):
+    """#8/#9 : le dialogue modal cache la barre : succès et erreurs y sont écrits."""
+    ctl.snapshot_is(collections=[_owner_c1()], resources=[f24.resource_row(id="r7", kind="model", is_owner=True)])
+    ctl.dialogs.resource_file = str(ctl.src.path)
+
+    def play(d):
+        d.callbacks.save("c1", replace(_form_of(_owner_c1()), name="Nouveau"))
+        d.callbacks.update_resource("r7")
+
+    ctl.dialogs.on_manage = play
+    ctl.manage("c1")
+    assert ctl.dialogs.manage_dialog.problems == [ctl.tr("coll.saved", name="Nouveau"), ctl.tr("coll.err_kind_fixed")]
+
+
+def test_revue_hors_connexion_dans_le_dialogue(ctl):
+    ctl.snapshot_is(collections=[_owner_c1()])
+    ctl.controller._conn = lambda: None
+    ctl.dialogs.on_manage = lambda d: d.callbacks.remove_item("c1", "r1")
+    ctl.manage("c1")
+    assert ctl.dialogs.manage_dialog.problems == [ctl.tr("coll.offline")]
+
+
+def test_revue_aucune_collection_question_dediee(ctl):
+    ctl.snapshot_is()
+    ctl.ask_answer = False
+    ctl.manage()
+    assert ctl.asked[-1] == (ctl.tr("coll.manage_title"), ctl.tr("coll.none_visible_ask"))
+
+
+def _form_of(c):
+    from constructel_bridge.bridge_collections_model import SettingsForm
+
+    return SettingsForm(c.name, c.description, c.share_project, c.attached_qgis_project, ())
