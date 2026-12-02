@@ -127,3 +127,11 @@ def test_apply_steps_tout_reussi():
     conn = f24.FakeConn({})
     out = store.apply_steps(conn, [(store.leave, ("c1",)), (store.item_remove, ("c1", "r1"))])
     assert (out.status, out.value) == ("ok", 2)
+
+
+def test_revue_uuid_tableau_lu_en_texte_par_psycopg2():
+    # psycopg2 n'a pas de conversion pour uuid[] : la valeur arrive en littéral texte.
+    assert f24.resource_row(collection_ids="{3f25aa00-0000-4000-8000-000000000001,9a000000-0000-4000-8000-000000000002}").collection_ids == (
+        "3f25aa00-0000-4000-8000-000000000001", "9a000000-0000-4000-8000-000000000002")
+    assert f24.resource_row(collection_ids="{}").collection_ids == ()
+    assert f24.resource_row(collection_ids=["a", "b"]).collection_ids == ("a", "b")

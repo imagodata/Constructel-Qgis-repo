@@ -120,3 +120,23 @@ def test_liens_et_ressource_deja_publiee(tmp_path):
 def test_eligibilite(provider, name, path, ok, tmp_path):
     path = path.format(profile=tmp_path) if path else None
     assert pub.algorithm_eligible(provider, name, frozenset({"layers_to_atlas"}), path, str(tmp_path)) is ok
+
+
+@pytest.mark.parametrize("text", [
+    "from qgis.core import QgsProcessingFeatureBasedAlgorithm\nclass A(QgsProcessingFeatureBasedAlgorithm): pass",
+    "import qgis.core as c\nclass A(c.QgsProcessingFeatureBasedAlgorithm): pass"])
+def test_revue_algorithme_derive(text):
+    assert pub.script_defines_algorithm(text) is True
+
+
+def test_revue_script_avec_bom(tmp_path):
+    path = tmp_path / "bom.py"
+    path.write_bytes(b"\xef\xbb\xbffrom qgis.core import QgsProcessingAlgorithm\nclass A(QgsProcessingAlgorithm): pass\n")
+    assert pub.source_from_file(str(path)) is not None
+
+
+def test_revue_source_sans_analyse_pour_un_algorithme_deja_charge(tmp_path):
+    path = tmp_path / "derive.py"
+    path.write_text("from base import MonAlgo\nclass A(MonAlgo): pass\n", encoding="utf-8")
+    assert pub.source_from_file(str(path)) is None
+    assert pub.source_from_file(str(path), require_algorithm=False).kind == "script"

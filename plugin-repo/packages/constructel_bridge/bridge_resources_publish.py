@@ -48,6 +48,9 @@ class PublishSource:
 
 # -- Analyse sans import ----------------------------------------------------------------------
 
+_ALGORITHM_BASE_RE = re.compile(r"^QgsProcessing\w*Algorithm$")
+
+
 def _ends_with(node, name: str) -> bool:
     if isinstance(node, ast.Name):
         return node.id == name
@@ -56,8 +59,15 @@ def _ends_with(node, name: str) -> bool:
     return False
 
 
+def _algorithm_base(node) -> bool:
+    """``QgsProcessingAlgorithm`` ou une de ses dérivées de QGIS
+    (``QgsProcessingFeatureBasedAlgorithm``…), par nom ou attribut."""
+    name = node.id if isinstance(node, ast.Name) else (node.attr if isinstance(node, ast.Attribute) else "")
+    return bool(_ALGORITHM_BASE_RE.match(name))
+
+
 def script_defines_algorithm(text: str) -> bool:
-    """Une classe dont une base se termine par ``QgsProcessingAlgorithm``, ou
+    """Une classe dont une base est ``QgsProcessing…Algorithm``, ou
     une fonction décorée par ``alg`` / ``alg(...)`` (nom ou attribut)."""
     try:
         tree = ast.parse(text)
@@ -65,7 +75,7 @@ def script_defines_algorithm(text: str) -> bool:
         return False
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
-            if any(_ends_with(base, "QgsProcessingAlgorithm") for base in node.bases):
+            if any(_algorithm_base(base) for base in node.bases):
                 return True
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for decorator in node.decorator_list:
@@ -103,9 +113,10 @@ def read_limited(path: str) -> Optional[bytes]:
     return data if len(data) <= MAX_FILE_BYTES else None
 
 
-def source_from_file(path: str) -> Optional[PublishSource]:
-    """Source publiable depuis un fichier ``.py`` (qui définit un algorithme)
-    ou ``.model3`` ; None sinon. Ne lève jamais, n'importe jamais."""
+def source_from_file(path: str, require_algorithm: bool = True) -> Optional[PublishSource]:
+    """Source publiable depuis un fichier ``.py`` (qui définit un algorithme,
+    sauf *require_algorithm* faux : algorithme déjà chargé par la boîte à
+    outils) ou ``.model3`` ; None sinon. Ne lève jamais, n'importe jamais."""
     try:
         stem, ext = os.path.splitext(os.path.basename(str(path)))
     except Exception:  # noqa: BLE001
@@ -116,8 +127,13 @@ def source_from_file(path: str) -> Optional[PublishSource]:
     data = read_limited(path)
     if data is None or main_file_problem(kind, data):
         return None
-    if kind == "script" and not script_defines_algorithm(data.decode("utf-8")):
-        return None
+    if kind == "script" and require_algorithm:
+        try:
+            defines = script_defines_algorithm(data.decode("utf-8-sig"))
+        except Exception:  # noqa: BLE001 - MemoryError, RecursionError
+            defines = False
+        if not defines:
+            return None
     return PublishSource(kind=kind, display_name=stem, path=str(path), content=None)
 
 

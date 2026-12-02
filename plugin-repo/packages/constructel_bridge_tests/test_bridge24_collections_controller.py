@@ -52,6 +52,10 @@ class FakeStore:
         return self._answer("save_resource", CollOutcome("ok", value=(request.resource_id or "r1",
                                                                       (request.expected_version or 0) + 1, "s" * 64)))
 
+    def fetch_resource(self, conn, resource_id, log=None):
+        self._log("fetch_resource", (resource_id,))
+        return self._answer("fetch_resource", None)
+
     def create_collection(self, conn, name, description, projet_id, share_project, log=None):
         self._log("create_collection", (name, description, projet_id, share_project))
         return self._answer("create_collection", CollOutcome("ok", value=("c9", 1)))
@@ -417,3 +421,65 @@ def test_projets_qgis_lus_a_l_ouverture_de_nouvelle_collection(ctl):
     ctl.dialogs.new = new
     ctl.new_collection()
     assert seen == [("Tracé Ixelles", "Autre")]
+
+
+REMOTE_FILES = (("script.py", b"x = 1\n"), ("a.svg", b"<svg/>"), ("style/b1.qml", b"<qml/>"))
+
+
+def test_revue_mettre_a_jour_l_existante_garde_description_et_joints(ctl):
+    from constructel_bridge.bridge_collections_store import FetchResult
+
+    ctl.store.answers["save_resource"] = [CollOutcome("name_taken", value=("r7", 3), hint=sql.HINT_NAME_EXISTS),
+                                          CollOutcome("ok", value=("r7", 4, "s" * 64))]
+    ctl.store.answers["fetch_resource"] = [FetchResult(3, "a" * 64, REMOTE_FILES)]
+    ctl.dialogs.conflict_choice = CHOICE_OVERWRITE
+    remote = f24.snapshot(collections=[f24.collection_row(id="c1")],
+                          resources=[f24.resource_row(id="r7", name="Export B1", is_owner=True, version=3,
+                                                      description="desc distante", file_count=2)])
+    original = ctl.store.save_resource
+
+    def save(conn, request, log=None):
+        out = original(conn, request, log)
+        ctl.store.snapshot = remote          # publiée depuis un autre poste
+        return out
+
+    ctl.store.save_resource = save
+    assert ctl.publish(ctl.src) is True
+    retry = ctl.store.calls_of("save_resource")[1]
+    assert retry.description == "desc distante"
+    assert retry.files == (("a.svg", b"<svg/>"), ("style/b1.qml", b"<qml/>"))
+
+
+def test_revue_mise_a_jour_sans_lien_garde_les_joints_distants(ctl):
+    from constructel_bridge.bridge_collections_store import FetchResult
+
+    ctl.store.snapshot = f24.snapshot(collections=[f24.collection_row(id="c1")],
+                                      resources=[f24.resource_row(id="r7", name="Export B1", is_owner=True,
+                                                                  version=3, file_count=2)])
+    ctl.store.answers["fetch_resource"] = [FetchResult(3, "a" * 64, REMOTE_FILES)]
+    ctl.dialogs.next_form = ctl.mod.PublishForm(None, "Export B1", "", ())
+    assert ctl.publish(ctl.src) is True
+    assert ctl.store.calls_of("save_resource")[0].files == (("a.svg", b"<svg/>"), ("style/b1.qml", b"<qml/>"))
+
+
+def test_revue_joints_retires_volontairement_non_renvoyes(ctl):
+    style = ctl.tmp / "b1.qml"
+    style.write_text("<qml/>", encoding="utf-8")
+    ctl.links.record(ctl.src.path, "r7", ("b1.qml",))
+    ctl.store.snapshot = f24.snapshot(collections=[f24.collection_row(id="c1")],
+                                      resources=[f24.resource_row(id="r7", name="Export B1", is_owner=True,
+                                                                  version=3, file_count=1)])
+    ctl.dialogs.next_form = ctl.mod.PublishForm(None, "Export B1", "", ())
+    assert ctl.publish(ctl.src) is True
+    assert ctl.dialogs.add_args[0].initial.attachments == (str(style),)
+    assert ctl.store.calls_of("save_resource")[0].files == () and ctl.store.count("fetch_resource") == 0
+
+
+def test_revue_joints_distants_illisibles_rien_n_est_envoye(ctl):
+    ctl.store.snapshot = f24.snapshot(collections=[f24.collection_row(id="c1")],
+                                      resources=[f24.resource_row(id="r7", name="Export B1", is_owner=True,
+                                                                  version=3, file_count=2)])
+    ctl.dialogs.next_form = ctl.mod.PublishForm(None, "Export B1", "", ())
+    assert ctl.publish(ctl.src) is False
+    assert ctl.store.count("save_resource") == 0
+    assert ctl.dialogs.problems[0] == ctl.tr("coll.err_remote_unreadable")

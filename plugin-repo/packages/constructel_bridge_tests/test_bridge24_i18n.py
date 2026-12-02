@@ -125,6 +125,8 @@ KEYS_24 = [
     "menu.coll_manage",
     "coll.err_unexpected",
     "coll.err_source_unreadable",
+    # revue : joints distants
+    "coll.err_remote_unreadable",
 ]
 MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
               "bridge_browser_hooks.py"]

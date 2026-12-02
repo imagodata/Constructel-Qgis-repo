@@ -9,6 +9,8 @@ quel (détail au journal).
 """
 from __future__ import annotations
 
+import os
+from collections import OrderedDict
 from typing import Optional
 
 from .bridge_resources_publish import is_excluded_path, source_from_file
@@ -16,6 +18,27 @@ from .bridge_toolbox_hooks import SPEC_ADD, SPEC_MANAGE, SPEC_NEW, SPEC_UPDATE, 
 from .i18n import tr
 
 PROVIDER_NAME = "constructel_bridge_collections"
+_EXTENSIONS = {".py": "script", ".model3": "model"}
+_CACHE_SIZE = 64
+# (chemin, taille, date) -> source ou None : le fichier n'est relu et réanalysé
+# que s'il a changé (clic droit répété sur un gros script).
+_CACHE: "OrderedDict[tuple, object]" = OrderedDict()
+
+
+def _cached_source(path: str):
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    key = (os.path.normcase(os.path.abspath(path)), info.st_size, info.st_mtime_ns)
+    if key in _CACHE:
+        _CACHE.move_to_end(key)
+        return _CACHE[key]
+    source = source_from_file(path)
+    _CACHE[key] = source
+    while len(_CACHE) > _CACHE_SIZE:
+        _CACHE.popitem(last=False)
+    return source
 
 
 def _run(handlers: ToolboxHandlers, spec: str, source) -> None:
@@ -39,13 +62,15 @@ def populate_menu(handlers: ToolboxHandlers, profile_dir: str, item, menu, selec
         if selected_items is not None and len(selected_items) > 1:
             return
         path = str(item.path() or "")
-        if not path or is_excluded_path(path, profile_dir):
+        stem, ext = os.path.splitext(os.path.basename(path))
+        kind = _EXTENSIONS.get(ext.lower())
+        if not path or kind is None or is_excluded_path(path, profile_dir):
             return
-        source = source_from_file(path)
+        # contrôles sans lecture d'abord (connexion, base 629, doublon du catalogue)
+        if not handlers.eligible(kind, stem, path):
+            return
+        source = _cached_source(path)
         if source is None:
-            return
-        provider_id = "script" if source.kind == "script" else "model"
-        if not handlers.eligible(provider_id, source.display_name, path):
             return
         specs = [SPEC_UPDATE if handlers.choice(source) == SPEC_UPDATE else SPEC_ADD, SPEC_NEW]
         if handlers.manage is not None:

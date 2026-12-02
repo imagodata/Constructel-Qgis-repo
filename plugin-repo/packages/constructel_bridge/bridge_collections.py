@@ -25,6 +25,7 @@ from .bridge_collections_model import (  # noqa: F401 - PublishForm, NewCollecti
 )
 from .bridge_collections_store import CollOutcome, CollectionRow, SaveRequest
 from .bridge_resources_publish import (
+    MAIN_FILE,
     MAX_ATTACHMENTS,
     LinkStore,
     PublishSource,
@@ -328,6 +329,35 @@ class CollectionsController:
                 return row.version
         return None
 
+    def _keep_remote(self, request: SaveRequest, row, keep_description: bool,
+                     keep_files: bool = True) -> Optional[SaveRequest]:
+        """Mise à jour d'une ressource publiée ailleurs : la base remplace les
+        joints en bloc. Sans joint saisi ni lien local, les joints déjà publiés
+        sont relus et renvoyés ; sans description saisie (*keep_description*),
+        la description publiée est gardée. None si les joints sont illisibles."""
+        description = request.description
+        if keep_description and not description and row is not None and row.description:
+            description = row.description
+        files = request.files
+        if keep_files and not files and row is not None and row.file_count > 0:
+            try:
+                fetched = self._db_read(lambda c: self._store.fetch_resource(c, row.id, log=self._log))
+            except Exception as exc:  # noqa: BLE001
+                self._log(f"Collections : joints de {row.id} illisibles ({exc})")
+                fetched = None
+            if fetched is None:
+                return None
+            files = tuple(sorted((path, data) for path, data in fetched.files if path not in MAIN_FILE.values()))
+        return SaveRequest(request.resource_id, request.name, request.kind, request.content, description, files,
+                           request.expected_version, request.collection_id)
+
+    def _row(self, resource_id: str, refresh: bool = False):
+        snapshot = (self.refresh() or self.snapshot) if refresh else self.snapshot
+        for row in (snapshot.resources if snapshot is not None else ()):
+            if row.id == resource_id:
+                return row
+        return None
+
     def publish(self, source: PublishSource, preselect: Optional[str] = None) -> bool:
         if not self._guard():
             return False
@@ -354,9 +384,18 @@ class CollectionsController:
             if request is None:
                 dialog.show_problem(extra)
                 continue
-            result = self._save_with_conflicts(dialog, request, creating)
+            keep_files = not initial.attachments
+            if not creating and keep_files:
+                request = self._keep_remote(request, existing, keep_description=False)
+                if request is None:
+                    dialog.show_problem(tr("coll.err_remote_unreadable"))
+                    continue
+            result = self._save_with_conflicts(dialog, request, creating, keep_files)
             if result == "cancel":
                 return False
+            if result == "remote_unreadable":
+                dialog.show_problem(tr("coll.err_remote_unreadable"))
+                continue
             if result == "rename":
                 creating = True       # « autre nom » : nouvelle ressource
                 dialog.show_problem(tr("coll.choose_other_name"))
@@ -366,7 +405,7 @@ class CollectionsController:
                 return True
             dialog.show_problem(outcome_message(result))
 
-    def _save_with_conflicts(self, dialog, request: SaveRequest, creating: bool):
+    def _save_with_conflicts(self, dialog, request: SaveRequest, creating: bool, keep_files: bool = True):
         """Enregistre ; nom pris (création) ou version changée (mise à jour) :
         dialogue de conflit. Rend un CollOutcome, « rename » ou « cancel »."""
         while True:
@@ -380,6 +419,12 @@ class CollectionsController:
                     resource_id, version = outcome.value
                     request = SaveRequest(resource_id, request.name, request.kind, request.content,
                                           request.description, request.files, version, request.collection_id)
+                    # publiée depuis un autre poste : description et joints gardés
+                    kept = self._keep_remote(request, self._row(resource_id, refresh=True),
+                                             keep_description=True, keep_files=keep_files)
+                    if kept is None:
+                        return "remote_unreadable"
+                    request = kept
                     continue
                 return choice
             if outcome.status == sql.STATUS_CONFLICT and request.resource_id is not None:

@@ -185,6 +185,19 @@ def _bytes(value) -> bytes:
     return bytes(value)
 
 
+def _uuid_array(value) -> tuple:
+    """uuid[] : liste Python, ou littéral texte ``{a,b}`` (psycopg2 n'a pas de
+    conversion pour uuid[], comme bridge_nominatif le note)."""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        inner = value.strip()
+        if inner.startswith("{") and inner.endswith("}"):
+            inner = inner[1:-1]
+        return tuple(part.strip().strip('"') for part in inner.split(",") if part.strip())
+    return tuple(str(c) for c in value)
+
+
 def collection_from_dict(d: dict) -> CollectionRow:
     return CollectionRow(
         id=_str(d["id"]), name=_str(d["name"]), description=_str(d["description"]), owner=_str(d["owner"]),
@@ -212,7 +225,7 @@ def resource_from_dict(d: dict) -> SharedResourceRow:
         updated_by_display=_opt_str(d["updated_by_display"]), is_owner=bool(d["is_owner"]),
         file_count=_int(d["file_count"]), total_bytes=_int(d["total_bytes"]),
         updated_by_user_id=_opt_str(d["updated_by_user_id"]), session_user_id=_opt_str(d["session_user_id"]),
-        collection_ids=tuple(str(c) for c in (d["collection_ids"] or ())))
+        collection_ids=_uuid_array(d["collection_ids"]))
 
 
 def member_from_dict(d: dict) -> MemberRow:

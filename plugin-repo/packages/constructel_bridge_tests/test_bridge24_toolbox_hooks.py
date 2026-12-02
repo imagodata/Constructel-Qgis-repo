@@ -332,3 +332,12 @@ def test_aucun_mecanisme_journalise(th, handlers, monkeypatch):
     made = handlers()
     assert th.ToolboxHooks().install(made) is False
     assert any(c[0] == "log" for c in handlers.calls)
+
+
+def test_revue_script_derive_charge_par_qgis_publiable(toolbox_cpp, handlers, th, tmp_path):
+    script = tmp_path / "derive.py"
+    script.write_text("from monpaquet import BaseMaison\nclass A(BaseMaison): pass\n", encoding="utf-8")
+    th.test_scripts["derive"] = str(script)
+    th.ToolboxHooks().install(handlers())
+    assert toolbox_cpp.execute("script", "derive", th.tr("menu.coll_add"))
+    assert [c[1].path for c in handlers.calls if c[0] == "add"] == [str(script)]

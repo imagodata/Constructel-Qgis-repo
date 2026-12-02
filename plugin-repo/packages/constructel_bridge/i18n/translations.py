@@ -645,6 +645,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "menu.coll_manage": "Manage Bridge collections…",
         "coll.err_unexpected": "Bridge collections: unexpected error, details are in the Constructel Bridge log.",
         "coll.err_source_unreadable": "This script or model cannot be published: file not found, unreadable, larger than 1 MB or without a Processing algorithm.",
+
+        # -- Bridge 2.4 : collections, revue --
+        "coll.err_remote_unreadable": "The files already attached to this resource could not be read again (they would be lost): retry, or attach them again.",
     },
 
     # =====================================================================
@@ -1285,6 +1288,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "menu.coll_manage": "Gérer les collections Bridge…",
         "coll.err_unexpected": "Collections Bridge : erreur inattendue, le détail est dans le journal Constructel Bridge.",
         "coll.err_source_unreadable": "Ce script ou ce modèle ne peut pas être publié : fichier introuvable, illisible, de plus d'1 Mo ou sans algorithme Processing.",
+
+        # -- Bridge 2.4 : collections, revue --
+        "coll.err_remote_unreadable": "Les fichiers déjà joints à cette ressource n'ont pas pu être relus (ils seraient perdus) : réessayez, ou joignez-les de nouveau.",
     },
 
     # =====================================================================
@@ -1925,5 +1931,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "menu.coll_manage": "Gerir coleções Bridge…",
         "coll.err_unexpected": "Coleções Bridge: erro inesperado, os detalhes estão no registo do Constructel Bridge.",
         "coll.err_source_unreadable": "Este script ou modelo não pode ser publicado: ficheiro não encontrado, ilegível, com mais de 1 MB ou sem algoritmo do Processamento.",
+
+        # -- Bridge 2.4 : collections, revue --
+        "coll.err_remote_unreadable": "Os ficheiros já anexados a este recurso não puderam ser relidos (perder-se-iam): tente de novo ou anexe-os outra vez.",
     },
 }

@@ -135,7 +135,8 @@ def source_for(provider_id: str, algorithm_name: str, algorithm=None, tmp_dir: O
         if light is None:
             return None
         if light.path:
-            source = source_from_file(light.path)
+            # algorithme déjà chargé par QGIS : pas de nouvelle analyse ast
+            source = source_from_file(light.path, require_algorithm=False)
             if source is None:
                 return None
             return PublishSource(source.kind, light.display_name, source.path, None, provider_id, algorithm_name)

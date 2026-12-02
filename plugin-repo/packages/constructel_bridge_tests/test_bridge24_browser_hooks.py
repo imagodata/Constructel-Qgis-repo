@@ -192,3 +192,24 @@ def test_explorateur_installe_une_fois(bh, handlers, tmp_path):
     hooks.uninstall()
     assert registry.providers == []
     hooks.uninstall()
+
+
+def test_revue_indisponible_aucune_lecture(browser, bh, handlers, tmp_path, monkeypatch):
+    reads = []
+    real = bh.source_from_file
+    monkeypatch.setattr(bh, "source_from_file", lambda p, **k: reads.append(p) or real(p, **k))
+    path = write_script(tmp_path / "export.py")
+    assert browser.populate(path, made=handlers(eligible=lambda *a: False)).texts() == []
+    assert reads == []
+
+
+def test_revue_analyse_mise_en_cache_par_taille_et_date(browser, bh, tmp_path, monkeypatch):
+    reads = []
+    real = bh.source_from_file
+    monkeypatch.setattr(bh, "source_from_file", lambda p, **k: reads.append(p) or real(p, **k))
+    bh._CACHE.clear()
+    path = write_script(tmp_path / "export.py")
+    assert browser.populate(path).texts() and browser.populate(path).texts()
+    assert len(reads) == 1
+    write_script(path, SCRIPT + "\n# modifié, plus long\n")
+    assert browser.populate(path).texts() and len(reads) == 2
