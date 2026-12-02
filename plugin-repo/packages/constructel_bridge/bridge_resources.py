@@ -38,7 +38,8 @@ from .bridge_resources_catalog import (
     read_index,
     sync_catalogue,
 )
-from .bridge_resources_dock import DockView, ResourceDetailsDialog, ResourcesDock
+from .bridge_collections_model import format_version_date
+from .bridge_resources_dock import DockView, ResourceDetailsDialog, ResourcesDock, TrustDialog
 from .bridge_resources_model import build_groups, catalogue_rows, missing_algorithms, shared_groups, status
 from .bridge_resources_shared import (
     TRUST_PREFIX,
@@ -143,6 +144,7 @@ class ResourcesController:
         self._pending = frozenset()
         self._shared_altered: dict = {}
         self._opened_qgis_project = None
+        self._make_trust_dialog = TrustDialog   # injectable (tests)
 
     # -- cycle de vie --------------------------------------------------------------------
 
@@ -431,8 +433,44 @@ class ResourcesController:
 
     # -- actions des lignes --------------------------------------------------------------
 
-    def run(self, row, algorithm_id: str) -> None:
+    def _confirm_trust(self, row) -> Optional[str]:
+        """Dialogue de confiance d'une ligne « à approuver » ; rend l'identifiant
+        de la ressource acceptée, ou None (refus, ou version changée depuis
+        l'affichage de la ligne : rien n'est mémorisé)."""
+        entry, names = self._shared_context(row)
+        author = ""
+        version_date = ""
+        if entry is not None:
+            author = entry.row.updated_by_display or entry.row.owner_display or entry.row.owner
+            version_date = format_version_date(entry.row.updated_at)
+        dialog = self._make_trust_dialog(self._iface.mainWindow(), row, author or row.owner_display,
+                                         version_date, names)
+        if not dialog.exec():
+            return None
+        entry, _names = self._shared_context(row)
+        if entry is None or not entry.local_sha or entry.local_sha != row.sha256:
+            self._iface.messageBar().pushWarning("Constructel Bridge", tr("res.trust_version_changed"))
+            self._render()
+            return None
+        QgsSettings().setValue(TRUST_PREFIX + row.resource_id, entry.local_sha)
+        return row.resource_id
+
+    def run(self, row, algorithm_id: Optional[str]) -> None:
         bar = self._iface.messageBar()
+        if getattr(row, "trust", "") == "pending":
+            accepted = self._confirm_trust(row)
+            if accepted is None:
+                return
+            self._reload_provider()
+            self._render()
+            load = self._provider.load_report().get(f"shared:{accepted}") if self._provider is not None else None
+            ids = tuple(getattr(load, "algorithm_ids", ()) or ())
+            if not ids:
+                bar.pushWarning("Constructel Bridge", tr("res.state_load_error"))
+                return
+            algorithm_id = algorithm_id if algorithm_id in ids else ids[0]
+        if not algorithm_id:
+            return
         registry = _registry()
         algorithm = registry.algorithmById(algorithm_id)
         children = []

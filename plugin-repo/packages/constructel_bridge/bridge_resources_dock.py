@@ -407,15 +407,22 @@ class ResourceDetailsDialog(QDialog):
     la copie en lecture seule (réutilisable par le dialogue de confiance du
     lot 4)."""
 
-    def __init__(self, parent, row, source: str = None, author: str = None):
+    def __init__(self, parent, row, source: str = None, author: str = None, version_date: str = None,
+                 warning: str = None):
         """2.4 : *source* (collections d'une ressource partagée, à la place du
-        catalogue) et *author* (auteur de la version) facultatifs."""
+        catalogue), *author* (auteur de la version), *version_date* et
+        *warning* (dialogue de confiance) facultatifs."""
         super().__init__(parent)
         self._row = row
         style_dialog(self, tr("res.details_title", name=row.name))
         self.resize(*fitted_size(self, DETAILS_SIZE))
         layout = QVBoxLayout(self)
-        self._header = layout
+        self._warning = None
+        if warning is not None:
+            self._warning = QLabel(warning)
+            self._warning.setWordWrap(True)
+            set_role(self._warning, "badge")
+            layout.addWidget(self._warning)
 
         form = QFormLayout()
         form.addRow(tr("res.details_version"), QLabel(row.detail))
@@ -426,6 +433,10 @@ class ResourceDetailsDialog(QDialog):
         if author is not None:
             self._author_label = QLabel(author)
             form.addRow(tr("res.details_author"), self._author_label)
+        self._date_label = None
+        if version_date is not None:
+            self._date_label = QLabel(version_date or "—")
+            form.addRow(tr("res.details_date"), self._date_label)
         form.addRow(tr("res.details_copy"), QLabel(row.path or "—"))
         form.addRow(tr("res.details_algorithms"), QLabel(", ".join(row.algorithm_ids) or "—"))
         layout.addLayout(form)
@@ -443,9 +454,7 @@ class ResourceDetailsDialog(QDialog):
         body.addWidget(self._code)
         layout.addLayout(body)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        self._add_buttons(layout)
 
         self._paths = _copy_files(row.path)
         for rel in self._paths:
@@ -457,6 +466,11 @@ class ResourceDetailsDialog(QDialog):
                       or (rel.startswith("models/") and rel.endswith(".model3"))), 0)
         if self._paths:
             self._files.setCurrentRow(first)
+
+    def _add_buttons(self, layout) -> None:
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
 
     def _show(self, index: int) -> None:
         if not 0 <= index < len(self._paths):
@@ -473,3 +487,28 @@ class ResourceDetailsDialog(QDialog):
             self._code.setPlainText(str(exc))
             return
         self._code.setPlainText(data.decode("utf-8", errors="replace"))
+
+
+class TrustDialog(ResourceDetailsDialog):
+    """Confiance par version (spec Ressources § 8.6) : avertissement, auteur,
+    date de la version, collections, empreinte, code complet en LECTURE SEULE
+    depuis la copie vérifiée (jamais importé) et liste des joints ; « Faire
+    confiance à cette version » accepte, « Annuler » est le bouton par défaut."""
+
+    def __init__(self, parent, row, author: str, version_date: str, collections):
+        super().__init__(parent, row, source=", ".join(collections) or "—", author=author or "—",
+                         version_date=version_date or "", warning=tr("res.trust_warning", author=author or "—"))
+        self.setWindowTitle(tr("res.trust_title", name=row.name))
+
+    def _add_buttons(self, layout) -> None:
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self._trust_button = QPushButton(tr("res.trust_accept"))
+        self._trust_button.setAutoDefault(False)
+        self._trust_button.clicked.connect(lambda *_args: self.accept())
+        self._cancel_button = QPushButton(tr("res.trust_cancel"))
+        self._cancel_button.setDefault(True)
+        self._cancel_button.clicked.connect(lambda *_args: self.reject())
+        row.addWidget(self._trust_button)
+        row.addWidget(self._cancel_button)
+        layout.addLayout(row)

@@ -559,6 +559,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.delete_confirm": "Delete “{name}”? It will disappear from: {collections}. This cannot be undone.",
         "res.delete_confirm_private": "Delete “{name}”? This cannot be undone.",
         "res.deleted": "Resource “{name}” deleted.",
+        "res.trust_title": "Trust “{name}”?",
+        "res.trust_warning": "This script was written by {author}. It will only run after you agree to this version.",
+        "res.trust_accept": "Trust this version",
+        "res.trust_cancel": "Cancel",
+        "res.trust_version_changed": "This resource changed while you were reading it: nothing was accepted. Check the new version.",
+        "res.details_date": "Version date",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "{code} entitled users",
@@ -1257,6 +1263,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.delete_confirm": "Supprimer « {name} » ? Elle disparaîtra de : {collections}. Cette action est définitive.",
         "res.delete_confirm_private": "Supprimer « {name} » ? Cette action est définitive.",
         "res.deleted": "Ressource « {name} » supprimée.",
+        "res.trust_title": "Faire confiance à « {name} » ?",
+        "res.trust_warning": "Ce script a été écrit par {author}. Il ne s'exécutera qu'après votre accord pour cette version.",
+        "res.trust_accept": "Faire confiance à cette version",
+        "res.trust_cancel": "Annuler",
+        "res.trust_version_changed": "Cette ressource a changé pendant votre lecture : rien n'a été accepté. Vérifiez la nouvelle version.",
+        "res.details_date": "Date de la version",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "ayants droit {code}",
@@ -1955,6 +1967,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.delete_confirm": "Eliminar «{name}»? Vai desaparecer de: {collections}. Esta ação é definitiva.",
         "res.delete_confirm_private": "Eliminar «{name}»? Esta ação é definitiva.",
         "res.deleted": "Recurso «{name}» eliminado.",
+        "res.trust_title": "Confiar em «{name}»?",
+        "res.trust_warning": "Este script foi escrito por {author}. Só será executado depois de aceitar esta versão.",
+        "res.trust_accept": "Confiar nesta versão",
+        "res.trust_cancel": "Cancelar",
+        "res.trust_version_changed": "Este recurso mudou enquanto o lia: nada foi aceite. Verifique a nova versão.",
+        "res.details_date": "Data da versão",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "titulares de direitos {code}",

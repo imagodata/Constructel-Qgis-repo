@@ -621,6 +621,43 @@ def smoke_resources_collections() -> None:
     dock.deleteLater()
     app.processEvents()
     LOG.append(("resources_collections", 4, len(actions)))
+    smoke_trust()
+
+
+def smoke_trust() -> None:
+    """2.4 : dialogue de confiance avec de VRAIS widgets — avertissement,
+    code en lecture seule depuis une copie temporaire, « Annuler » par défaut,
+    « Faire confiance » accepte ; borné à 1366×768."""
+    import tempfile
+
+    from constructel_bridge import bridge_resources_dock as rd
+    from constructel_bridge import bridge_resources_model as rm
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "script.py").write_text("import os\nprint('jamais importé ici')\n", encoding="utf-8")
+        (root / "styles").mkdir()
+        (root / "styles" / "a.qml").write_text("<qgis/>", encoding="utf-8")
+        row = rm.ResourceRow(key="shared:r1", kind="script", name="Export B1", detail="v2 · J. Lemaire",
+                             state="pending", reason="", kept_version="", duplicate_of=(), algorithm_ids=(),
+                             algorithm_names=(), description="", source_id="r1", sha256="b" * 64, path=tmp,
+                             origin="shared", resource_id="r1", owner_display="J. Lemaire", trust="pending")
+        results = []
+        for accept in (False, True):
+            dialog = rd.TrustDialog(None, row, "J. Lemaire", "01/12/2026 14:32", ["Outils GoFiber"])
+            dialog.show()
+            app.processEvents()
+            assert dialog._code.isReadOnly() and "jamais importé" in dialog._code.toPlainText()
+            assert dialog._files.count() == 2 and dialog._cancel_button.isDefault()
+            assert dialog._warning.text() == rd.tr("res.trust_warning", author="J. Lemaire")
+            assert dialog.width() <= 1366 and dialog.height() <= 768
+            (dialog._trust_button if accept else dialog._cancel_button).click()
+            app.processEvents()
+            results.append(dialog.result())
+            dialog.deleteLater()
+        assert results == [0, 1], results
+    app.processEvents()
+    LOG.append(("trust", 2))
 
 
 def smoke_resources_controller() -> None:
@@ -1039,7 +1076,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_collections", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_collections", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
     return 0
 
 
