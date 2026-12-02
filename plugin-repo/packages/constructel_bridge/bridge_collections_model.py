@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Sequence, Tuple
+from typing import Callable, Optional, Sequence, Tuple
 
 from .bridge_collections_sql import MAX_LOGINS_PER_CALL, ROLE_CONTRIBUTOR, ROLE_OWNER, ROLE_READER
 from .bridge_projets import sort_key
@@ -119,6 +119,19 @@ class SettingsForm:
     share_project: bool
     qgis_project: Optional[str]
     members: Optional[tuple]
+
+
+@dataclass
+class ManageCallbacks:
+    """Gestes du dialogue « Gérer » (le contrôleur écrit, puis rappelle reload)."""
+    save: Callable[[str, SettingsForm], None]
+    delete: Callable[[str], None]
+    leave: Callable[[str], None]
+    remove_item: Callable[[str, str], None]
+    acknowledge: Callable[[str, str], None]
+    update_resource: Callable[[str], None]
+    members: Callable[[str], Optional[list]]
+    search: Callable
 
 
 @dataclass(frozen=True)

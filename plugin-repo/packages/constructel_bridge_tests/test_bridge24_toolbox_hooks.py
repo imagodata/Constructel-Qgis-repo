@@ -341,3 +341,14 @@ def test_revue_script_derive_charge_par_qgis_publiable(toolbox_cpp, handlers, th
     th.ToolboxHooks().install(handlers())
     assert toolbox_cpp.execute("script", "derive", th.tr("menu.coll_add"))
     assert [c[1].path for c in handlers.calls if c[0] == "add"] == [str(script)]
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_gerer_appelle_le_controleur_sans_lire_la_source(fixture, request, handlers, th):
+    """PR B : « Gérer les collections Bridge… » ouvre la gestion (aucune
+    source construite, aucun fichier lu)."""
+    tb = request.getfixturevalue(fixture)
+    opened = []
+    th.ToolboxHooks().install(handlers(manage=lambda: opened.append("manage")))
+    assert tb.execute("script", "export_b1", th.tr("menu.coll_manage"))
+    assert opened == ["manage"] and handlers.calls == []

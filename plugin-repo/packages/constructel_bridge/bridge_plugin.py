@@ -1380,7 +1380,7 @@ class ConstructelBridgePlugin:
         ctl = self._collections
         return ToolboxHandlers(
             eligible=ctl.eligible, choice=ctl.choice, add=ctl.publish, update=ctl.publish,
-            new=ctl.new_collection, manage=None,
+            new=ctl.new_collection, manage=ctl.manage,
             log=lambda message: self._log(message, Qgis.MessageLevel.Warning),
             error=self._collections_error)
 

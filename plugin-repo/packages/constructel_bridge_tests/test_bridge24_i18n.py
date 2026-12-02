@@ -148,6 +148,19 @@ KEYS_24 = [
     "coll.leave",
     "coll.close",
     "coll.none_visible",
+    # PR B, tâche 12 : gestion
+    "coll.widen_title",
+    "coll.widen_confirm",
+    "coll.delete_title",
+    "coll.delete_confirm",
+    "coll.leave_title",
+    "coll.leave_confirm",
+    "coll.saved",
+    "coll.deleted",
+    "coll.left",
+    "coll.err_read",
+    "coll.update_pick_title",
+    "coll.update_pick_filter",
 ]
 MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections_manage.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
               "bridge_browser_hooks.py"]

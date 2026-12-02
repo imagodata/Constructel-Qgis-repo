@@ -14,8 +14,7 @@ de style de l'accueil, aucune couleur codée en dur, taille bornée à l'écran.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Callable, Optional, Sequence
+from typing import Optional, Sequence
 
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
@@ -34,10 +33,11 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .bridge_collections_dialogs import MAX_DESCRIPTION_CHARS, name_valid, visibility_text
-from .bridge_collections_model import (
+from .bridge_collections_model import (  # noqa: F401 - ManageCallbacks réexporté
     ACTION_ACK,
     ACTION_REMOVE,
     ACTION_UPDATE,
+    ManageCallbacks,
     SettingsForm,
     manage_rows,
     manageable,
@@ -51,18 +51,6 @@ from .bridge_resources_publish import MAX_NAME_CHARS
 from .i18n import tr
 
 MANAGE_DIALOG_SIZE = (900, 640)
-
-
-@dataclass
-class ManageCallbacks:
-    save: Callable[[str, SettingsForm], None]
-    delete: Callable[[str], None]
-    leave: Callable[[str], None]
-    remove_item: Callable[[str, str], None]
-    acknowledge: Callable[[str, str], None]
-    update_resource: Callable[[str], None]
-    members: Callable[[str], Optional[list]]
-    search: Callable
 
 
 def _action_label(action: str) -> str:
