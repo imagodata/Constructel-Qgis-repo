@@ -730,6 +730,9 @@ class QgsProcessingAlgorithm:
         provider = getattr(self, "_provider", None)
         return f"{provider.id()}:{self.name()}" if provider is not None else self.name()
 
+    def createInstance(self):
+        return type(self)()
+
 
 class QgsProcessingModelAlgorithm(QgsProcessingAlgorithm):
     """Doublure : fromFile lit un JSON de test {"name": ..., "children": [ids]}."""
