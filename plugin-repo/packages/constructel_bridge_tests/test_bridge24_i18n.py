@@ -168,7 +168,7 @@ KEYS_24 = [
 MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections_manage.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
               "bridge_browser_hooks.py"]
 PURE_MODULES_24 = ["bridge_collections_sql.py", "bridge_collections_store.py", "bridge_resources_publish.py",
-                   "bridge_collections_model.py"]
+                   "bridge_collections_model.py", "bridge_resources_shared.py", "bridge_resources_model.py"]
 
 
 @pytest.mark.parametrize("key", KEYS_24)
