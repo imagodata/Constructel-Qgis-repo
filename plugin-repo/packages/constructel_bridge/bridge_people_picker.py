@@ -37,9 +37,12 @@ class PeoplePicker(QWidget):
     """Champ d'autocompletion et liste « A ajouter » (voir le module)."""
 
     def __init__(self, search: Callable[[str, Sequence[str]], Optional[list]], parent=None,
-                 excluded: Sequence[str] = ()):
+                 excluded: Sequence[str] = (), right_labels: Optional[tuple] = None):
         super().__init__(parent)
         self._search = search
+        # 2.4 : (libelle du droit faux, libelle du droit vrai) deja traduits
+        # (collections : lecteur / contributeur) ; defaut : ouvrir / modifier.
+        self._right_labels = tuple(right_labels) if right_labels else None
         self._excluded: Tuple[str, ...] = tuple(excluded)
         self._chosen: List[Tuple[EligibleUser, bool]] = []
         self._proposals: List[EligibleUser] = []
@@ -163,8 +166,12 @@ class PeoplePicker(QWidget):
         for user, edit in self._chosen:
             item = QTreeWidgetItem(self.list, [user.caption()])
             combo = QComboBox()
-            combo.addItem(tr("people.right_open"), False)
-            combo.addItem(tr("people.right_edit"), True)
+            if self._right_labels is not None:
+                combo.addItem(self._right_labels[0], False)
+                combo.addItem(self._right_labels[1], True)
+            else:
+                combo.addItem(tr("people.right_open"), False)
+                combo.addItem(tr("people.right_edit"), True)
             combo.setCurrentIndex(1 if edit else 0)
             combo.currentIndexChanged.connect(
                 lambda _index=0, login=user.username, box=combo: self.set_right(login, bool(box.currentData())))

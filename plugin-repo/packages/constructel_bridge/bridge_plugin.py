@@ -60,6 +60,8 @@ from .bridge_presets import (
 )
 from .bridge_expressions import register_expressions, unregister_expressions
 from . import bridge_qgis_store as qgis_store
+from . import bridge_collections_store as collections_store
+from .bridge_collections_sql import NO_COLLECTION_CAPS
 from .bridge_db_session import TCP_KEEPALIVE_KWARGS, connection_closed, is_connection_lost
 from .bridge_projets import NO_CAPABILITIES, projet_layer_schemas
 from .bridge_relocate import relocate_project_layers
@@ -1087,6 +1089,13 @@ class ConstructelBridgePlugin:
         # None si son installation a echoue (le Bridge demarre quand meme).
         self._resources = None
         self._resources_action = None
+        # 2.4 : collections Processing (migration 629) ; capacites lues avec le
+        # registre, controleur et accroches (boite a outils, Explorateur)
+        # poses a la fin d'initGui, None si leur installation a echoue.
+        self._collection_caps = NO_COLLECTION_CAPS
+        self._collections = None
+        self._toolbox_hooks = None
+        self._browser_hooks = None
 
     # =====================================================================
     # QGIS Plugin lifecycle
@@ -1196,6 +1205,9 @@ class ConstructelBridgePlugin:
         # 2.3 : panneau Ressources (catalogue Constructel), apres la barre
         # d'outils ; jamais bloquant pour le reste du Bridge.
         self._install_resources(plugin_icon, action_init_project)
+        # 2.4 : collections (menu contextuel de la boite a outils et de
+        # l'Explorateur) ; jamais bloquant.
+        self._install_collections()
 
         # Detecter install/mise a jour: mettre a jour la version stockee
         settings = QgsSettings()
@@ -1335,6 +1347,118 @@ class ConstructelBridgePlugin:
             except Exception as exc:  # noqa: BLE001
                 self._log(f"Panneau Ressources non decharge : {exc}", Qgis.MessageLevel.Warning)
 
+    # -- 2.4 : collections Processing (migration 629) -------------------------------------
+
+    def _install_collections(self) -> None:
+        """Controleur des collections et accroches du menu contextuel. Une
+        erreur est journalisee : le Bridge demarre sans les collections.
+        Rejoue (rechargement) : les accroches posees sont d'abord retirees."""
+        self._unload_collections()
+        try:
+            from .bridge_collections import CollectionsController
+
+            self._collections = CollectionsController(
+                conn=self._qgis_conn,
+                db_read=self._db_read,
+                session=self._collections_session,
+                profile_dir=QgsApplication.qgisSettingsDirPath(),
+                parent=self._collections_parent,
+                bar=lambda: self.iface.messageBar(),
+                log=self._log,
+                search=self._eligible_users,
+                qgis_projects=self._collections_qgis_projects,
+            )
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._collections = None
+            self._log(f"Collections Bridge indisponibles : {exc}", Qgis.MessageLevel.Warning)
+            return
+        self._install_collection_hooks()
+
+    def _collection_handlers(self):
+        from .bridge_toolbox_hooks import ToolboxHandlers
+
+        ctl = self._collections
+        return ToolboxHandlers(
+            eligible=ctl.eligible, choice=ctl.choice, add=ctl.publish, update=ctl.publish,
+            new=ctl.new_collection, manage=None,
+            log=lambda message: self._log(message, Qgis.MessageLevel.Warning),
+            error=self._collections_error)
+
+    def _collections_error(self, message: str) -> None:
+        try:
+            self.iface.messageBar().pushWarning("Constructel Bridge", message)
+        except Exception:  # noqa: BLE001 -- hors QGIS
+            self._log(message, Qgis.MessageLevel.Warning)
+
+    def _install_collection_hooks(self) -> None:
+        """Menu contextuel de la boite a outils Processing (mecanisme choisi
+        par capacite) et de l'Explorateur (.py, .model3). Jamais bloquant."""
+        try:
+            from . import bridge_toolbox_hooks
+
+            hooks = bridge_toolbox_hooks.ToolboxHooks()
+            if hooks.install(self._collection_handlers()):
+                self._toolbox_hooks = hooks
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Collections : menu de la boite a outils non pose ({exc})", Qgis.MessageLevel.Warning)
+        try:
+            from . import bridge_browser_hooks
+
+            hooks = bridge_browser_hooks.BrowserHooks()
+            if hooks.install(self._collection_handlers(), QgsApplication.qgisSettingsDirPath()):
+                self._browser_hooks = hooks
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Collections : menu de l'Explorateur non pose ({exc})", Qgis.MessageLevel.Warning)
+
+    def _unload_collections(self) -> None:
+        """Accroches retirees AVANT le controleur (aucune action ne doit
+        survivre a son gestionnaire)."""
+        for name in ("_toolbox_hooks", "_browser_hooks"):
+            hooks = getattr(self, name, None)
+            setattr(self, name, None)
+            if hooks is not None:
+                try:
+                    hooks.uninstall()
+                except Exception as exc:  # noqa: BLE001
+                    self._log(f"Collections : accroches non retirees ({exc})", Qgis.MessageLevel.Warning)
+        self._collections = None
+
+    def _collections_parent(self):
+        try:
+            return self.iface.mainWindow()
+        except Exception:  # noqa: BLE001 -- hors QGIS
+            return None
+
+    def _collections_session(self):
+        """Etat de session pour les collections, SANS requete (appele a
+        chaque ouverture d'un menu contextuel)."""
+        from .bridge_collections import SessionView
+
+        names = frozenset()
+        if self._resources is not None:
+            try:
+                names = frozenset(self._resources.catalogue_algorithm_names())
+            except Exception:  # noqa: BLE001
+                names = frozenset()
+        return SessionView(
+            connected=bool(self._connected),
+            nominative=self._is_nominative_session(),
+            caps=self._collection_caps if self._connected else NO_COLLECTION_CAPS,
+            projets=tuple(self._projets),
+            qgis_projects_editable=(),
+            catalogue_names=names,
+        )
+
+    def _collections_qgis_projects(self) -> tuple:
+        """Projets QGIS que je peux modifier (rattachement d'une collection) ;
+        lu a l'ouverture du dialogue « Nouvelle collection » seulement."""
+        try:
+            rows = self._list_qgis_projects()
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Collections : projets QGIS illisibles ({exc})")
+            rows = None
+        return tuple(r.name for r in rows or () if r.is_owner or r.can_edit)
+
     def _resources_identity(self):
         """Projets metier de la session pour le filtre ``projets=`` du
         catalogue, ou None sans identite (login partage, registre illisible) :
@@ -1346,6 +1470,7 @@ class ConstructelBridgePlugin:
 
     def unload(self):
         """Appele par QGIS a la desactivation du plugin."""
+        self._unload_collections()
         self._unload_resources()
         unregister_expressions()
         # Projet en base : sans le stockage, son URI serait prise pour un
@@ -2722,6 +2847,7 @@ class ConstructelBridgePlugin:
         sans identite (tout le catalogue proposé), sauf si la relecture du
         registre suit aussitot (*notify_resources* faux)."""
         self._projet_caps = NO_CAPABILITIES
+        self._collection_caps = NO_COLLECTION_CAPS
         self._projets = ()
         self._projets_unreadable = False
         self._catalog_fallbacks = frozenset()
@@ -2744,6 +2870,9 @@ class ConstructelBridgePlugin:
             try:
                 caps = qgis_store.read_capabilities(self._conn, log=self._log)
                 self._projet_caps = caps
+                # 2.4 : collections (629) ; pg_catalog seulement, meme en login
+                # partage (les entrees restent visibles et expliquent).
+                self._collection_caps = collections_store.read_caps(self._conn, log=self._log)
                 if caps.registry:
                     projets = qgis_store.read_projets_or_none(self._conn, log=self._log)
                     self._projets_unreadable = projets is None
@@ -2758,13 +2887,23 @@ class ConstructelBridgePlugin:
             self._notify_resources_connected()
 
     def _notify_resources_connected(self) -> None:
-        if self._resources is None:
+        if self._resources is not None:
+            try:
+                self._resources.set_identity(self._resources_identity())
+                self._resources.request_sync("connect")
+            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+                self._log(f"Panneau Ressources : identite non appliquee ({exc})", Qgis.MessageLevel.Warning)
+        self._refresh_collections()
+
+    def _refresh_collections(self) -> None:
+        """2.4 : relit les collections (aucune requete en login partage, hors
+        connexion ou sur une base sans 629)."""
+        if self._collections is None:
             return
         try:
-            self._resources.set_identity(self._resources_identity())
-            self._resources.request_sync("connect")
+            self._collections.refresh()
         except Exception as exc:  # noqa: BLE001 -- jamais bloquant
-            self._log(f"Panneau Ressources : identite non appliquee ({exc})", Qgis.MessageLevel.Warning)
+            self._log(f"Collections : relecture impossible ({exc})", Qgis.MessageLevel.Warning)
 
     def _load_catalog_sources(self) -> None:
         """2.1.1 : sources de repli du catalogue (zones gelees : vue
@@ -4319,7 +4458,7 @@ class ConstructelBridgePlugin:
 
     # Etat relu par _connect : restaure si la reconnexion se revele degradee.
     _SESSION_STATE = (
-        "_operators", "_operator_registry", "_operators_unavailable", "_projet_caps", "_projets",
+        "_operators", "_operator_registry", "_operators_unavailable", "_projet_caps", "_collection_caps", "_projets",
         "_projets_unreadable", "_catalog_fallbacks", "_scope", "_scope_names",
         "_bridge_user", "_bridge_user_id", "_bridge_user_email",
     )
