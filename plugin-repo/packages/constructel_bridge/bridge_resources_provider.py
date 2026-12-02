@@ -1,4 +1,4 @@
-"""Fournisseur Processing « Constructel » (panneau Ressources, lot 2).
+"""Fournisseur Processing « Constructel » (panneau Ressources, lots 2 et 4).
 
 Charge les scripts et les modèles des collections du catalogue Constructel
 depuis leur copie locale. Charger un script = exécuter son module : il n'est
@@ -9,6 +9,12 @@ revérifie juste avant l'import). Identifiants : ``constructel:<name()>``.
 Une exception à l'import d'un script (``SystemExit`` comprise), un modèle
 illisible ou un nom déjà pris devient une erreur de la collection, journalisée,
 sans arrêter les autres.
+
+2.4 (lot 4) : les ressources partagées des collections suivent le catalogue
+(``set_shared_plan``, plan rendu par ``bridge_resources_shared.plan_shared`` :
+modèles et scripts DE CONFIANCE seulement). Leur identifiant est
+``constructel:r<uuid>_<slug du nom>`` (stable, indépendant du propriétaire) ;
+le nom affiché reste celui de l'auteur. Rapport indexé ``shared:<id>``.
 """
 from __future__ import annotations
 
@@ -25,6 +31,7 @@ from qgis.core import (
 )
 
 from .bridge_resources_catalog import CollectionLoad, tree_content_sha256
+from .bridge_resources_shared import shared_algorithm_name
 
 __all__ = ["CollectionLoad", "ConstructelProvider", "PROVIDER_ID", "load_script_algorithms"]
 
@@ -69,6 +76,48 @@ def _module_name(collection, script) -> str:
     return f"constructel_bridge_catalogue_{entry_id}_{collection.local_sha[:12]}_{stem}"
 
 
+def _shared_module_name(item) -> str:
+    return f"constructel_bridge_shared_{item.entry.row.id.replace('-', '')}_{item.entry.local_sha[:12]}"
+
+
+def _shared_script_class(cls, algorithm_name: str):
+    """Sous-classe de *cls* dont ``name()`` rend l'identifiant stable et
+    ``createInstance()`` une instance d'elle-même ; ``displayName()`` hérité."""
+
+    def name(self):
+        return algorithm_name
+
+    def create_instance(self):
+        return type(self)()
+
+    return type(cls.__name__, (cls,), {"name": name, "createInstance": create_instance,
+                                       "__module__": cls.__module__})
+
+
+class SharedModelAlgorithm(QgsProcessingModelAlgorithm):
+    """Modèle partagé : identifiant stable par ``name()``, nom de l'auteur par
+    ``displayName()`` (``setName`` changerait aussi le nom affiché, QGIS rendant
+    le même nom pour les deux)."""
+
+    def __init__(self, path: str, algorithm_name: str, display_name: str = ""):
+        super().__init__()
+        self._shared_path = path
+        self._shared_name = algorithm_name
+        self._shared_display = display_name
+        self.loaded = bool(self.fromFile(path))
+        if not display_name:
+            self._shared_display = QgsProcessingModelAlgorithm.name(self)
+
+    def name(self):
+        return self._shared_name
+
+    def displayName(self):
+        return self._shared_display
+
+    def createInstance(self):
+        return SharedModelAlgorithm(self._shared_path, self._shared_name, self._shared_display)
+
+
 class ConstructelProvider(QgsProcessingProvider):
     """Fournisseur « Constructel » : le contrôleur garde une référence forte
     (un fournisseur Python collecté pendant que QGIS le tient fait planter
@@ -77,6 +126,7 @@ class ConstructelProvider(QgsProcessingProvider):
     def __init__(self, icon=None):
         super().__init__()
         self._plan = []
+        self._shared_plan = []
         self._report = {}
         self._icon = icon
 
@@ -97,6 +147,10 @@ class ConstructelProvider(QgsProcessingProvider):
     def set_plan(self, plan) -> None:
         self._plan = list(plan)
 
+    def set_shared_plan(self, plan) -> None:
+        """2.4 : ressources partagées chargeables (``LoadableShared``)."""
+        self._shared_plan = list(plan)
+
     def load_report(self) -> dict:
         return dict(self._report)
 
@@ -108,7 +162,73 @@ class ConstructelProvider(QgsProcessingProvider):
             except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers QGIS
                 _log(f"Ressources : collection {collection.entry.id} non chargée ({exc})")
                 report[collection.entry.id] = CollectionLoad((), (), (str(exc) or exc.__class__.__name__,))
+        for item in self._shared_plan:
+            key = f"shared:{item.entry.row.id}"
+            try:
+                report[key] = self._load_shared(item)
+            except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers QGIS
+                _log(f"Ressources : ressource partagée {item.entry.row.id} non chargée ({exc})")
+                report[key] = CollectionLoad((), (), (str(exc) or exc.__class__.__name__,))
         self._report = report
+
+    def _load_shared(self, item) -> CollectionLoad:
+        """Une ressource partagée : empreinte de la copie recalculée JUSTE avant
+        l'import ; script enveloppé (identifiant stable), modèle chargé par
+        ``SharedModelAlgorithm``."""
+        rid = item.entry.row.id
+        errors = []
+
+        def fail(message: str) -> CollectionLoad:
+            errors.append(message)
+            _log(f"Ressources : ressource partagée {rid} : {message}")
+            return CollectionLoad((), (), tuple(errors))
+
+        try:
+            intact = tree_content_sha256(item.path) == item.entry.local_sha
+        except OSError as exc:
+            return fail(f"copie locale illisible ({exc})")
+        if not intact:
+            return fail("copie locale modifiée depuis la vérification : rien n'est importé")
+        candidates = []
+        if item.kind == "model":
+            path = os.fspath(item.path / "model.model3")
+            try:
+                probe = QgsProcessingModelAlgorithm()
+                if not probe.fromFile(path):
+                    return fail("modèle illisible")
+                alg = SharedModelAlgorithm(path, shared_algorithm_name(rid, probe.name()), probe.name())
+            except Exception as exc:  # noqa: BLE001
+                return fail(f"modèle illisible ({exc})")
+            if not alg.loaded:
+                return fail("modèle illisible")
+            candidates.append(alg)
+        else:
+            try:
+                originals = load_script_algorithms(item.path / "script.py", _shared_module_name(item))
+            except BaseException as exc:  # noqa: BLE001 -- SystemExit comprise
+                if isinstance(exc, KeyboardInterrupt):
+                    raise
+                return fail(f"script.py : {exc.__class__.__name__}: {exc}")
+            for original in originals:
+                try:
+                    cls = _shared_script_class(type(original), shared_algorithm_name(rid, original.name()))
+                    candidates.append(cls())
+                except Exception as exc:  # noqa: BLE001 -- instanciation en échec
+                    fail(f"{type(original).__name__} : {exc.__class__.__name__}: {exc}")
+        ids, names = [], []
+        for alg in candidates:
+            try:
+                name, display = alg.name(), alg.displayName()
+                added = self.addAlgorithm(alg)
+            except Exception as exc:  # noqa: BLE001
+                fail(f"{exc.__class__.__name__}: {exc}")
+                continue
+            if not added:
+                fail(f"algorithme « {name} » déjà fourni")
+                continue
+            ids.append(f"{PROVIDER_ID}:{name}")
+            names.append(display)
+        return CollectionLoad(tuple(ids), tuple(names), tuple(errors))
 
     def _load_collection(self, collection) -> CollectionLoad:
         ids, names, errors = [], [], []

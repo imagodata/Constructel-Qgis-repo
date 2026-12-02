@@ -85,7 +85,7 @@ def make(dock):
     calls = []
     d = dock.ResourcesDock(None, lambda: calls.append("refresh"),
                            lambda r, alg: calls.append(("run", r.source_id, alg)),
-                           lambda r: calls.append(("details", r.source_id)))
+                           lambda key, r, g: calls.append((key, r.source_id)))
     return d, calls
 
 
@@ -155,7 +155,7 @@ def test_menu_plus_voir_le_code_et_details(dock):
     assert [a.text for a in more.menu.actions] == [dock.tr("res.view_code"), dock.tr("res.details")]
     more.menu.actions[0].triggered.emit(False)
     more.menu.actions[1].triggered.emit(False)
-    assert calls == [("details", "layers_to_atlas"), ("details", "layers_to_atlas")]
+    assert calls == [("view_code", "layers_to_atlas"), ("details", "layers_to_atlas")]
 
 
 def test_recherche_filtre_et_message_vide(dock):

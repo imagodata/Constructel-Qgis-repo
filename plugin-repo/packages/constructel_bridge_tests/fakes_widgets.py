@@ -230,6 +230,13 @@ class _Action:
     def __init__(self, text=""):
         self.text = text
         self.triggered = _Sig()
+        self.enabled = True
+
+    def setEnabled(self, enabled):
+        self.enabled = bool(enabled)
+
+    def isEnabled(self):
+        return self.enabled
 
 
 class _Menu(_W):
@@ -700,6 +707,14 @@ class _ItemTree(_Tree):
     def __init__(self, *args):
         super().__init__(*args)
         self.cell_widgets = {}
+        self.customContextMenuRequested = _Sig()   # 2.4 : menu contextuel du dock
+        self.item_at = None                         # rendu par itemAt (posé par le test)
+
+    def itemAt(self, _pos):
+        return self.item_at
+
+    def viewport(self):
+        return self
 
     def clear(self):
         super().clear()

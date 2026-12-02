@@ -436,20 +436,21 @@ def purge(root: Path, keep: dict) -> None:
                 continue
             if child.name == STAGING:
                 for leftover in list(child.iterdir()):
-                    _remove(leftover)
+                    remove_tree(leftover)
                 continue
             sha = keep.get(child.name)
             if sha is None:
-                _remove(child)
+                remove_tree(child)
                 continue
             for version in list(child.iterdir()):
                 if version.name != sha[:16]:
-                    _remove(version)
+                    remove_tree(version)
         except OSError:
             continue
 
 
-def _remove(path: Path) -> None:
+def remove_tree(path: Path) -> None:
+    """Supprime un fichier ou une arborescence sans suivre de lien ; erreurs ignorées."""
     try:
         if path.is_symlink() or path.is_file():
             path.unlink()
@@ -457,6 +458,9 @@ def _remove(path: Path) -> None:
             shutil.rmtree(path, ignore_errors=True)
     except OSError:
         pass
+
+
+_remove = remove_tree  # nom d'avant la 2.4
 
 
 # --- Synchronisation (fetch injecté, sans Qt) --------------------------------

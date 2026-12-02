@@ -27,6 +27,7 @@ from pathlib import Path
 
 from qgis.core import (
     Qgis,
+    QgsApplication,
     QgsMessageLog,
     QgsProcessingAlgorithm,
     QgsProject,
@@ -44,6 +45,14 @@ COLLECTIONS = REPO / "resource-repo/collections"
 # le contrôle TLS y importe des CA et y pose un mot de passe maître.
 os.environ["QGIS_AUTH_DB_DIR_PATH"] = tempfile.mkdtemp(prefix="qgis-auth-smoke-")
 app = start_app()
+# QGIS Desktop charge Processing avant les extensions. Le banc doit faire
+# de même pour éprouver les accroches réelles de la boîte à outils.
+processing_plugins = str(Path(QgsApplication.pkgDataPath()) / "python" / "plugins")
+if processing_plugins not in sys.path:
+    sys.path.insert(0, processing_plugins)
+from processing.core.Processing import Processing
+
+Processing.initialize()
 print(f"QGIS {Qgis.version()}")
 QGIS_VERSION = tuple(int(part) for part in Qgis.QGIS_VERSION.split("-")[0].split(".")[:2])
 failures = []
@@ -114,6 +123,16 @@ def check_static(path):
             fail(f"{where}:{node.lineno}", f"import {node.module} : {exc}")
             continue
         for alias in node.names:
+            # Cette fabrique n'est appelée que si mechanism() trouve le
+            # registre C++ (QGIS >= 4.4). Avant, les actions Python sont
+            # testées à l'exécution : cet import précis reste optionnel.
+            optional_cpp_action = (
+                where.as_posix() == "plugin-repo/packages/constructel_bridge/bridge_toolbox_hooks.py"
+                and (node.module, alias.name) == ("qgis.gui", "QgsProcessingToolboxContextAction")
+                and QGIS_VERSION < (4, 4)
+            )
+            if optional_cpp_action:
+                continue
             if alias.name == "*" or (node.module, alias.name) == ("qgis.utils", "iface"):
                 continue  # iface : posé par QGIS Desktop au démarrage
             obj = getattr(module, alias.name, None)

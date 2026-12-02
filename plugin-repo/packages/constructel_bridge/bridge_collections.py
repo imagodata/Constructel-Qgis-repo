@@ -97,6 +97,19 @@ class Dialogs:
 
         return CollectionManageDialog(snapshot, selected_id, projets, qgis_projects, callbacks, parent)
 
+    def choose_collection(self, collections, parent=None) -> Optional[str]:
+        """2.4 (dock) : collection où ajouter une ressource déjà publiée, ou
+        None (annulé)."""
+        from qgis.PyQt.QtWidgets import QInputDialog
+
+        from .bridge_collections_dialogs import collection_caption
+
+        captions = [collection_caption(c) for c in collections]
+        caption, ok = QInputDialog.getItem(parent, tr("res.add_to_title"), tr("coll.collection"), captions, 0, False)
+        if not ok or caption not in captions:
+            return None
+        return collections[captions.index(caption)].id
+
     def pick_resource_file(self, parent=None) -> Optional[str]:
         """Fichier d'une ressource à mettre à jour (*.py *.model3), ou None."""
         from qgis.PyQt.QtWidgets import QFileDialog
@@ -600,6 +613,106 @@ class CollectionsController:
         return True
 
 
+    # -- actions du dock (2.4, lot 4) ---------------------------------------------------------
+
+    def update_resource(self, resource_id: str) -> None:
+        """« Mettre à jour dans Bridge… » du dock : fichier lié, sinon choix."""
+        if self._guard():
+            self.refresh()
+            _ManageSession(self).update_resource(resource_id)
+
+    def remove_item(self, collection_id: str, resource_id: str) -> None:
+        if self._guard():
+            _ManageSession(self).remove_item(collection_id, resource_id)
+
+    def acknowledge(self, collection_id: str, resource_id: str) -> None:
+        if self._guard():
+            _ManageSession(self).acknowledge(collection_id, resource_id)
+
+    def publish_file(self) -> bool:
+        """« Publier un fichier… » (Mes ressources) : choix d'un *.py / *.model3."""
+        if not self._guard():
+            return False
+        path = self._dialogs.pick_resource_file(self._parent())
+        if not path:
+            return False
+        source = source_from_file(path)
+        if source is None:
+            self._push("warning", tr("coll.err_source_unreadable"))
+            return False
+        return self.publish(source)
+
+    def add_existing(self, resource_id: str) -> bool:
+        """« Ajouter à la collection Bridge… » sur une ressource déjà publiée :
+        ajout à une autre collection SANS republier (aucune nouvelle version,
+        donc rien à réapprouver chez les lecteurs)."""
+        if not self._guard():
+            return False
+        row = self._row(resource_id, refresh=True)
+        if row is None:
+            self._push("warning", tr("coll.err_resource_not_found"))
+            return False
+        snapshot = self.snapshot
+        choices = [c for c in addable(snapshot.collections if snapshot is not None else ())
+                   if c.id not in row.collection_ids]
+        if not choices:
+            if not self._question(tr("res.add_to_title"), tr("coll.none_visible_ask")):
+                return False
+            created = self.new_collection(None)
+            if created is None:
+                return False
+            collection_id = created.id
+        else:
+            collection_id = self._dialogs.choose_collection(choices, self._parent())
+            if not collection_id:
+                return False
+        conn = self._write_conn()
+        if conn is None:
+            return False
+        outcome = self._store.item_add(conn, collection_id, resource_id, log=self._log)
+        target = next((c.name for c in choices if c.id == collection_id), "")
+        self.refresh()
+        if outcome.status != sql.STATUS_OK:
+            self._push("warning", outcome_message(outcome))
+            return False
+        if not target:
+            target = next((c.name for c in (self.snapshot.collections if self.snapshot else ())
+                           if c.id == collection_id), "")
+        self._push("success", tr("res.added_to", name=row.name, collection=target))
+        return True
+
+    def delete_resource(self, resource_id: str) -> bool:
+        """Supprime une de mes ressources (confirmation nommant ses
+        collections) ; le lien local est oublié."""
+        if not self._guard():
+            return False
+        row = self._row(resource_id, refresh=True)
+        if row is None:
+            self._push("warning", tr("coll.err_resource_not_found"))
+            return False
+        names = collection_names(self.snapshot, resource_id)
+        if names:
+            text = tr("res.delete_confirm", name=row.name, collections=", ".join(names))
+        else:
+            text = tr("res.delete_confirm_private", name=row.name)
+        if not self._question(tr("res.delete_title"), text):
+            return False
+        conn = self._write_conn()
+        if conn is None:
+            return False
+        outcome = self._store.delete_resource(conn, resource_id, log=self._log)
+        if outcome.status == sql.STATUS_OK and outcome.value is False:
+            outcome = CollOutcome(sql.STATUS_GONE, hint=sql.HINT_NOT_FOUND)
+        if outcome.status == sql.STATUS_OK:
+            self.links.forget(resource_id)
+        self.refresh()
+        if outcome.status != sql.STATUS_OK:
+            self._push("warning", outcome_message(outcome))
+            return False
+        self._push("success", tr("res.deleted", name=row.name))
+        return True
+
+
 class _ManageSession:
     """Gestes du dialogue « Gérer » : écritures, confirmations, relecture."""
 
@@ -614,7 +727,10 @@ class _ManageSession:
                                members=self.members, search=self.ctl._search)
 
     def _problem(self, text: str) -> None:
-        """Message écrit DANS le dialogue (le dialogue modal cache la barre)."""
+        """Message écrit DANS le dialogue (le dialogue modal cache la barre) ;
+        sans dialogue (actions du dock), la barre, jamais un message vide."""
+        if self.dialog is None and not text:
+            return
         if self.dialog is not None:
             try:
                 self.dialog.show_problem(text)

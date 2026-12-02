@@ -135,3 +135,11 @@ def test_revue_uuid_tableau_lu_en_texte_par_psycopg2():
         "3f25aa00-0000-4000-8000-000000000001", "9a000000-0000-4000-8000-000000000002")
     assert f24.resource_row(collection_ids="{}").collection_ids == ()
     assert f24.resource_row(collection_ids=["a", "b"]).collection_ids == ("a", "b")
+
+
+@pytest.mark.parametrize("answer", [f24.PgError("57014", message="statement timeout"),
+                                   [{"version": 2, "path": "script.py", "content": b"x = 2"}]])
+def test_fetch_en_echec_ne_signifie_pas_ressource_disparue(answer):
+    conn = f24.FakeConn({sql.FN["resource_fetch"]: answer})
+    with pytest.raises(store.ResourceFetchError):
+        store.fetch_resource(conn, "r1")

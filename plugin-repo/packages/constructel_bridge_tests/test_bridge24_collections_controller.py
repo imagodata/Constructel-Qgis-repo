@@ -107,6 +107,15 @@ class FakeStore:
         self._log("item_acknowledge", (collection_id, resource_id))
         return self._answer("item_acknowledge", CollOutcome("ok", value=True))
 
+    # -- PR C : actions du dock -----------------------------------------------------------
+    def delete_resource(self, conn, resource_id, log=None):
+        self._log("delete_resource", (resource_id,))
+        return self._answer("delete_resource", CollOutcome("ok", value=True))
+
+    def item_add(self, conn, collection_id, resource_id, log=None):
+        self._log("item_add", (collection_id, resource_id))
+        return self._answer("item_add", CollOutcome("ok", value=True))
+
     def apply_steps(self, conn, steps, log=None):
         done = 0
         for function, args in steps:
@@ -204,6 +213,10 @@ class FakeDialogs:
     def pick_resource_file(self, parent=None):
         self.picked = getattr(self, "picked", 0) + 1
         return getattr(self, "resource_file", None)
+
+    def choose_collection(self, collections, parent=None):
+        self.choices = [c.id for c in collections]
+        return getattr(self, "chosen", None)
 
 
 class FakeManageDialog:
@@ -847,3 +860,85 @@ def _form_of(c):
     from constructel_bridge.bridge_collections_model import SettingsForm
 
     return SettingsForm(c.name, c.description, c.share_project, c.attached_qgis_project, ())
+
+
+# -- PR C (tâche 16) : actions du dock ---------------------------------------------------------
+
+def _dock_snapshot(ctl, **resource):
+    c1 = f24.collection_row(id="c1", name="Outils GoFiber", can_add=True)
+    c2 = f24.collection_row(id="c2", name="Mes brouillons", can_add=True)
+    c3 = f24.collection_row(id="c3", name="Lue", can_add=False, my_role="reader")
+    row = f24.resource_row(id="r1", name="Export B1", collection_ids=["c1"], **resource)
+    ctl.snapshot_is(collections=[c1, c2, c3], resources=[row])
+    return row
+
+
+def test_dock_ajouter_a_une_autre_collection_sans_republier(ctl):
+    _dock_snapshot(ctl)
+    ctl.dialogs.chosen = "c2"
+    assert ctl.controller.add_existing("r1") is True
+    assert ctl.dialogs.choices == ["c2"]                 # ni c1 (déjà dedans) ni c3 (lecteur)
+    assert ctl.store.calls_of("item_add") == [("c2", "r1")] and ctl.store.count("save_resource") == 0
+    assert ctl.bar.successes
+
+
+def test_dock_ajouter_annule_rien_ecrit(ctl):
+    _dock_snapshot(ctl)
+    ctl.dialogs.chosen = None
+    assert ctl.controller.add_existing("r1") is False and ctl.store.count("item_add") == 0
+
+
+def test_dock_ajouter_refus_traduit(ctl):
+    _dock_snapshot(ctl)
+    ctl.dialogs.chosen = "c2"
+    ctl.store.answers["item_add"] = [CollOutcome(sql.STATUS_NOT_CONTRIBUTOR)]
+    assert ctl.controller.add_existing("r1") is False
+    assert ctl.bar.warnings == [ctl.mod.outcome_message(CollOutcome(sql.STATUS_NOT_CONTRIBUTOR))]
+
+
+def test_dock_supprimer_confirme_en_nommant_les_collections(ctl):
+    _dock_snapshot(ctl)
+    ctl.links.record(str(ctl.tmp / "Export_B1.py"), "r1", [])
+    assert ctl.controller.delete_resource("r1") is True
+    title, text = ctl.asked[-1]
+    assert "Outils GoFiber" in text and "Export B1" in text
+    assert ctl.store.calls_of("delete_resource") == ["r1"] and ctl.links.path_of("r1") is None
+
+
+def test_dock_supprimer_refuse_par_l_utilisateur(ctl):
+    _dock_snapshot(ctl)
+    ctl.ask_answer = False
+    assert ctl.controller.delete_resource("r1") is False and ctl.store.count("delete_resource") == 0
+
+
+def test_dock_retirer_et_j_ai_vu_sans_message_vide(ctl):
+    _dock_snapshot(ctl)
+    ctl.controller.remove_item("c1", "r1")
+    ctl.controller.acknowledge("c1", "r1")
+    assert ctl.store.calls_of("item_remove") == [("c1", "r1")]
+    assert ctl.store.calls_of("item_acknowledge") == [("c1", "r1")]
+    assert "" not in ctl.bar.warnings
+
+
+def test_dock_mettre_a_jour_par_le_fichier_lie(ctl):
+    row = _dock_snapshot(ctl)
+    ctl.links.record(str(ctl.tmp / "Export_B1.py"), "r1", [])
+    ctl.controller.update_resource("r1")
+    assert ctl.dialogs.opened[-1] == ("add", "update") and getattr(ctl.dialogs, "picked", 0) == 0
+    assert row.id == "r1"
+
+
+def test_dock_publier_un_fichier(ctl):
+    ctl.snapshot_is(collections=[f24.collection_row(id="c1", name="Outils GoFiber", can_add=True)])
+    ctl.dialogs.resource_file = str(ctl.tmp / "Export_B1.py")
+    ctl.controller.publish_file()
+    assert ctl.dialogs.opened[-1] == ("add", "add")
+
+
+def test_dock_actions_login_partage_aucune_ecriture(ctl):
+    _dock_snapshot(ctl)
+    ctl.session_view = replace(ctl.session_view, nominative=False)
+    for call in (lambda: ctl.controller.add_existing("r1"), lambda: ctl.controller.delete_resource("r1"),
+                 lambda: ctl.controller.remove_item("c1", "r1"), lambda: ctl.controller.publish_file()):
+        call()
+    assert ctl.store.writes() == [] and ctl.bar.infos

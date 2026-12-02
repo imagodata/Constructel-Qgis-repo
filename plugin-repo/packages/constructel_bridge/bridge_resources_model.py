@@ -6,13 +6,22 @@ traduction ; la vue (bridge_resources_dock) traduit.
 
 Le dock est rendu à partir d'une liste ordonnée de groupes (``GROUP_ORDER``,
 spec § 8.2) : les lots suivants y ajoutent leurs groupes sans toucher à la vue.
+
+2.4 (lot 4, spec Collections § 6.6) : un groupe par collection visible (celle
+rattachée au projet QGIS ouvert en tête, sous le catalogue), puis « Mes
+ressources hors collection » ; une ressource présente dans plusieurs
+collections apparaît dans chacune ; actions de ligne et d'en-tête en clés.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Optional, Sequence
+
+from .bridge_collections_model import visibility_parts
+from .bridge_collections_sql import ROLE_CONTRIBUTOR, ROLE_OWNER
+from .bridge_projets import sort_key
 
 from .bridge_resources_catalog import (
     STATE_KEPT,
@@ -27,9 +36,11 @@ from .bridge_resources_catalog import (
 __all__ = [
     "GROUP_ORDER", "ResourceRow", "DockGroup", "GroupInput", "build_groups", "visible_for",
     "catalogue_rows", "filter_rows", "status", "format_copy_date", "missing_algorithms",
+    "shared_groups", "row_actions", "group_actions",
 ]
 
-GROUP_ORDER = ("catalogue", "qgis_project", "projet", "shared", "mine")
+GROUP_ORDER = ("catalogue", "collection_attached", "collection", "mine")
+COLLECTION_GROUPS = ("collection_attached", "collection")
 
 
 @dataclass(frozen=True)
@@ -49,6 +60,14 @@ class ResourceRow:
     sha256: str
     path: str
     required_qgis: str = ""   # plage de versions QGIS exigée, si celle du poste n'y est pas
+    # 2.4 : ressources partagées des collections
+    origin: str = "catalogue"     # catalogue | shared
+    resource_id: str = ""
+    collection_id: str = ""       # collection du groupe où la ligne est montrée
+    owner_display: str = ""
+    is_mine: bool = False         # ressource dont je suis l'auteur
+    widened: bool = False         # visibilité élargie après mon ajout (badge, pour moi seul)
+    trust: str = ""               # trusted | pending ("" : catalogue)
 
 
 @dataclass(frozen=True)
@@ -56,6 +75,9 @@ class DockGroup:
     key: str
     title_param: str
     rows: tuple
+    collection_id: str = ""
+    parts: tuple = ()             # visibilité lisible (clés coll.vis_*)
+    role: str = ""                # mon rôle dans la collection (owner, contributor, reader, "")
 
 
 @dataclass(frozen=True)
@@ -63,24 +85,33 @@ class GroupInput:
     key: str
     title_param: str
     rows: tuple
+    collection_id: str = ""
+    parts: tuple = ()
+    role: str = ""
+    keep_empty: bool = False      # collection du propriétaire ou d'un contributeur
+
+
+def _order(key: str) -> int:
+    return GROUP_ORDER.index(key) if key in GROUP_ORDER else len(GROUP_ORDER)
 
 
 def build_groups(inputs: Sequence[GroupInput]) -> list:
     """Groupes dans l'ordre de GROUP_ORDER (tri stable : plusieurs groupes
-    « projet » gardent leur ordre) ; une ligne déjà vue disparaît des groupes
-    suivants ; un groupe vide est retiré."""
-    ordered = sorted(inputs, key=lambda g: GROUP_ORDER.index(g.key) if g.key in GROUP_ORDER else len(GROUP_ORDER))
-    seen = set()
+    « collection » gardent leur ordre) ; une ligne n'est dédoublonnée qu'à
+    l'intérieur d'un groupe (spec Collections § 6.6) ; un groupe vide est
+    retiré, sauf une collection que je peux alimenter (``keep_empty``)."""
     groups = []
-    for group in ordered:
+    for group in sorted(inputs, key=lambda g: _order(g.key)):
+        seen = set()
         rows = []
         for row in group.rows:
             if row.key in seen:
                 continue
             seen.add(row.key)
             rows.append(row)
-        if rows:
-            groups.append(DockGroup(group.key, group.title_param, tuple(rows)))
+        if rows or group.keep_empty:
+            groups.append(DockGroup(group.key, group.title_param, tuple(rows), group.collection_id,
+                                    tuple(group.parts), group.role or ""))
     return groups
 
 
@@ -149,8 +180,105 @@ def catalogue_rows(index, root: str, loads: dict, altered: dict, registry_ids: f
     return GroupInput(key="catalogue", title_param="", rows=tuple(rows))
 
 
+def _shared_row(entry, group_collection: str, item, loads: dict, pending: frozenset, altered: dict,
+                root: str) -> ResourceRow:
+    resource = entry.row
+    rid = resource.id
+    load = loads.get(f"shared:{rid}")
+    algorithm_ids = tuple(load.algorithm_ids) if load is not None else ()
+    algorithm_names = tuple(load.display_names) if load is not None else ()
+    state, reason, kept, trust = entry.state, entry.reason, "", ""
+    path = str(copy_dir(Path(root), rid, entry.local_sha)) if (root and entry.local_sha) else ""
+    if entry.state != STATE_UNAVAILABLE:
+        if rid in altered:
+            state, reason, path = STATE_UNAVAILABLE, "altered", ""
+        elif rid in pending:
+            state, reason, trust = "pending", "", "pending"
+        elif load is not None and load.errors and not load.algorithm_ids:
+            state, reason, trust = STATE_UNAVAILABLE, "load_error", "trusted"
+        else:
+            trust = "trusted"
+            if entry.reason:
+                state, kept = STATE_KEPT, f"v{resource.version}"
+            else:
+                state, reason = "ok", ""
+    else:
+        reason = reason if reason == "hash" else "offline_missing"
+    if state in ("pending", STATE_UNAVAILABLE):
+        algorithm_ids, algorithm_names = (), ()
+    owner = resource.owner_display or resource.owner
+    return ResourceRow(
+        key=f"shared:{rid}", kind=resource.kind, name=resource.name,
+        detail=f"v{resource.version} · {owner}", state=state, reason=reason, kept_version=kept,
+        duplicate_of=(), algorithm_ids=algorithm_ids, algorithm_names=algorithm_names,
+        description=resource.description, source_id=rid, sha256=entry.local_sha or resource.sha256, path=path,
+        origin="shared", resource_id=rid, collection_id=group_collection, owner_display=owner,
+        is_mine=bool(resource.is_owner),
+        widened=bool(item is not None and item.is_mine and item.widened), trust=trust)
+
+
+def shared_groups(index, loads: dict, pending: frozenset, altered: dict, opened_qgis_project: Optional[str],
+                  root: str = "") -> list:
+    """Un groupe par collection visible de l'index (rattachée au projet QGIS
+    ouvert : ``collection_attached``), triés par nom ; lignes = items opérants
+    ou à moi dont la ressource est dans l'index ; puis « Mes ressources hors
+    collection » = mes ressources montrées dans aucune collection."""
+    if index is None:
+        return []
+    entries = {e.row.id: e for e in index.entries}
+    items_by_collection: dict = {}
+    for item in index.items:
+        items_by_collection.setdefault(item.collection_id, []).append(item)
+    placed = set()
+    groups = []
+    for c in sorted(index.collections, key=lambda c: (sort_key(c.name), c.id)):
+        rows = []
+        for item in items_by_collection.get(c.id, ()):
+            entry = entries.get(item.resource_id)
+            if entry is None or not (item.operant or item.is_mine):
+                continue
+            rows.append(_shared_row(entry, c.id, item, loads, pending, altered, root))
+            placed.add(item.resource_id)
+        rows.sort(key=lambda r: (sort_key(r.name), r.resource_id))
+        attached = bool(c.attached_qgis_project) and c.attached_qgis_project == opened_qgis_project
+        groups.append(GroupInput(
+            key="collection_attached" if attached else "collection", title_param=c.name, rows=tuple(rows),
+            collection_id=c.id, parts=visibility_parts(c), role=c.my_role or "",
+            keep_empty=c.my_role in (ROLE_OWNER, ROLE_CONTRIBUTOR)))
+    mine = [_shared_row(e, "", None, loads, pending, altered, root) for e in index.entries
+            if e.row.is_owner and e.row.id not in placed]
+    mine.sort(key=lambda r: (sort_key(r.name), r.resource_id))
+    groups.append(GroupInput(key="mine", title_param="", rows=tuple(mine)))
+    return groups
+
+
+def row_actions(row: ResourceRow, group: DockGroup) -> tuple:
+    """Clés des actions d'une ligne (menu contextuel et ⋯)."""
+    actions = ["run", "view_code", "details"]
+    if row.origin != "shared":
+        return tuple(actions)
+    in_collection = group.key in COLLECTION_GROUPS and bool(group.collection_id)
+    if row.is_mine:
+        actions += ["update", "add_to_collection", "delete_resource"]
+    if in_collection and (row.is_mine or group.role == ROLE_OWNER):
+        actions.append("remove_from_collection")
+    if in_collection and row.is_mine and row.widened:
+        actions.append("acknowledge")
+    return tuple(actions)
+
+
+def group_actions(group: DockGroup) -> tuple:
+    """Clés des actions d'un en-tête de groupe."""
+    if group.key in COLLECTION_GROUPS:
+        return ("manage", "new_collection")
+    if group.key == "mine":
+        return ("add_file", "new_collection")
+    return ()
+
+
 def _matches(row: ResourceRow, needle: str) -> bool:
-    haystack = (row.name, row.description) + tuple(row.algorithm_names) + tuple(row.algorithm_ids)
+    haystack = ((row.name, row.description, row.owner_display) + tuple(row.algorithm_names)
+                + tuple(row.algorithm_ids))
     return any(needle in text.casefold() for text in haystack)
 
 
@@ -164,7 +292,7 @@ def filter_rows(groups: list, text: str) -> list:
     for group in groups:
         rows = tuple(row for row in group.rows if _matches(row, needle))
         if rows:
-            result.append(DockGroup(group.key, group.title_param, rows))
+            result.append(replace(group, rows=rows))
     return result
 
 

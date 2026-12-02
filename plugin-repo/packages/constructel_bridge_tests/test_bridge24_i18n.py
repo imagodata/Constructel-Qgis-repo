@@ -164,11 +164,17 @@ KEYS_24 = [
     # revue PR B
     "coll.none_visible_ask",
     "coll.saved_partially",
+    # PR C (tâches 15 à 17) : dock par collection, actions, confiance
+    "res.group_mine", "res.manage_collection", "res.badge_widened", "res.widened_tip", "res.state_pending",
+    "res.state_offline_missing", "res.new_collection", "res.remove_from_collection", "res.acknowledge",
+    "res.delete_resource", "res.add_file", "res.add_to_title", "res.added_to", "res.delete_title",
+    "res.delete_confirm", "res.delete_confirm_private", "res.deleted", "res.details_author", "res.details_date",
+    "res.trust_title", "res.trust_warning", "res.trust_accept", "res.trust_cancel", "res.trust_version_changed",
 ]
 MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections_manage.py", "bridge_collections.py", "bridge_toolbox_hooks.py",
-              "bridge_browser_hooks.py"]
+              "bridge_browser_hooks.py", "bridge_resources_dock.py", "bridge_resources.py", "bridge_collections_text.py"]
 PURE_MODULES_24 = ["bridge_collections_sql.py", "bridge_collections_store.py", "bridge_resources_publish.py",
-                   "bridge_collections_model.py"]
+                   "bridge_collections_model.py", "bridge_resources_shared.py", "bridge_resources_model.py"]
 
 
 @pytest.mark.parametrize("key", KEYS_24)
@@ -193,6 +199,36 @@ def test_libelles_fr_de_reference():
     assert fr["coll.also_add_to"] == "Ajouter aussi à :"
     assert "login nominatif" in fr["coll.nominative_required"] and "login partagé" in fr["coll.nominative_required"]
 
+
+
+def test_libelles_fr_du_dock_et_de_la_confiance():
+    fr = TRANSLATIONS["fr"]
+    assert fr["res.group_mine"] == "Mes ressources hors collection"
+    assert fr["res.badge_widened"] == "visibilité élargie" and fr["res.acknowledge"] == "J'ai vu"
+    assert fr["res.remove_from_collection"] == "Retirer de la collection"
+    assert fr["res.new_collection"] == "+ Nouvelle collection"
+    assert fr["res.trust_warning"] == ("Ce script a été écrit par {author}. Il ne s'exécutera qu'après votre accord "
+                                       "pour cette version.")
+    assert fr["res.trust_accept"] == "Faire confiance à cette version" and fr["res.trust_cancel"] == "Annuler"
+
+
+def test_metadata_240_et_changelog_complet():
+    meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
+    assert "\nversion=2.4.0\n" in meta
+    assert "\nhasProcessingProvider=yes\n" in meta
+    entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
+    assert entry.isascii() and "\n" not in entry
+    assert entry.startswith("changelog=v2.4.0 - feat(plugin): collections de ressources")
+    assert meta.index("changelog=v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ")
+    for word in ("Ajouter a la collection Bridge", "Mettre a jour dans Bridge", "Nouvelle collection Bridge",
+                 "Gerer les collections Bridge", "3.28 a 4.99", "Explorateur", "dock",
+                 "projet metier fixe a la creation", "Partager avec tous les ayants droit", "lecteurs et contributeurs",
+                 "avertissement", "Quitter la collection", "sans supprimer les ressources",
+                 "rattachee au projet QGIS ouvert en tete", "Mes ressources hors collection", "visibilite elargie",
+                 "J ai vu", "confiance par version", "copie locale", "hors connexion", "login nominatif",
+                 "fonctions masquees",
+                 "Cote serveur : migration Farois 629 (apres 628), a deployer avant de publier le Bridge 2.4.0"):
+        assert word in entry, word
 
 
 def test_libelles_des_menus_decision_20():

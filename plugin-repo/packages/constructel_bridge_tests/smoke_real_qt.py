@@ -486,7 +486,8 @@ def smoke_resources() -> None:
 
     runs, details = [], []
     dock = rd.ResourcesDock(None, lambda: LOG.append("res_refresh"),
-                            lambda row, alg: runs.append(alg), lambda row: details.append(row.source_id))
+                            lambda row, alg: runs.append(alg),
+                            lambda key, row, group: details.append(row.source_id if row is not None else key))
     one = _resource_row("layers_to_atlas", "Layers to Atlas — Atlas PDF",
                         algorithm_ids=("constructel:layers_to_atlas",), algorithm_names=("Layers to Atlas",))
     two = _resource_row("merge", "Fusion GPKG par JMS", algorithm_ids=("constructel:a", "constructel:b"),
@@ -552,7 +553,111 @@ def smoke_resources() -> None:
     dock.deleteLater()
     app.processEvents()
     LOG.append(("resources", 4, len(runs) + len(details)))
+    smoke_resources_collections()
     smoke_resources_controller()
+
+
+def smoke_resources_collections() -> None:
+    """2.4 : dock groupé par collection avec de VRAIS widgets — catalogue,
+    collection avec ⚙ (une ligne à approuver, une à visibilité élargie),
+    collection vide au propriétaire, « Mes ressources hors collection »,
+    « + Nouvelle collection » ; menus contextuels d'une ligne et d'un en-tête
+    construits puis fermés sans être exécutés ; largeur 1366×768."""
+    from constructel_bridge import bridge_resources_dock as rd
+    from constructel_bridge import bridge_resources_model as rm
+
+    actions, runs = [], []
+    dock = rd.ResourcesDock(None, lambda: None, lambda row, alg: runs.append(alg),
+                            lambda key, row, group: actions.append(key))
+    catalogue = rm.DockGroup("catalogue", "", (_resource_row("atlas", "Atlas", algorithm_ids=("constructel:atlas",)),))
+
+    def shared(rid, name, **kw):
+        base = dict(key=f"shared:{rid}", kind="script", name=name, detail="v2 · J. Lemaire", state="ok", reason="",
+                    kept_version="", duplicate_of=(), algorithm_ids=(), algorithm_names=(), description="",
+                    source_id=rid, sha256="b" * 64, path="", origin="shared", resource_id=rid, collection_id="c1",
+                    owner_display="J. Lemaire", trust="trusted")
+        base.update(kw)
+        return rm.ResourceRow(**base)
+
+    pending = shared("r1", "Export B1", state="pending", trust="pending")
+    widened = shared("r2", "Contrôle profondeurs", is_mine=True, widened=True,
+                     algorithm_ids=("constructel:r2_x",), algorithm_names=("Contrôle",))
+    gofiber = rm.DockGroup("collection", "Outils GoFiber", (pending, widened), collection_id="c1",
+                           parts=(("coll.vis_projet_all", {"code": "GOFIBER"}), ("coll.vis_readers", {"count": 2})),
+                           role="owner")
+    empty = rm.DockGroup("collection", "Mes brouillons", (), collection_id="c2", parts=(("coll.vis_private", {}),),
+                         role="owner")
+    mine = rm.DockGroup("mine", "", (shared("r3", "Brouillon", is_mine=True, collection_id=""),))
+    dock.render(rd.DockView((catalogue, gofiber, empty, mine), "res.status_read", {"date": "02/12 10:00"}, False,
+                            False, True))
+    dock.resize(380, 700)
+    dock.show()
+    app.processEvents()
+    assert dock._tree.topLevelItemCount() == 4 and not dock._new_collection.isHidden()
+    head = dock._tree.topLevelItem(1)
+    gear = dock._tree.itemWidget(head, 3)
+    assert isinstance(gear, QtWidgets.QToolButton) and head.text(0).startswith("Outils GoFiber · ")
+    gear.click()
+    assert actions == ["manage"], actions
+    assert dock._tree.itemWidget(dock._tree.topLevelItem(2), 3) is not None   # collection vide gardée
+    run_pending = dock._tree.itemWidget(head.child(0), 3).findChildren(QtWidgets.QToolButton)[0]
+    assert run_pending.isEnabled()
+    run_pending.click()
+    assert runs == [None], runs
+    assert rd.tr("res.badge_widened") in head.child(1).text(2)
+    for item in (head.child(1), head, dock._tree.topLevelItem(3)):
+        menu = dock.context_menu_for(item)
+        assert menu is not None and menu.actions()
+        menu.close()
+        menu.deleteLater()
+    assert dock.context_menu_for(dock._tree.topLevelItem(0)) is None
+    dock._new_collection.click()
+    assert actions[-1] == "new_collection"
+    dock._search.setText("export")
+    app.processEvents()
+    assert dock._tree.topLevelItemCount() == 1
+    assert dock.width() <= 1366 and dock.height() <= 768
+    dock.close()
+    dock.deleteLater()
+    app.processEvents()
+    LOG.append(("resources_collections", 4, len(actions)))
+    smoke_trust()
+
+
+def smoke_trust() -> None:
+    """2.4 : dialogue de confiance avec de VRAIS widgets — avertissement,
+    code en lecture seule depuis une copie temporaire, « Annuler » par défaut,
+    « Faire confiance » accepte ; borné à 1366×768."""
+    import tempfile
+
+    from constructel_bridge import bridge_resources_dock as rd
+    from constructel_bridge import bridge_resources_model as rm
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "script.py").write_text("import os\nprint('jamais importé ici')\n", encoding="utf-8")
+        (root / "styles").mkdir()
+        (root / "styles" / "a.qml").write_text("<qgis/>", encoding="utf-8")
+        row = rm.ResourceRow(key="shared:r1", kind="script", name="Export B1", detail="v2 · J. Lemaire",
+                             state="pending", reason="", kept_version="", duplicate_of=(), algorithm_ids=(),
+                             algorithm_names=(), description="", source_id="r1", sha256="b" * 64, path=tmp,
+                             origin="shared", resource_id="r1", owner_display="J. Lemaire", trust="pending")
+        results = []
+        for accept in (False, True):
+            dialog = rd.TrustDialog(None, row, "J. Lemaire", "01/12/2026 14:32", ["Outils GoFiber"])
+            dialog.show()
+            app.processEvents()
+            assert dialog._code.isReadOnly() and "jamais importé" in dialog._code.toPlainText()
+            assert dialog._files.count() == 2 and dialog._cancel_button.isDefault()
+            assert dialog._warning.text() == rd.tr("res.trust_warning", author="J. Lemaire")
+            assert dialog.width() <= 1366 and dialog.height() <= 768
+            (dialog._trust_button if accept else dialog._cancel_button).click()
+            app.processEvents()
+            results.append(dialog.result())
+            dialog.deleteLater()
+        assert results == [0, 1], results
+    app.processEvents()
+    LOG.append(("trust", 2))
 
 
 def smoke_resources_controller() -> None:
@@ -971,7 +1076,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_collections", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
     return 0
 
 

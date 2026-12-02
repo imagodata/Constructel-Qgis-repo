@@ -10,6 +10,12 @@ class Qt:
         LeftDockWidgetArea = 0x1
         RightDockWidgetArea = 0x2
 
+    class ItemDataRole:          # 2.4 : charge utile des lignes du dock
+        UserRole = 0x0100
+
+    class ContextMenuPolicy:     # 2.4 : menu contextuel du dock
+        CustomContextMenu = 3
+
 
 class QLocale:
     pass

@@ -1009,6 +1009,22 @@ def _ping_session(conn) -> bool:
 class ConstructelBridgePlugin:
     """Plugin QGIS — point d'entree."""
 
+    # 2.4 : le projet QGIS ouvert est transmis au dock Ressources (sa collection
+    # rattachee remonte en tete) a chaque changement, ou qu'il soit fait.
+    @property
+    def _opened_qgis_project(self):
+        return self.__dict__.get("_opened_qgis_project_value")
+
+    @_opened_qgis_project.setter
+    def _opened_qgis_project(self, value):
+        self.__dict__["_opened_qgis_project_value"] = value
+        resources = self.__dict__.get("_resources")
+        if resources is not None:
+            try:
+                resources.set_opened_qgis_project(getattr(value, "name", None) if value is not None else None)
+            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+                self._log(f"Panneau Ressources : projet QGIS ouvert non transmis ({exc})", Qgis.MessageLevel.Warning)
+
     def __init__(self, iface: QgisInterface):
         self.iface = iface
         self._actions: list[QAction] = []
@@ -1373,6 +1389,35 @@ class ConstructelBridgePlugin:
             self._log(f"Collections Bridge indisponibles : {exc}", Qgis.MessageLevel.Warning)
             return
         self._install_collection_hooks()
+        self._attach_collections_to_resources(self._collections)
+
+    def _attach_collections_to_resources(self, controller) -> None:
+        """2.4 : le dock Ressources lit les collections et recupere les
+        contenus partages (versions changees seulement) par ``_db_read``."""
+        resources = self._resources
+        if resources is None:
+            return
+        try:
+            if controller is None:
+                resources.set_collections(None, None, None)
+            else:
+                resources.set_collections(controller, self._fetch_shared_resource, self._collections_login)
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Panneau Ressources : collections non branchees ({exc})", Qgis.MessageLevel.Warning)
+
+    def _fetch_shared_resource(self, resource_id: str):
+        # Une reconnexion impossible conserve la copie vérifiée précédente ;
+        # seul un résultat vide obtenu de la base signifie « disparue ».
+        unavailable = object()
+        result = self._db_read(lambda c: collections_store.fetch_resource(c, resource_id, log=self._log),
+                               default=unavailable)
+        if result is unavailable:
+            raise collections_store.ResourceFetchError("connexion indisponible")
+        return result
+
+    def _collections_login(self) -> str:
+        """Login de la session pour l'index partage (vide hors connexion)."""
+        return self._home_login() if self._connected else ""
 
     def _collection_handlers(self):
         from .bridge_toolbox_hooks import ToolboxHandlers
@@ -1421,6 +1466,8 @@ class ConstructelBridgePlugin:
                     hooks.uninstall()
                 except Exception as exc:  # noqa: BLE001
                     self._log(f"Collections : accroches non retirees ({exc})", Qgis.MessageLevel.Warning)
+        if self._collections is not None:
+            self._attach_collections_to_resources(None)
         self._collections = None
 
     def _collections_parent(self):
@@ -2887,13 +2934,16 @@ class ConstructelBridgePlugin:
             self._notify_resources_connected()
 
     def _notify_resources_connected(self) -> None:
+        synced = False
         if self._resources is not None:
             try:
                 self._resources.set_identity(self._resources_identity())
-                self._resources.request_sync("connect")
+                # 2.4 : la lecture du dock relit d'abord les collections
+                synced = bool(self._resources.request_sync("connect")) and self._collections is not None
             except Exception as exc:  # noqa: BLE001 -- jamais bloquant
                 self._log(f"Panneau Ressources : identite non appliquee ({exc})", Qgis.MessageLevel.Warning)
-        self._refresh_collections()
+        if not synced:
+            self._refresh_collections()
 
     def _refresh_collections(self) -> None:
         """2.4 : relit les collections (aucune requete en login partage, hors

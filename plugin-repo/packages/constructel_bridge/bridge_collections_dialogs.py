@@ -37,6 +37,7 @@ from .bridge_qgis_dialogs import (  # noqa: F401 - CHOICE_* réexportés
     style_dialog,
 )
 from .bridge_resources_publish import MAX_NAME_CHARS
+from .bridge_collections_text import vis_text, visibility_text  # noqa: F401 -- réexportés
 from .i18n import tr
 
 ADD_DIALOG_SIZE = (620, 460)
@@ -44,28 +45,6 @@ NEW_DIALOG_SIZE = (620, 560)
 MAX_DESCRIPTION_CHARS = 2000
 MODE_ADD = "add"
 MODE_UPDATE = "update"
-
-
-def vis_text(key: str, params: dict) -> str:
-    """Partie de visibilité traduite (K11 : un appel tr littéral par clé)."""
-    if key == "coll.vis_projet_all":
-        return tr("coll.vis_projet_all", **params)
-    if key == "coll.vis_projet_restricted":
-        return tr("coll.vis_projet_restricted", **params)
-    if key == "coll.vis_qgis":
-        return tr("coll.vis_qgis", **params)
-    if key == "coll.vis_readers":
-        return tr("coll.vis_readers", **params)
-    if key == "coll.vis_contributors":
-        return tr("coll.vis_contributors", **params)
-    if key == "coll.vis_members_unknown":
-        return tr("coll.vis_members_unknown")
-    return tr("coll.vis_private")
-
-
-def visibility_text(collection) -> str:
-    """« ayants droit GOFIBER · 2 contributeur(s) »."""
-    return " · ".join(vis_text(key, params) for key, params in visibility_parts(collection))
 
 
 def collection_caption(collection) -> str:
