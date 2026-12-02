@@ -637,6 +637,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "coll.err_att_duplicate": "Two attached files have the same name: {path}",
         "coll.err_att_clash": "An attached file has the name of a folder: {path}",
         "coll.err_att_unreadable": "Attached file unreadable: {path}",
+
+        # -- Bridge 2.4 : collections, menus contextuels --
+        "menu.coll_add": "Add to Bridge collection…",
+        "menu.coll_update": "Update in Bridge…",
+        "menu.coll_new": "New Bridge collection…",
+        "menu.coll_manage": "Manage Bridge collections…",
+        "coll.err_unexpected": "Bridge collections: unexpected error, details are in the Constructel Bridge log.",
+        "coll.err_source_unreadable": "This script or model cannot be published: file not found, unreadable, larger than 1 MB or without a Processing algorithm.",
     },
 
     # =====================================================================
@@ -1269,6 +1277,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "coll.err_att_duplicate": "Deux fichiers joints portent le même nom : {path}",
         "coll.err_att_clash": "Un fichier joint porte le nom d'un dossier : {path}",
         "coll.err_att_unreadable": "Fichier joint illisible : {path}",
+
+        # -- Bridge 2.4 : collections, menus contextuels --
+        "menu.coll_add": "Ajouter à la collection Bridge…",
+        "menu.coll_update": "Mettre à jour dans Bridge…",
+        "menu.coll_new": "Nouvelle collection Bridge…",
+        "menu.coll_manage": "Gérer les collections Bridge…",
+        "coll.err_unexpected": "Collections Bridge : erreur inattendue, le détail est dans le journal Constructel Bridge.",
+        "coll.err_source_unreadable": "Ce script ou ce modèle ne peut pas être publié : fichier introuvable, illisible, de plus d'1 Mo ou sans algorithme Processing.",
     },
 
     # =====================================================================
@@ -1901,5 +1917,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "coll.err_att_duplicate": "Dois ficheiros anexos têm o mesmo nome: {path}",
         "coll.err_att_clash": "Um ficheiro anexo tem o nome de uma pasta: {path}",
         "coll.err_att_unreadable": "Ficheiro anexo ilegível: {path}",
+
+        # -- Bridge 2.4 : collections, menus contextuels --
+        "menu.coll_add": "Adicionar à coleção Bridge…",
+        "menu.coll_update": "Atualizar no Bridge…",
+        "menu.coll_new": "Nova coleção Bridge…",
+        "menu.coll_manage": "Gerir coleções Bridge…",
+        "coll.err_unexpected": "Coleções Bridge: erro inesperado, os detalhes estão no registo do Constructel Bridge.",
+        "coll.err_source_unreadable": "Este script ou modelo não pode ser publicado: ficheiro não encontrado, ilegível, com mais de 1 MB ou sem algoritmo do Processamento.",
     },
 }

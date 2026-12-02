@@ -1,0 +1,334 @@
+"""Bridge 2.4 (collections, PR A, tâche 8) : menu contextuel de la boîte à
+outils Processing, deux mécanismes — Python ``ProviderContextMenuActions``
+(QGIS 3.28 à 4.2) et C++ ``registerProviderToolboxContextAction`` (QGIS 4.4+),
+choisi par capacité, jamais les deux. Chaque fixture rejoue le protocole du
+menu QGIS du mécanisme et pose une action étrangère « Edit Script… »."""
+from __future__ import annotations
+
+import importlib
+import sys
+import types
+
+import pytest
+
+EDIT = "Edit Script…"
+
+
+class _Provider:
+    def __init__(self, pid):
+        self._pid = pid
+
+    def id(self):
+        return self._pid
+
+
+class _Alg:
+    def __init__(self, pid, name, display=None, source="", to_file=None):
+        self._pid, self._name, self._display = pid, name, display or name
+        self._source, self._to_file = source, to_file
+
+    def provider(self):
+        return _Provider(self._pid)
+
+    def name(self):
+        return self._name
+
+    def displayName(self):
+        return self._display
+
+    def sourceFilePath(self):
+        return self._source
+
+    def toFile(self, path):
+        if self._to_file is None:
+            return False
+        with open(path, "wb") as handle:
+            handle.write(self._to_file)
+        return True
+
+
+@pytest.fixture
+def th(bp18, monkeypatch):
+    monkeypatch.delitem(sys.modules, "constructel_bridge.bridge_toolbox_hooks", raising=False)
+    module = importlib.import_module("constructel_bridge.bridge_toolbox_hooks")
+    scripts = {}
+    script_utils = types.ModuleType("processing.script.ScriptUtils")
+    script_utils.ScriptUtils = type("ScriptUtils", (), {"findAlgorithmSource": staticmethod(lambda n: scripts.get(n))})
+    for name in ("processing", "processing.script"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "processing.script.ScriptUtils", script_utils)
+    module.test_scripts = scripts
+    algorithms = {}
+    from qgis.core import QgsApplication
+    monkeypatch.setattr(QgsApplication.processingRegistry(), "algorithmById",
+                        lambda alg_id: algorithms.get(alg_id), raising=False)
+    module.test_algorithms = algorithms
+    yield module
+    sys.modules.pop("constructel_bridge.bridge_toolbox_hooks", None)
+
+
+@pytest.fixture
+def toolbox_py(th, monkeypatch):
+    """QGIS 3.28 à 4.2 : modules Python processing.gui.*."""
+    class ContextAction:
+        def __init__(self):
+            self.name = None
+            self.is_separator = False
+
+        def setData(self, item_data, toolbox):
+            self.itemData = item_data
+            self.toolbox = toolbox
+
+    class ProviderContextMenuActions:
+        actions = []
+
+        @staticmethod
+        def registerProviderContextMenuActions(actions):
+            ProviderContextMenuActions.actions.extend(actions)
+
+        @staticmethod
+        def deregisterProviderContextMenuActions(actions):
+            for action in actions:
+                ProviderContextMenuActions.actions.remove(action)
+
+    class EditScript(ContextAction):
+        def __init__(self):
+            super().__init__()
+            self.name = EDIT
+
+        def isEnabled(self):
+            return self.itemData.provider().id() == "script"
+
+    gui = types.ModuleType("processing.gui")
+    ca = types.ModuleType("processing.gui.ContextAction")
+    ca.ContextAction = ContextAction
+    pa = types.ModuleType("processing.gui.ProviderActions")
+    pa.ProviderContextMenuActions = ProviderContextMenuActions
+    for name, module in (("processing.gui", gui), ("processing.gui.ContextAction", ca),
+                         ("processing.gui.ProviderActions", pa)):
+        monkeypatch.setitem(sys.modules, name, module)
+    edit = EditScript()
+    ProviderContextMenuActions.actions.append(edit)
+
+    def menu_for(pid, name):
+        alg = _Alg(pid, name)
+        shown = []
+        for action in list(ProviderContextMenuActions.actions):
+            action.setData(alg, "toolbox")
+            if action.isEnabled():
+                shown.append(action.name)
+        return shown
+
+    def execute(pid, name, label):
+        alg = th.test_algorithms.get(f"{pid}:{name}") or _Alg(pid, name)
+        for action in ProviderContextMenuActions.actions:
+            action.setData(alg, "toolbox")
+            if action.isEnabled() and action.name == label:
+                action.execute()
+                return True
+        return False
+
+    return types.SimpleNamespace(menu_for=menu_for, execute=execute, actions=ProviderContextMenuActions.actions,
+                                 python_actions_ours=lambda: [a for a in ProviderContextMenuActions.actions
+                                                              if a is not edit])
+
+
+@pytest.fixture
+def toolbox_cpp(th, monkeypatch):
+    """QGIS 4.4+ : registre C++ des actions contextuelles de la boîte à outils."""
+    import qgis.gui as gui
+
+    class QgsProcessingToolboxContextAction:
+        def __init__(self, name):
+            self._name = name
+
+        def actionName(self):
+            return self._name
+
+    class Registry:
+        def __init__(self):
+            self.entries = []
+            self.deregistered = []
+
+        def registerProviderToolboxContextAction(self, key, action):
+            self.entries.append((key, action))
+
+        def deregisterProviderToolboxContextActions(self, key):
+            self.deregistered.append(key)
+            self.entries = [(k, a) for k, a in self.entries if k != key]
+
+        def actions_of(self, key):
+            return [a for k, a in self.entries if k == key]
+
+    class EditScript(QgsProcessingToolboxContextAction):
+        def isCompatibleWithAlgorithm(self, pid, name):
+            return pid == "script"
+
+    registry = Registry()
+    registry.registerProviderToolboxContextAction("script", EditScript(EDIT))
+    monkeypatch.setattr(gui, "QgsProcessingToolboxContextAction", QgsProcessingToolboxContextAction, raising=False)
+    monkeypatch.setattr(gui.QgsGui, "processingGuiRegistry", staticmethod(lambda: registry), raising=False)
+
+    def menu_for(pid, name):
+        return [a.actionName() for _k, a in registry.entries if a.isCompatibleWithAlgorithm(pid, name)]
+
+    def execute(pid, name, label):
+        context = types.SimpleNamespace(algorithmName=lambda: name, providerId=lambda: pid, parentWidget=lambda: None)
+        for _k, action in registry.entries:
+            if action.isCompatibleWithAlgorithm(pid, name) and action.actionName() == label:
+                action.trigger(context)
+                return True
+        return False
+
+    return types.SimpleNamespace(menu_for=menu_for, execute=execute, registry=registry)
+
+
+@pytest.fixture
+def handlers(th):
+    calls = []
+
+    def make(eligible=lambda *a: True, choice=lambda src: "add", manage=None, **kw):
+        return th.ToolboxHandlers(
+            eligible=eligible, choice=choice,
+            add=kw.get("add", lambda src: calls.append(("add", src))),
+            update=kw.get("update", lambda src: calls.append(("update", src))),
+            new=kw.get("new", lambda src: calls.append(("new", src))),
+            manage=manage, log=lambda m: calls.append(("log", m)), error=lambda m: calls.append(("error", m)))
+
+    make.calls = calls
+    th.test_scripts["export_b1"] = "/w/scripts/export_b1.py"
+    return make
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_quatre_actions_libelles_et_compatibilite(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    hooks = th.ToolboxHooks()
+    assert hooks.install(handlers(manage=lambda: None))
+    shown = tb.menu_for("script", "export_b1")
+    assert shown == [EDIT, th.tr("menu.coll_add"), th.tr("menu.coll_new"), th.tr("menu.coll_manage")]
+    assert tb.menu_for("native", "buffer") == []
+    assert len(hooks.actions) == 4
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_sans_gestion_trois_entrees(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    th.ToolboxHooks().install(handlers())
+    assert tb.menu_for("script", "export_b1") == [EDIT, th.tr("menu.coll_add"), th.tr("menu.coll_new")]
+
+
+def test_mise_a_jour_a_la_place_de_l_ajout(toolbox_cpp, handlers, th):
+    th.ToolboxHooks().install(handlers(choice=lambda src: "update"))
+    assert th.tr("menu.coll_update") in toolbox_cpp.menu_for("script", "export_b1")
+    assert th.tr("menu.coll_add") not in toolbox_cpp.menu_for("script", "export_b1")
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_desinstaller_ne_touche_pas_aux_actions_de_qgis(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    hooks = th.ToolboxHooks()
+    hooks.install(handlers())
+    hooks.uninstall()
+    assert tb.menu_for("script", "export_b1") == [EDIT]
+    assert hooks.actions == []
+    if fixture == "toolbox_cpp":
+        assert tb.registry.deregistered == [th.ACTION_KEY]
+    hooks.uninstall()                                    # deux fois : sans erreur
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_installer_deux_fois_quatre_actions(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    hooks = th.ToolboxHooks()
+    hooks.install(handlers())
+    hooks.install(handlers())
+    if fixture == "toolbox_cpp":
+        assert len(tb.registry.actions_of(th.ACTION_KEY)) == 4
+    else:
+        assert len(tb.python_actions_ours()) == 4
+
+
+def test_44_avec_ancienne_classe_python_encore_importable(toolbox_cpp, toolbox_py, handlers, th):
+    assert th.mechanism() == "cpp"
+    th.ToolboxHooks().install(handlers())
+    assert toolbox_py.python_actions_ours() == []
+    assert len(toolbox_cpp.registry.actions_of(th.ACTION_KEY)) == 4
+
+
+def test_328_mecanisme_python(toolbox_py, th):
+    assert th.mechanism() == "python"
+
+
+def test_indisponible_aucune_entree(toolbox_py, handlers, th):
+    th.ToolboxHooks().install(handlers(eligible=lambda *a: False))
+    assert toolbox_py.menu_for("script", "export_b1") == [EDIT]
+
+
+def test_exception_dans_l_eligibilite_n_ouvre_pas_le_menu_casse(toolbox_cpp, handlers, th):
+    made = handlers(eligible=lambda *a: 1 / 0)
+    th.ToolboxHooks().install(made)
+    assert toolbox_cpp.menu_for("script", "export_b1") == [EDIT]
+    assert any(c[0] == "log" for c in handlers.calls)
+
+
+def test_eligibilite_recoit_le_chemin_du_script(toolbox_py, handlers, th):
+    seen = []
+    th.ToolboxHooks().install(handlers(eligible=lambda *a: seen.append(a) or True))
+    toolbox_py.menu_for("script", "export_b1")
+    assert ("script", "export_b1", "/w/scripts/export_b1.py") in seen
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_declenchement_script_modele_et_modele_du_projet(fixture, request, handlers, th, tmp_path):
+    tb = request.getfixturevalue(fixture)
+    script = tmp_path / "export_b1.py"
+    script.write_text("from qgis.core import QgsProcessingAlgorithm\nclass A(QgsProcessingAlgorithm): pass\n",
+                      encoding="utf-8")
+    th.test_scripts["export_b1"] = str(script)
+    th.test_algorithms["script:export_b1"] = _Alg("script", "export_b1", "Export B1")
+    model = tmp_path / "controle.model3"
+    model.write_bytes(b"<!DOCTYPE model>")
+    th.test_algorithms["model:controle"] = _Alg("model", "controle", "Contrôle", source=str(model))
+    th.test_algorithms["project:tri"] = _Alg("project", "tri", "Tri", to_file=b"<!DOCTYPE model><m/>")
+    th.ToolboxHooks().install(handlers())
+    for pid, name in (("script", "export_b1"), ("model", "controle"), ("project", "tri")):
+        assert tb.execute(pid, name, th.tr("menu.coll_add")), (pid, name)
+    sources = [c[1] for c in handlers.calls if c[0] == "add"]
+    assert [(s.kind, s.display_name, s.path) for s in sources] == [
+        ("script", "Export B1", str(script)), ("model", "Contrôle", str(model)), ("model", "Tri", None)]
+    assert sources[2].content == b"<!DOCTYPE model><m/>" and sources[2].provider_id == "project"
+    assert tb.execute("script", "export_b1", th.tr("menu.coll_new"))
+    assert handlers.calls[-1][0] == "new" and handlers.calls[-1][1].path == str(script)
+
+
+def test_declenchement_source_illisible_message(toolbox_cpp, handlers, th, tmp_path):
+    th.test_scripts["export_b1"] = str(tmp_path / "absent.py")
+    th.ToolboxHooks().install(handlers())
+    assert toolbox_cpp.execute("script", "export_b1", th.tr("menu.coll_add"))
+    assert ("error", th.tr("coll.err_source_unreadable")) in handlers.calls
+    assert not any(c[0] == "add" for c in handlers.calls)
+
+
+def test_exception_au_declenchement_journal_et_barre(toolbox_cpp, handlers, th, tmp_path):
+    script = tmp_path / "export_b1.py"
+    script.write_text("from qgis.core import QgsProcessingAlgorithm\nclass A(QgsProcessingAlgorithm): pass\n",
+                      encoding="utf-8")
+    th.test_scripts["export_b1"] = str(script)
+
+    def boom(src):
+        raise RuntimeError("panne")
+
+    th.ToolboxHooks().install(handlers(add=boom))
+    toolbox_cpp.execute("script", "export_b1", th.tr("menu.coll_add"))
+    assert ("error", th.tr("coll.err_unexpected")) in handlers.calls
+    assert any(c[0] == "log" and "panne" in c[1] for c in handlers.calls)
+
+
+def test_aucun_mecanisme_journalise(th, handlers, monkeypatch):
+    for name in ("processing.gui", "processing.gui.ContextAction", "processing.gui.ProviderActions"):
+        monkeypatch.setitem(sys.modules, name, None)
+    assert th.mechanism() is None
+    made = handlers()
+    assert th.ToolboxHooks().install(made) is False
+    assert any(c[0] == "log" for c in handlers.calls)

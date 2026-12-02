@@ -118,8 +118,15 @@ KEYS_24 = [
     "coll.err_att_duplicate",
     "coll.err_att_clash",
     "coll.err_att_unreadable",
+    # tâche 8 : menus contextuels
+    "menu.coll_add",
+    "menu.coll_update",
+    "menu.coll_new",
+    "menu.coll_manage",
+    "coll.err_unexpected",
+    "coll.err_source_unreadable",
 ]
-MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections.py"]
+MODULES_24 = ["bridge_collections_dialogs.py", "bridge_collections.py", "bridge_toolbox_hooks.py"]
 PURE_MODULES_24 = ["bridge_collections_sql.py", "bridge_collections_store.py", "bridge_resources_publish.py",
                    "bridge_collections_model.py"]
 
@@ -145,6 +152,18 @@ def test_libelles_fr_de_reference():
     assert fr["coll.new_inline"] == "+ Nouvelle collection…" and fr["coll.attach"] == "+ Joindre"
     assert fr["coll.also_add_to"] == "Ajouter aussi à :"
     assert "login nominatif" in fr["coll.nominative_required"] and "login partagé" in fr["coll.nominative_required"]
+
+
+
+def test_libelles_des_menus_decision_20():
+    expected = {
+        "menu.coll_add": ("Ajouter à la collection Bridge…", "Add to Bridge collection…", "Adicionar à coleção Bridge…"),
+        "menu.coll_update": ("Mettre à jour dans Bridge…", "Update in Bridge…", "Atualizar no Bridge…"),
+        "menu.coll_new": ("Nouvelle collection Bridge…", "New Bridge collection…", "Nova coleção Bridge…"),
+        "menu.coll_manage": ("Gérer les collections Bridge…", "Manage Bridge collections…", "Gerir coleções Bridge…"),
+    }
+    for key, (fr, en, pt) in expected.items():
+        assert (TRANSLATIONS["fr"][key], TRANSLATIONS["en"][key], TRANSLATIONS["pt"][key]) == (fr, en, pt)
 
 
 def test_aucun_message_d_erreur_ne_cite_un_code_serveur():

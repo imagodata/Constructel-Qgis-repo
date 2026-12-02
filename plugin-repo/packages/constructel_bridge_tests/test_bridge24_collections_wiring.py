@@ -147,3 +147,36 @@ def test_noms_du_catalogue_charges(bp18, monkeypatch):
     assert ResourcesController.catalogue_algorithm_names(types.SimpleNamespace(_provider=None)) == frozenset()
     for name in RESOURCE_MODULES:
         sys.modules.pop(f"constructel_bridge.{name}", None)
+
+
+class RecordingHooks:
+    journal: list = []
+
+    def __init__(self):
+        self.handlers = None
+
+    def install(self, handlers, *args):
+        self.handlers = handlers
+        RecordingHooks.journal.append(("install", type(self).__name__))
+        return True
+
+    def uninstall(self):
+        RecordingHooks.journal.append(("uninstall", type(self).__name__))
+
+
+def test_accroches_boite_a_outils_branchees_sur_le_controleur(plugin, monkeypatch):
+    import constructel_bridge.bridge_toolbox_hooks as th
+
+    class Toolbox(RecordingHooks):
+        pass
+
+    RecordingHooks.journal = []
+    monkeypatch.setattr(th, "ToolboxHooks", Toolbox)
+    plugin._install_collections()
+    handlers = plugin._toolbox_hooks.handlers
+    ctl = plugin._collections
+    assert handlers.eligible == ctl.eligible and handlers.choice == ctl.choice
+    assert handlers.add == ctl.publish and handlers.update == ctl.publish and handlers.new == ctl.new_collection
+    assert handlers.manage is None                         # « Gérer » arrive avec la PR B
+    plugin._install_collections()                          # reconnexion / rechargement : retiré puis reposé
+    assert RecordingHooks.journal[:3] == [("install", "Toolbox"), ("uninstall", "Toolbox"), ("install", "Toolbox")]

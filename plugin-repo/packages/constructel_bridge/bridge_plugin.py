@@ -1351,8 +1351,9 @@ class ConstructelBridgePlugin:
 
     def _install_collections(self) -> None:
         """Controleur des collections et accroches du menu contextuel. Une
-        erreur est journalisee : le Bridge demarre sans les collections."""
-        self._collections = None
+        erreur est journalisee : le Bridge demarre sans les collections.
+        Rejoue (rechargement) : les accroches posees sont d'abord retirees."""
+        self._unload_collections()
         try:
             from .bridge_collections import CollectionsController
 
@@ -1373,8 +1374,33 @@ class ConstructelBridgePlugin:
             return
         self._install_collection_hooks()
 
+    def _collection_handlers(self):
+        from .bridge_toolbox_hooks import ToolboxHandlers
+
+        ctl = self._collections
+        return ToolboxHandlers(
+            eligible=ctl.eligible, choice=ctl.choice, add=ctl.publish, update=ctl.publish,
+            new=ctl.new_collection, manage=None,
+            log=lambda message: self._log(message, Qgis.MessageLevel.Warning),
+            error=self._collections_error)
+
+    def _collections_error(self, message: str) -> None:
+        try:
+            self.iface.messageBar().pushWarning("Constructel Bridge", message)
+        except Exception:  # noqa: BLE001 -- hors QGIS
+            self._log(message, Qgis.MessageLevel.Warning)
+
     def _install_collection_hooks(self) -> None:
-        """Accroches de la boite a outils et de l'Explorateur (taches 8, 9)."""
+        """Menu contextuel de la boite a outils Processing (mecanisme choisi
+        par capacite). Jamais bloquant."""
+        try:
+            from . import bridge_toolbox_hooks
+
+            hooks = bridge_toolbox_hooks.ToolboxHooks()
+            if hooks.install(self._collection_handlers()):
+                self._toolbox_hooks = hooks
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Collections : menu de la boite a outils non pose ({exc})", Qgis.MessageLevel.Warning)
 
     def _unload_collections(self) -> None:
         """Accroches retirees AVANT le controleur (aucune action ne doit
