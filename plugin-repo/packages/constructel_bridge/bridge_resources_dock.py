@@ -407,17 +407,25 @@ class ResourceDetailsDialog(QDialog):
     la copie en lecture seule (réutilisable par le dialogue de confiance du
     lot 4)."""
 
-    def __init__(self, parent, row):
+    def __init__(self, parent, row, source: str = None, author: str = None):
+        """2.4 : *source* (collections d'une ressource partagée, à la place du
+        catalogue) et *author* (auteur de la version) facultatifs."""
         super().__init__(parent)
         self._row = row
         style_dialog(self, tr("res.details_title", name=row.name))
         self.resize(*fitted_size(self, DETAILS_SIZE))
         layout = QVBoxLayout(self)
+        self._header = layout
 
         form = QFormLayout()
         form.addRow(tr("res.details_version"), QLabel(row.detail))
         form.addRow(tr("res.details_sha"), QLabel(row.sha256))
-        form.addRow(tr("res.details_source"), QLabel(tr("res.group_catalogue")))
+        self._source_label = QLabel(tr("res.group_catalogue") if source is None else source)
+        form.addRow(tr("res.details_source"), self._source_label)
+        self._author_label = None
+        if author is not None:
+            self._author_label = QLabel(author)
+            form.addRow(tr("res.details_author"), self._author_label)
         form.addRow(tr("res.details_copy"), QLabel(row.path or "—"))
         form.addRow(tr("res.details_algorithms"), QLabel(", ".join(row.algorithm_ids) or "—"))
         layout.addLayout(form)
@@ -444,7 +452,8 @@ class ResourceDetailsDialog(QDialog):
             self._files.addItem(rel)
         self._files.currentRowChanged.connect(self._show)
         first = next((i for i, rel in enumerate(self._paths)
-                      if (rel.startswith("processing/") and rel.endswith(".py"))
+                      if rel in ("script.py", "model.model3")
+                      or (rel.startswith("processing/") and rel.endswith(".py"))
                       or (rel.startswith("models/") and rel.endswith(".model3"))), 0)
         if self._paths:
             self._files.setCurrentRow(first)

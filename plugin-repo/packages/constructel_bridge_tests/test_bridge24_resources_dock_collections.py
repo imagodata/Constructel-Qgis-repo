@@ -283,3 +283,14 @@ def test_vue_engrenage_absent_du_catalogue(dock):
     d.render(view(dock, [rm.DockGroup("catalogue", "", (row(origin="catalogue"),))]))
     top = d._tree.topLevelItem(0)
     assert d._tree.itemWidget(top, 3) is None and d.context_menu_for(top) is None
+
+
+def test_details_d_une_ressource_partagee_source_auteur_et_script(dock, tmp_path):
+    (tmp_path / "script.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "styles").mkdir()
+    (tmp_path / "styles" / "a.qml").write_text("<qgis/>", encoding="utf-8")
+    shared_row = rm.ResourceRow(**{**row(collection_id="c1").__dict__, "path": str(tmp_path),
+                                   "owner_display": "J. Lemaire"})
+    dialog = dock.ResourceDetailsDialog(None, shared_row, source="Outils GoFiber", author="J. Lemaire")
+    assert (dialog._source_label.text(), dialog._author_label.text()) == ("Outils GoFiber", "J. Lemaire")
+    assert dialog._code.toPlainText() == "x = 1\n"

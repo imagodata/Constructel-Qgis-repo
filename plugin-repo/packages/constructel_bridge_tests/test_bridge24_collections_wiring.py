@@ -246,3 +246,72 @@ def test_entree_gerer_dans_la_boite_a_outils_et_l_explorateur(plugin, monkeypatc
     ctl = plugin._collections
     assert plugin._toolbox_hooks.handlers.manage == ctl.manage
     assert plugin._browser_hooks.handlers.manage == ctl.manage
+
+
+# -- PR C (tâche 16) : dock par collection -----------------------------------------------------
+
+class FakeResources:
+    def __init__(self):
+        self.collections = []
+        self.opened = []
+        self.syncs = []
+        self.sync_answer = True
+
+    def set_collections(self, controller, fetch, login):
+        self.collections.append((controller, fetch, login))
+
+    def set_opened_qgis_project(self, name):
+        self.opened.append(name)
+
+    def set_identity(self, codes):
+        pass
+
+    def request_sync(self, reason):
+        self.syncs.append(reason)
+        return self.sync_answer
+
+    def catalogue_algorithm_names(self):
+        return frozenset()
+
+
+def test_dock_recoit_le_controleur_et_l_oublie_au_dechargement(plugin):
+    plugin._resources = FakeResources()
+    plugin._install_collections()
+    controller, fetch, login = plugin._resources.collections[-1]
+    assert controller is plugin._collections and callable(fetch) and login() == "sducournau"
+    plugin._connected = False
+    assert login() == ""
+    plugin._unload_collections()
+    assert plugin._resources.collections[-1] == (None, None, None)
+
+
+def test_fetch_du_dock_par_db_read(plugin):
+    plugin._resources = FakeResources()
+    plugin._install_collections()
+    _controller, fetch, _login = plugin._resources.collections[-1]
+    plugin._conn = f24.FakeConn({sql.FN["resource_fetch"]: [
+        {"version": 2, "sha256": "a" * 64, "path": "script.py", "content": b"x = 1\n"}]})
+    result = fetch("06290000-0000-4000-8000-000000000601")
+    assert result.version == 2 and result.files == (("script.py", b"x = 1\n"),)
+
+
+def test_connexion_une_seule_lecture_des_collections_par_le_dock(plugin, monkeypatch):
+    plugin._resources = FakeResources()
+    plugin._install_collections()
+    reads = []
+    monkeypatch.setattr(plugin._collections, "refresh", lambda: reads.append(1))
+    plugin._notify_resources_connected()
+    assert plugin._resources.syncs == ["connect"] and reads == []      # le dock relit lui-même
+    plugin._resources.sync_answer = False                               # lecture du catalogue déjà en cours
+    plugin._notify_resources_connected()
+    assert reads == [1]
+
+
+def test_projet_qgis_ouvert_transmis_au_dock(plugin):
+    from constructel_bridge.bridge_qgis_projects import OpenedQgisProject
+
+    plugin._resources = FakeResources()
+    plugin._opened_qgis_project = OpenedQgisProject("Tracé Ixelles", 1, None, None, True, True)
+    assert plugin._opened_qgis_project.name == "Tracé Ixelles"
+    plugin._opened_qgis_project = None
+    assert plugin._resources.opened == ["Tracé Ixelles", None]

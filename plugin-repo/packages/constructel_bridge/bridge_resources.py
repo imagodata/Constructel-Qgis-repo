@@ -10,6 +10,15 @@
     des anciennes copies, puis rendu ; une erreur devient « hors connexion »,
     jamais une boîte.
   * ``set_identity`` : filtre ``projets=`` (dock ET fournisseur), sans réseau.
+
+2.4 (lot 4) : ressources partagées des collections. ``request_sync`` relit
+d'abord, dans le fil de l'interface, les collections (``CollectionsController
+.refresh``) puis met à jour la copie locale partagée (seules les versions
+changées sont récupérées) ; toute relecture réussie du contrôleur des
+collections (après une écriture notamment) notifie le dock, qui suit sans
+relire lui-même. Hors connexion : dernier index vérifié, jamais celui d'un
+autre login. Un script d'autrui n'est chargé qu'après acceptation de
+l'empreinte de SA version (``accepted``, ``QgsSettings``).
 """
 from __future__ import annotations
 
@@ -17,7 +26,7 @@ import time
 from datetime import datetime
 from typing import Callable, Optional
 
-from qgis.core import Qgis, QgsApplication, QgsProcessingModelAlgorithm
+from qgis.core import Qgis, QgsApplication, QgsProcessingModelAlgorithm, QgsSettings
 from qgis.PyQt.QtCore import Qt
 
 from . import bridge_diagnostic
@@ -30,7 +39,15 @@ from .bridge_resources_catalog import (
     sync_catalogue,
 )
 from .bridge_resources_dock import DockView, ResourceDetailsDialog, ResourcesDock
-from .bridge_resources_model import build_groups, catalogue_rows, missing_algorithms, status
+from .bridge_resources_model import build_groups, catalogue_rows, missing_algorithms, shared_groups, status
+from .bridge_resources_shared import (
+    TRUST_PREFIX,
+    plan_shared,
+    purge_shared,
+    read_shared_index,
+    shared_root,
+    sync_shared,
+)
 from .bridge_resources_provider import ConstructelProvider
 from .i18n import tr
 
@@ -100,6 +117,7 @@ class ResourcesController:
                  clock: Callable[[], float] = time.monotonic, run_task: Optional[Callable] = None):
         self._iface = iface
         self._root = catalogue_root(profile_dir)
+        self._shared_root = shared_root(profile_dir)
         self._icon = icon
         self._log = log
         self._clock = clock
@@ -115,6 +133,16 @@ class ResourcesController:
         self._provider = None   # référence forte : QGIS plante si le fournisseur Python est collecté
         self._dock = None
         self._unloaded = False
+        # 2.4 : ressources partagées des collections
+        self._collections = None
+        self._fetch = None
+        self._login: Callable[[], str] = lambda: ""
+        self._shared_index = None
+        self._shared_offline = False
+        self._synced_snapshot = None
+        self._pending = frozenset()
+        self._shared_altered: dict = {}
+        self._opened_qgis_project = None
 
     # -- cycle de vie --------------------------------------------------------------------
 
@@ -122,6 +150,7 @@ class ResourcesController:
         """Fournisseur depuis la copie locale, dock caché ; rend l'action
         d'affichage du dock. Aucun accès réseau."""
         self._index = read_index(self._root)
+        self._shared_index = read_shared_index(self._shared_root)
         self._dock = ResourcesDock(self._iface.mainWindow(), lambda: self.request_sync("refresh"),
                                    self.run, self.on_action)
         # QgisApp::addDockWidget affiche le dock : caché APRÈS l'ajout (QGIS
@@ -149,6 +178,8 @@ class ResourcesController:
 
     def unload(self) -> None:
         self._unloaded = True
+        self._collections = None
+        self._fetch = None
         task, self._task = self._task, None
         if task is not None:
             try:
@@ -183,6 +214,7 @@ class ResourcesController:
             return False
         self._sync_started = started
         self._syncing = True
+        self._sync_collections()
         self._render()
         root, previous = self._root, self._index
         now = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -231,6 +263,106 @@ class ResourcesController:
             self._offline = True
         self._render()
 
+    # -- 2.4 : collections et ressources partagées ---------------------------------------
+
+    def set_collections(self, controller, fetch: Optional[Callable], login: Optional[Callable[[], str]]) -> None:
+        """Contrôleur des collections (None : base sans 629 ou extension
+        rechargée), récupération d'un contenu ``fetch(id) -> FetchResult``,
+        login de la session (``""`` hors connexion)."""
+        self._collections = controller
+        self._fetch = fetch
+        self._login = login or (lambda: "")
+        self._synced_snapshot = None
+        if controller is not None:
+            controller.add_listener(lambda c=controller: self._on_collections_changed(c))
+        self._reload_provider()
+        self._render()
+
+    def _current_login(self) -> str:
+        try:
+            return str(self._login() or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _visible_shared_index(self):
+        """Index partagé montré : jamais celui d'un autre login (profil QGIS
+        partagé) ; hors connexion (login inconnu), le dernier index."""
+        index = self._shared_index
+        if index is None:
+            return None
+        login = self._current_login()
+        if login and index.login and index.login.lower() != login.lower():
+            return None
+        return index
+
+    def _sync_collections(self) -> None:
+        """Fil de l'interface, AVANT la tâche du catalogue : relecture des
+        collections ; ``None`` (login partagé, base sans 629, hors connexion)
+        garde l'index précédent, sans boîte."""
+        controller = self._collections
+        if controller is None:
+            return
+        try:
+            snapshot = controller.refresh()
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Ressources : collections illisibles ({exc})")
+            snapshot = None
+        if snapshot is None:
+            try:
+                self._shared_offline = bool(controller.available())
+            except Exception:  # noqa: BLE001
+                self._shared_offline = False
+            return
+        self._apply_snapshot(snapshot)
+
+    def _on_collections_changed(self, controller) -> None:
+        """Auditeur du contrôleur des collections (relecture réussie, après une
+        écriture notamment) : le dock suit l'instantané, sans relire."""
+        if self._unloaded or controller is not self._collections:
+            return
+        snapshot = getattr(controller, "snapshot", None)
+        if snapshot is not None:
+            self._apply_snapshot(snapshot)
+            self._render()
+
+    def _fetch_content(self, resource_id: str):
+        fetch = self._fetch
+        return fetch(resource_id) if fetch is not None else None
+
+    def _apply_snapshot(self, snapshot) -> None:
+        """Copie locale des seules versions changées, index, fournisseur,
+        PUIS purge des copies qui ne sont plus listées."""
+        if snapshot is self._synced_snapshot:
+            return
+        self._synced_snapshot = snapshot
+        now = datetime.now().astimezone().isoformat(timespec="seconds")
+        try:
+            result = sync_shared(self._shared_root, snapshot, self._fetch_content, self._visible_shared_index(), now,
+                                 self._current_login())
+        except Exception as exc:  # noqa: BLE001 -- jamais de boîte
+            self._log(f"Ressources : copie des ressources partagées interrompue ({exc})")
+            self._shared_offline = True
+            return
+        self._shared_index = result.index
+        self._shared_offline = False
+        self._reload_provider()
+        purge_shared(self._shared_root, result.keep)
+
+    def accepted(self, resource_id: str) -> Optional[str]:
+        """Empreinte acceptée sur ce profil pour la ressource, ou None."""
+        try:
+            value = QgsSettings().value(TRUST_PREFIX + resource_id)
+        except Exception:  # noqa: BLE001
+            return None
+        return str(value) if value else None
+
+    def set_opened_qgis_project(self, name: Optional[str]) -> None:
+        """Projet QGIS ouvert (sa collection rattachée remonte) : rendu seul."""
+        if name == self._opened_qgis_project:
+            return
+        self._opened_qgis_project = name
+        self._render()
+
     # -- identité, fournisseur, rendu ----------------------------------------------------
 
     def set_identity(self, projet_codes) -> None:
@@ -257,10 +389,14 @@ class ResourcesController:
         """Plan du fournisseur ; rend vrai s'il diffère du plan chargé."""
         plan, altered = plan_loading(self._index, self._root, self._identity, _qgis_version())
         self._altered = altered
-        key = tuple((c.entry.id, c.local_sha) for c in plan)
+        shared, pending, shared_altered = plan_shared(self._visible_shared_index(), self._shared_root, self.accepted)
+        self._pending, self._shared_altered = pending, shared_altered
+        key = (tuple((c.entry.id, c.local_sha) for c in plan),
+               tuple((item.entry.row.id, item.entry.local_sha) for item in shared))
         changed = key != self._plan_key
         self._plan_key = key
         provider.set_plan(plan)
+        provider.set_shared_plan(shared)
         return changed
 
     def _reload_provider(self) -> None:
@@ -278,9 +414,19 @@ class ResourcesController:
         loads = self._provider.load_report() if self._provider is not None else {}
         catalogue = catalogue_rows(self._index, str(self._root), loads, self._altered, _registry_ids(),
                                    self._identity, _qgis_version())
-        key, params = status(self._index, self._syncing, self._offline)
-        view = DockView(tuple(build_groups([catalogue])), key, params, self._syncing,
-                        _resource_sharing_installed())
+        shared_index = self._visible_shared_index()
+        groups = [catalogue] + shared_groups(shared_index, loads, self._pending, self._shared_altered,
+                                             self._opened_qgis_project, str(self._shared_root))
+        offline = self._offline or (self._shared_offline and shared_index is not None)
+        key, params = status(self._index or shared_index, self._syncing, offline)
+        can_create = False
+        if self._collections is not None:
+            try:
+                can_create = bool(self._collections.available())
+            except Exception:  # noqa: BLE001
+                can_create = False
+        view = DockView(tuple(build_groups(groups)), key, params, self._syncing,
+                        _resource_sharing_installed(), can_create)
         self._dock.render(view)
 
     # -- actions des lignes --------------------------------------------------------------
@@ -311,8 +457,54 @@ class ResourcesController:
         if key in ("view_code", "details") and row is not None:
             self.details(row)
             return
-        self._log(f"Ressources : action {key} non disponible")
+        controller = self._collections
+        if controller is None:
+            self._log(f"Ressources : action {key} indisponible (collections absentes)")
+            return
+        rid = getattr(row, "resource_id", "") if row is not None else ""
+        cid = getattr(group, "collection_id", "") if group is not None else ""
+        try:
+            if key == "update" and rid:
+                controller.update_resource(rid)
+            elif key == "add_to_collection" and rid:
+                controller.add_existing(rid)
+            elif key == "remove_from_collection" and rid and cid:
+                controller.remove_item(cid, rid)
+            elif key == "acknowledge" and rid and cid:
+                controller.acknowledge(cid, rid)
+            elif key == "delete_resource" and rid:
+                controller.delete_resource(rid)
+            elif key == "manage":
+                controller.manage(cid or None)
+            elif key == "new_collection":
+                controller.new_collection(None)
+            elif key == "add_file":
+                controller.publish_file()
+            else:
+                self._log(f"Ressources : action {key} sans cible")
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
+            self._log(f"Ressources : action {key} en échec ({exc})")
+
+    def _shared_context(self, row):
+        """(entrée de l'index, noms des collections) d'une ligne partagée."""
+        index = self._visible_shared_index()
+        if index is None or getattr(row, "origin", "catalogue") != "shared":
+            return None, []
+        entry = next((e for e in index.entries if e.row.id == row.resource_id), None)
+        names = {c.id: c.name for c in index.collections}
+        collection_ids = entry.row.collection_ids if entry is not None else ()
+        return entry, sorted({names[c] for c in collection_ids if c in names}, key=str.casefold)
 
     def details(self, row) -> None:
-        dialog = ResourceDetailsDialog(self._iface.mainWindow(), row)
+        """Copie locale en lecture seule (jamais importée) ; pour une ressource
+        partagée, ses collections et l'auteur de la version."""
+        if getattr(row, "origin", "catalogue") == "shared":
+            entry, names = self._shared_context(row)
+            author = ""
+            if entry is not None:
+                author = entry.row.updated_by_display or entry.row.owner_display or entry.row.owner
+            dialog = ResourceDetailsDialog(self._iface.mainWindow(), row, source=", ".join(names) or "—",
+                                           author=author or row.owner_display)
+        else:
+            dialog = ResourceDetailsDialog(self._iface.mainWindow(), row)
         dialog.exec()

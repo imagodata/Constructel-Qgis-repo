@@ -530,6 +530,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.details_version": "Version",
         "res.details_sha": "Fingerprint (sha256)",
         "res.details_source": "Source",
+        "res.details_author": "Author of this version",
         "res.details_copy": "Local copy",
         "res.details_algorithms": "Algorithms",
         "res.details_files": "Files",
@@ -552,6 +553,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.acknowledge": "Seen",
         "res.delete_resource": "Delete the resource…",
         "res.add_file": "Publish a file…",
+        "res.add_to_title": "Add to Bridge collection",
+        "res.added_to": "“{name}” added to the collection “{collection}”.",
+        "res.delete_title": "Delete the resource",
+        "res.delete_confirm": "Delete “{name}”? It will disappear from: {collections}. This cannot be undone.",
+        "res.delete_confirm_private": "Delete “{name}”? This cannot be undone.",
+        "res.deleted": "Resource “{name}” deleted.",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "{code} entitled users",
@@ -1221,6 +1228,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.details_version": "Version",
         "res.details_sha": "Empreinte (sha256)",
         "res.details_source": "Source",
+        "res.details_author": "Auteur de cette version",
         "res.details_copy": "Copie locale",
         "res.details_algorithms": "Algorithmes",
         "res.details_files": "Fichiers",
@@ -1243,6 +1251,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.acknowledge": "J'ai vu",
         "res.delete_resource": "Supprimer la ressource…",
         "res.add_file": "Publier un fichier…",
+        "res.add_to_title": "Ajouter à la collection Bridge",
+        "res.added_to": "« {name} » ajoutée à la collection « {collection} ».",
+        "res.delete_title": "Supprimer la ressource",
+        "res.delete_confirm": "Supprimer « {name} » ? Elle disparaîtra de : {collections}. Cette action est définitive.",
+        "res.delete_confirm_private": "Supprimer « {name} » ? Cette action est définitive.",
+        "res.deleted": "Ressource « {name} » supprimée.",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "ayants droit {code}",
@@ -1912,6 +1926,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.details_version": "Versão",
         "res.details_sha": "Impressão digital (sha256)",
         "res.details_source": "Origem",
+        "res.details_author": "Autor desta versão",
         "res.details_copy": "Cópia local",
         "res.details_algorithms": "Algoritmos",
         "res.details_files": "Ficheiros",
@@ -1934,6 +1949,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "res.acknowledge": "Visto",
         "res.delete_resource": "Eliminar o recurso…",
         "res.add_file": "Publicar um ficheiro…",
+        "res.add_to_title": "Adicionar à coleção Bridge",
+        "res.added_to": "«{name}» adicionado à coleção «{collection}».",
+        "res.delete_title": "Eliminar o recurso",
+        "res.delete_confirm": "Eliminar «{name}»? Vai desaparecer de: {collections}. Esta ação é definitiva.",
+        "res.delete_confirm_private": "Eliminar «{name}»? Esta ação é definitiva.",
+        "res.deleted": "Recurso «{name}» eliminado.",
 
         # -- Bridge 2.4 : collections, visibilite --
         "coll.vis_projet_all": "titulares de direitos {code}",
