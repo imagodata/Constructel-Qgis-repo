@@ -51,7 +51,7 @@ def _names(page):
 
 def _pause(dialog, seconds=61):
     """La derniere verification de la connexion date de *seconds* secondes."""
-    if hasattr(type(dialog), "SESSION_CHECK_INTERVAL"):
+    if hasattr(type(dialog), "SESSION_CHECK_INTERVAL"):   # absent avant le correctif
         dialog._checked_at -= seconds
 
 
@@ -177,23 +177,149 @@ def test_activation_sans_pause_ne_verifie_ni_ne_redessine(home):  # noqa: F811
     assert page.deleted is False
 
 
-def test_verification_puis_redessin_page_et_choix_de_charger_gardes(home):  # noqa: F811
-    dialog = _logged(home)
-    load = dialog._pages["load"]
-    load._selection.set_tiles(("cables",))
-    choice = load.current_choice()
+def test_session_saine_apres_une_pause_verifiee_sans_redessin(home):  # noqa: F811
+    # Revue : redessiner a chaque retour apres 60 s perdait la recherche, la
+    # selection et le message d'un partage tout juste enregistre.
+    dialog = _logged(home, page="projects")
+    page = dialog._pages["projects"]
+    page._search.setText("Ixe")
+    page._feedback.setText("Partage enregistre")
     _pause(dialog)
 
     dialog._on_activated()
     assert dialog.log == []                    # differe : jamais pendant l'evenement
     _run()
 
+    assert dialog.log == ["check_session"]
+    assert dialog._pages["projects"] is page and page._search.text() == "Ixe"
+    assert page._feedback.text() == "Partage enregistre"
+
+
+def test_message_de_connexion_change_redessin_page_et_choix_de_charger_gardes(home):  # noqa: F811
+    dialog = _logged(home)
+    load = dialog._pages["load"]
+    load._selection.set_tiles(("cables",))
+    choice = load.current_choice()
+    _pause(dialog)
+
+    def check():
+        dialog.log.append("check_session")
+        dialog.error.append("Connexion perdue : timeout expired")
+        return False
+
+    dialog.actions = __import__("dataclasses").replace(dialog.actions, check_session=check)
+    dialog._on_activated()
+    _run()
+
     assert dialog.log[:2] == ["check_session", "snapshot"]
     assert dialog._current == "load" and dialog._pages["load"] is not load
     assert dialog._pages["load"].current_choice() == choice
+    assert dialog._pages["load"]._projets_error.text() == "Connexion perdue : timeout expired"
     dialog._on_activated()                     # verification toute fraiche : rien
     _run()
     assert dialog.log.count("check_session") == 1
+
+
+def test_delai_lu_sur_la_classe(home, monkeypatch):  # noqa: F811
+    dialog = _logged(home)
+    monkeypatch.setattr(type(dialog), "SESSION_CHECK_INTERVAL", 0.0)
+    dialog._checked_at -= 0.01
+    assert dialog._session_due()
+
+
+def test_page_occupee_redessin_reporte_puis_rejoue(home):  # noqa: F811
+    # Revue : une action de page qui fait tourner processEvents (telechargement
+    # de git portable du Check-in) sans dialogue modal -> render() detruisait
+    # la page sous son slot.
+    dialog = _logged(home, page="checkin")
+    page = dialog._pages["checkin"]
+    page.setEnabled(False)                     # action de la page en cours
+
+    dialog.schedule_redraw()
+    _run()
+    assert page.deleted is False and "snapshot" not in dialog.log
+
+    page.setEnabled(True)                      # action finie : la demande est rejouee
+    _run()
+    assert page.deleted is True and dialog.log.count("snapshot") == 1
+
+
+def test_curseur_d_attente_redessin_reporte(home, monkeypatch):  # noqa: F811
+    from qgis.PyQt import QtWidgets
+
+    dialog = _logged(home)
+    monkeypatch.setattr(QtWidgets, "QApplication", type("QApplication", (), {
+        "activeModalWidget": staticmethod(lambda: None),
+        "activePopupWidget": staticmethod(lambda: None),
+        "overrideCursor": staticmethod(lambda: object())}), raising=False)
+
+    dialog.schedule_redraw()
+    _run()
+
+    assert "snapshot" not in dialog.log
+
+
+def test_changement_de_page_apres_une_pause_verifie_avant_de_construire(home):  # noqa: F811
+    dialog = _logged(home)
+    _pause(dialog)
+
+    dialog._on_row_changed(1)
+    _run()
+
+    assert dialog.log[:2] == ["check_session", "list_projects"]
+    assert dialog.log.count("list_projects") == 1          # page construite une fois
+
+
+def test_actualiser_puis_reconnexion_recherche_selection_et_message_gardes(home, monkeypatch):  # noqa: F811
+    from constructel_bridge_tests.test_bridge20_home import PROJECTS, _ProjTree
+
+    monkeypatch.setattr(_ProjTree, "setCurrentItem", _ProjTree.select, raising=False)
+
+    projects = PROJECTS + [{"name": "Uccle", "schema": "wyre", "description": "", "updated": ""}]
+    dialog = _logged(home, page="projects", projects=projects)
+
+    def check():
+        dialog.log.append("check_session")
+        dialog.schedule_redraw()               # le plugin vient de se reconnecter
+        return True
+
+    dialog.actions = __import__("dataclasses").replace(dialog.actions, check_session=check)
+    page = dialog._pages["projects"]
+    page._actions = dialog.actions
+    page._search.setText("cc")
+    page._tree.select(page._entry_items[0])
+    assert page._selected()[2] == "Uccle"
+
+    page._feedback.setText("Partage enregistre")
+    page._refresh_button.clicked.emit(False)
+    assert page._selected()[2] == "Uccle"      # relue, selection gardee
+    page._feedback.setText("Liste relue")
+    _run()
+
+    fresh = dialog._pages["projects"]
+    assert fresh is not page and fresh._feedback.text() == "Liste relue"
+    assert fresh._search.text() == "cc"
+    assert fresh._selected() is not None and fresh._selected()[2] == "Uccle"
+
+
+def test_actualiser_en_echec_charger_dit_aussi_la_connexion_perdue(home):  # noqa: F811
+    dialog = _logged(home, page="projects", projects=None)
+    dialog.show_page("load")
+    dialog.show_page("projects")
+
+    def check():
+        dialog.log.append("check_session")
+        dialog.error.append("Connexion perdue : timeout expired")
+        return False
+
+    dialog.actions = __import__("dataclasses").replace(dialog.actions, check_session=check)
+    page = dialog._pages["projects"]
+    page._actions = dialog.actions
+    page._refresh_button.clicked.emit(False)
+    _run()
+
+    dialog._on_row_changed(0)
+    assert dialog._pages["load"]._projets_error.text() == "Connexion perdue : timeout expired"
 
 
 def test_jamais_pendant_l_assistant_heberge(home):  # noqa: F811

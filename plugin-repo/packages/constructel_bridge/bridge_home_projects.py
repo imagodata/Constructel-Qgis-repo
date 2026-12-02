@@ -428,17 +428,51 @@ class ProjectsPage(QWidget):
                 return ""
         return getattr(self._snapshot, "connection_error", "") or ""
 
+    def view_state(self) -> dict:
+        """Recherche, element selectionne et message de la page, repris par
+        la page suivante apres un redessin de la fenetre (2.3.1)."""
+        return {"search": self._search.text(), "selected": self._entry_key(self._selected()),
+                "feedback": self._feedback.text()}
+
+    def restore_view(self, view: dict) -> None:
+        if self._mode == MODE_OFFLINE:
+            return
+        search = view.get("search") or ""
+        if search:
+            self._search.setText(search)    # textChanged -> _refresh
+        self._select_key(view.get("selected"))
+        self._feedback.setText(view.get("feedback") or "")
+        self._update_buttons()
+
+    @staticmethod
+    def _entry_key(entry):
+        if entry is None:
+            return None
+        if entry[0] == "qgis":
+            return ("qgis", entry[1].name)
+        return tuple(entry)
+
+    def _select_key(self, key) -> None:
+        if key is None:
+            return
+        for item, entry in zip(self._entry_items, self._entries):
+            if self._entry_key(entry) == tuple(key):
+                self._tree.setCurrentItem(item)
+                return
+
     def _on_refresh(self) -> None:
         """« Actualiser » : connexion verifiee (reconnexion comprise) puis
         listes relues ; le projet selectionne reste selectionne."""
         if self._mode == MODE_OFFLINE:
             return
-        entry = self._selected()
-        name = entry[1].name if entry is not None and entry[0] == "qgis" else None
+        key = self._entry_key(self._selected())
         if callable(self._check_session):
             self._check_session()
         self._feedback.setText("")
-        self._reload(name)
+        self._load()
+        self._refresh()
+        self._select_key(key)
+        self._update_buttons()
 
     def _opened(self):
         getter = getattr(self._qgis, "opened", None)

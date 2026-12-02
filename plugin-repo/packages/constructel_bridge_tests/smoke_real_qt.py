@@ -791,10 +791,49 @@ def smoke_window_reconnect() -> None:
     app.processEvents()
     projects = dialog._pages["projects"]
     assert not projects._message.isVisible(), projects._message.text()
+    # Recherche gardee d'un redessin a l'autre ; session saine apres une
+    # pause : verifiee, page jamais detruite.
+    projects._search.setText("Ixe")
+    dialog._checked_at -= 61
+    checks = link["checks"]
+    QtWidgets.QApplication.sendEvent(dialog, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
+    app.processEvents()
+    assert link["checks"] == checks + 1 and dialog._pages["projects"] is projects
+    assert projects._search.text() == "Ixe"
+    # Curseur d'attente (action de page en cours) : redessin reporte.
+    QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.CursorShape.WaitCursor))
+    dialog.schedule_redraw()
+    app.processEvents()
+    assert dialog._pages["projects"] is projects, "redessin pendant une action de page"
+    QtWidgets.QApplication.restoreOverrideCursor()
+    QtWidgets.QApplication.sendEvent(dialog, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
+    app.processEvents()
+    projects = dialog._pages["projects"]
+    assert projects._search.text() == "Ixe", projects._search.text()
+    projects._search.setText("")
     assert projects._tree.topLevelItemCount() > 0
     assert any(entry[0] == "qgis" and entry[1].name == MINE.name for entry in projects._entries)
     assert dialog._pages.get("load") is None or dialog._pages["load"]._projets_error is None
     dialog.reject()
+    app.processEvents()
+
+    # Cas de production : fenetre en exec() (elle est alors le modal actif).
+    modal = HomeDialog(live, None, page="projects")
+    link["dialog"] = modal
+    seen = {}
+
+    def inside_exec():
+        page = modal._pages["projects"]
+        seen["modal_is_self"] = QtWidgets.QApplication.activeModalWidget() is modal
+        modal.schedule_redraw()
+        app.processEvents()
+        seen["redrawn"] = modal._pages["projects"] is not page
+        modal.accept()
+
+    QtCore.QTimer.singleShot(0, inside_exec)
+    modal.exec()
+    assert seen == {"modal_is_self": True, "redrawn": True}, seen
+    modal.deleteLater()
     app.processEvents()
     LOG.append(("window_reconnect", link["checks"]))
 
