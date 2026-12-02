@@ -212,14 +212,15 @@ def test_libelles_fr_du_dock_et_de_la_confiance():
     assert fr["res.trust_accept"] == "Faire confiance à cette version" and fr["res.trust_cancel"] == "Annuler"
 
 
-def test_metadata_240_et_changelog_complet():
+def test_metadata_241_et_changelog_240_complet():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.4.0\n" in meta
+    assert "\nversion=2.4.1\n" in meta
+    assert "\nchangelog=v2.4.1 - " in meta
     assert "\nhasProcessingProvider=yes\n" in meta
-    entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
+    entry = meta[meta.index("    v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
     assert entry.isascii() and "\n" not in entry
-    assert entry.startswith("changelog=v2.4.0 - feat(plugin): collections de ressources")
-    assert meta.index("changelog=v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ")
+    assert entry.startswith("    v2.4.0 - feat(plugin): collections de ressources")
+    assert meta.index("    v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ")
     for word in ("Ajouter a la collection Bridge", "Mettre a jour dans Bridge", "Nouvelle collection Bridge",
                  "Gerer les collections Bridge", "3.28 a 4.99", "Explorateur", "dock",
                  "projet metier fixe a la creation", "Partager avec tous les ayants droit", "lecteurs et contributeurs",

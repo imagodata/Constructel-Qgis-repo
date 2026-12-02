@@ -122,11 +122,11 @@ def test_portuguese_common_only_text_is_accented():
         "Nenhum operador disponível: só as camadas comuns podem ser carregadas.")
 
 
-def test_metadata_is_240():
-    # 2.4.0 (collections, PR C) : version preparee ; l'entree 2.3.1 suit, inchangee.
+def test_metadata_is_241():
+    # 2.4.1 corrige le menu ; les entrees historiques restent inchangees.
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.4.0\n" in meta and "\nchangelog=v2.4.0 - " in meta
-    assert (meta.index("\nchangelog=v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
+    assert "\nversion=2.4.1\n" in meta and "\nchangelog=v2.4.1 - " in meta
+    assert (meta.index("\nchangelog=v2.4.1 - ") < meta.index("\n    v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
             < meta.index("\n    v2.2.0 - ") < meta.index("\n    v2.1.4 - ") < meta.index("\n    v2.1.3 - ")
             < meta.index("\n    v2.1.2 - ") < meta.index("\n    v2.1.1 - ") < meta.index("\n    v2.1.0 - ")
             < meta.index("\n    v2.0.4 - ")
@@ -136,9 +136,9 @@ def test_metadata_is_240():
 
 def test_240_changelog_collections_pr_a():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
+    entry = meta[meta.index("    v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
     assert entry.isascii() and "\n" not in entry
-    assert entry.startswith("changelog=v2.4.0 - feat(plugin): collections de ressources")
+    assert entry.startswith("    v2.4.0 - feat(plugin): collections de ressources")
     for word in ("Ajouter a la collection Bridge", "Mettre a jour dans Bridge", "Nouvelle collection Bridge",
                  "Explorateur", "4.4", "login nominatif", "629"):
         assert word in entry, word
@@ -146,7 +146,7 @@ def test_240_changelog_collections_pr_a():
 
 def test_240_changelog_collections_pr_b():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    entry = meta[meta.index("changelog=v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
+    entry = meta[meta.index("    v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
     for word in ("Gerer les collections Bridge", "Partager avec tous les ayants droit", "Quitter la collection",
                  "visibilite elargie", "les ressources restent", "version courante"):
         assert word in entry, word
