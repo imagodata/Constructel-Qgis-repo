@@ -2,6 +2,10 @@
 lisible, choix ajout ou mise à jour."""
 from __future__ import annotations
 
+from dataclasses import astuple, replace
+
+import pytest
+
 from constructel_bridge import bridge_collections_model as cm
 from constructel_bridge import bridge_resources_publish as pub
 from constructel_bridge_tests import fakes24 as f24
@@ -47,3 +51,81 @@ def test_noms_des_collections_d_une_ressource():
                         resources=[f24.resource_row(id="r1", collection_ids=["c1", "c2", "c9"])])
     assert cm.collection_names(snap, "r1") == ["alpha", "Zèbre"]
     assert cm.collection_names(snap, "rX") == [] and cm.collection_names(None, "r1") == []
+
+
+# -- PR B, tâche 10 : droits, plans de membres, élargissement ----------------------------
+
+@pytest.mark.parametrize("role,expected", [("owner", (True, True, True, True, False)),
+                                           ("contributor", (False, False, False, False, True)),
+                                           ("reader", (False, False, False, False, True)),
+                                           (None, (False, False, False, False, False))])
+def test_droits_par_role(role, expected):
+    assert astuple(cm.permissions(f24.collection_row(my_role=role))) == expected
+
+
+def test_plan_des_membres():
+    before = [f24.member("a", "reader"), f24.member("b", "contributor")]
+    plan = cm.plan_settings(f24.collection_row(), before,
+                            cm.SettingsForm("Outils GoFiber", "", False, None, (("a", "contributor"), ("c", "reader"))))
+    assert (plan.contributors, plan.readers, plan.remove) == ((("a",),), (("c",),), ("b",))
+    assert plan.update is None and plan.share_project is None and plan.qgis_project is cm.UNCHANGED
+
+
+def test_plan_logins_normalises_comme_la_base_et_paquets_de_20():
+    before = [f24.member("jlemaire", "reader")]
+    people = (("  JLemaire ", "reader"),) + tuple((f"u{i:02d}", "contributor") for i in range(25))
+    plan = cm.plan_settings(f24.collection_row(), before, cm.SettingsForm("Outils GoFiber", "", False, None, people))
+    assert plan.remove == () and plan.readers == ()
+    assert [len(batch) for batch in plan.contributors] == [20, 5]
+
+
+def test_plan_membres_illisibles_aucun_geste_sur_les_membres():
+    plan = cm.plan_settings(f24.collection_row(), None, cm.SettingsForm("Outils GoFiber", "", False, None, None))
+    assert (plan.contributors, plan.readers, plan.remove) == ((), (), ())
+
+
+def test_plan_reglages_changes():
+    before = f24.collection_row(name="C", description="", projet_id="p1", share_project=False,
+                                attached_qgis_project="Tracé Ixelles")
+    plan = cm.plan_settings(before, [], cm.SettingsForm(" C2 ", "desc", True, None, ()))
+    assert plan.update == ("C2", "desc") and plan.share_project is True and plan.qgis_project is None
+    same = cm.plan_settings(before, [], cm.SettingsForm("C", "", False, "Tracé Ixelles", ()))
+    assert same.update is None and same.share_project is None and same.qgis_project is cm.UNCHANGED
+    assert cm.plan_empty(same) and not cm.plan_empty(plan)
+
+
+@pytest.mark.parametrize("change,widens", [
+    (dict(share_project=True), True), (dict(members=(("a", "reader"), ("z", "reader"))), True),
+    (dict(members=(("a", "contributor"),)), False), (dict(qgis_project="Tracé Ixelles"), True),
+    (dict(name="Autre nom"), False), (dict(members=()), False)])
+def test_elargissement_decision_19(change, widens):
+    before = f24.collection_row(share_project=False, attached_qgis_project=None, name="C", projet_id="p1")
+    form = replace(cm.SettingsForm("C", "", False, None, (("a", "reader"),)), **change)
+    plan = cm.plan_settings(before, [f24.member("a", "reader")], form)
+    assert cm.is_widening(before, [f24.member("a", "reader")], plan) is widens
+
+
+def test_qgis_change_de_projet_elargit_detacher_non():
+    before = f24.collection_row(attached_qgis_project="Tracé Ixelles")
+    other = cm.plan_settings(before, [], cm.SettingsForm(before.name, "", False, "Tracé Uccle", ()))
+    detach = cm.plan_settings(before, [], cm.SettingsForm(before.name, "", False, None, ()))
+    assert cm.is_widening(before, [], other) is True
+    assert cm.is_widening(before, [], detach) is False
+
+
+def test_decocher_le_partage_n_elargit_pas():
+    before = f24.collection_row(projet_id="p1", share_project=True)
+    plan = cm.plan_settings(before, [], cm.SettingsForm(before.name, "", False, None, ()))
+    assert plan.share_project is False and cm.is_widening(before, [], plan) is False
+
+
+def test_auteurs_etrangers_nommes():
+    snap = f24.snapshot(items=[f24.item_row(collection_id="c1", resource_owner="jlemaire", resource_owner_display="J. Lemaire"),
+                               f24.item_row(collection_id="c1", resource_id="r2", resource_owner="jlemaire",
+                                            resource_owner_display="J. Lemaire"),
+                               f24.item_row(collection_id="c1", resource_id="r3", resource_owner="abel",
+                                            resource_owner_display=None),
+                               f24.item_row(collection_id="c1", resource_owner="moi"),
+                               f24.item_row(collection_id="c2", resource_owner="x")])
+    assert cm.foreign_authors(snap, "c1", "moi") == ["abel", "J. Lemaire"]
+    assert cm.foreign_authors(None, "c1", "moi") == []
