@@ -639,6 +639,77 @@ def smoke_connection_lost() -> None:
     LOG.append(("connection_lost", 1))
 
 
+def _collection_row(**kw):
+    from constructel_bridge import bridge_collections_store as cs
+
+    base = dict(id="c1", name="Outils GoFiber", description="", owner="sducournau", owner_display="Simon",
+                projet_id=None, projet_code=None, projet_label=None, share_project=False,
+                attached_qgis_project=None, version=1, my_role="owner", can_add=True, reader_count=0,
+                contributor_count=0, item_count=0, updated_at="2026-12-01T10:00:00")
+    base.update(kw)
+    return cs.CollectionRow(**base)
+
+
+def smoke_collections_dialogs() -> None:
+    """Dialogues des collections (2.4) avec de VRAIS widgets : Ajouter (mode
+    ajout puis mise à jour), Nouvelle collection avec projet métier coché et
+    une personne contributrice, conflit de publication (création, mise à
+    jour). Tailles bornées à 1366×768."""
+    from constructel_bridge import bridge_collections_dialogs as cd
+
+    gofiber = _collection_row(id="c1", projet_id="p1", projet_code="GOFIBER", share_project=True,
+                              contributor_count=2)
+    created = _collection_row(id="c9", name="Mes brouillons")
+    add = cd.AddToCollectionDialog("Export B1", "add", [gofiber], (), cd.PublishForm(None, "Export B1", "", ()),
+                                   lambda: ["/tmp/style/b1.qml"], lambda: created)
+    add.show()
+    app.processEvents()
+    assert add.ok_button.isEnabled() and add.objectName() == "bridgeHome"
+    assert "GOFIBER" in add.visible_label.text()
+    add.attach_button.click()
+    add.new_button.click()
+    app.processEvents()
+    assert add.form().collection_id == "c9" and add.form().attachments == ("/tmp/style/b1.qml",)
+    assert add.width() <= 1366 and add.height() <= 768
+    add.attachments_list.setCurrentRow(0)
+    add.remove_button.click()
+    assert add.form().attachments == ()
+    add.reject()
+    update = cd.AddToCollectionDialog("Export B1", "update", [gofiber], ("Mes brouillons",),
+                                      cd.PublishForm(None, "Export B1", "desc", ()), lambda: [], lambda: None)
+    update.show()
+    app.processEvents()
+    assert update.form().collection_id is None and update.ok_button.isEnabled()
+    update.collection_combo.setCurrentIndex(1)
+    assert update.form().collection_id == "c1"
+    update.reject()
+
+    new = cd.NewCollectionDialog((pj.ProjetInfo("p1", "GOFIBER", "GoFiber", None, ()),), ("Tracé Ixelles",),
+                                 lambda code, prefix, exclude: [EligibleUser("jlemaire", "J. Lemaire", "SIG")])
+    new.show()
+    app.processEvents()
+    assert not new.share_check.isEnabled()
+    new.projet_combo.setCurrentIndex(1)
+    new.share_check.setChecked(True)
+    new.qgis_combo.setCurrentIndex(1)
+    new.name_edit.setText("Outils GoFiber")
+    new.picker.choose(EligibleUser("jlemaire", "J. Lemaire", "SIG"))
+    new.picker.set_right("jlemaire", True)
+    app.processEvents()
+    request = new.request()
+    assert request.share_project and request.contributors == ("jlemaire",) and request.qgis_project == "Tracé Ixelles"
+    assert new.width() <= 1366 and new.height() <= 768
+    new.reject()
+
+    for creating in (True, False):
+        conflict = cd.PublishConflictDialog("Export B1", creating, "")
+        conflict.show()
+        app.processEvents()
+        conflict.reject()
+    app.processEvents()
+    LOG.append(("collections_dialogs", 4))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -678,6 +749,7 @@ def main() -> int:
     smoke_disquette()
     smoke_resources()
     smoke_connection_lost()
+    smoke_collections_dialogs()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -686,7 +758,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_controller", "connection_lost", "collections_dialogs")])
     return 0
 
 

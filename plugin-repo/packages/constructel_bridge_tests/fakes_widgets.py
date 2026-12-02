@@ -200,6 +200,14 @@ class _Button(_Label):
     def isChecked(self):
         return self.checked
 
+    def click(self):
+        """Clic de l'utilisateur (2.4) : bascule si cochable, puis clicked."""
+        if not self.enabled:
+            return
+        if self.checkable:
+            self.setChecked(not self.checked)
+        self.clicked.emit(self.checked)
+
 
 class _CheckBox(_Button):
     pass
@@ -571,6 +579,28 @@ class _Combo(_W):
     def currentData(self):
         return self.entries[self.index][1]
 
+    # 2.4 (collections) : lecture et vidage du combo
+    def count(self):
+        return len(self.entries)
+
+    def currentIndex(self):
+        return self.index
+
+    def itemData(self, index):
+        return self.entries[index][1]
+
+    def itemText(self, index):
+        return self.entries[index][0]
+
+    def currentText(self):
+        return self.entries[self.index][0] if 0 <= self.index < len(self.entries) else ""
+
+    def clear(self):
+        self.entries = []
+        if self.index != -1:
+            self.index = -1
+            self.currentIndexChanged.emit(-1)
+
 
 _ITEM_FLAG = types.SimpleNamespace(ItemIsUserCheckable=0x10, ItemIsAutoTristate=0x40)
 _CHECK = types.SimpleNamespace(Unchecked=0, PartiallyChecked=1, Checked=2)
@@ -765,3 +795,32 @@ class _ButtonBox(_W):
         super().__init__(*args)
         self.accepted = _Sig()
         self.rejected = _Sig()
+
+
+# --- Bridge 2.4 : collections (sélecteur de fichiers, questions) ------------------------------
+
+
+class _FileDialog:
+    """QFileDialog : ``getOpenFileNames`` rend la réponse programmée."""
+
+    answer: list = []
+    calls: list = []
+
+    @classmethod
+    def getOpenFileNames(cls, *args, **_kwargs):
+        cls.calls.append(args)
+        return (list(cls.answer), "")
+
+
+class _MessageBox:
+    """QMessageBox : ``question`` rend la réponse programmée et journalise
+    titre et texte ; ``StandardButton`` comme Qt."""
+
+    StandardButton = types.SimpleNamespace(Yes=0x00004000, No=0x00010000, Ok=0x00000400, Cancel=0x00400000)
+    answer = 0x00004000
+    asked: list = []
+
+    @classmethod
+    def question(cls, _parent, title, text, *_args, **_kwargs):
+        cls.asked.append((title, text))
+        return cls.answer

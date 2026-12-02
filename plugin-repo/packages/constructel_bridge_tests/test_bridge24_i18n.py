@@ -30,8 +30,49 @@ TRANSLATIONS = _load("bridge24_translations", "i18n/translations.py").TRANSLATIO
 KEYS_24 = [
     "coll.vis_projet_all", "coll.vis_projet_restricted", "coll.vis_qgis", "coll.vis_readers",
     "coll.vis_contributors", "coll.vis_members_unknown", "coll.vis_private",
+    # tâche 5 : dialogues
+    "coll.add_title",
+    "coll.update_title",
+    "coll.collection",
+    "coll.also_add_to",
+    "coll.none",
+    "coll.new_inline",
+    "coll.resource_name",
+    "coll.description",
+    "coll.attachments",
+    "coll.attach",
+    "coll.attach_remove",
+    "coll.attach_title",
+    "coll.attach_filter",
+    "coll.visible_from",
+    "coll.visible_unchanged",
+    "coll.no_collection",
+    "coll.present_in",
+    "coll.present_none",
+    "coll.cancel",
+    "coll.add_button",
+    "coll.update_button",
+    "coll.new_title",
+    "coll.collection_name",
+    "coll.projet",
+    "coll.projet_none",
+    "coll.projet_fixed",
+    "coll.share_project",
+    "coll.qgis_project",
+    "coll.qgis_none",
+    "coll.people",
+    "coll.role_reader",
+    "coll.role_contributor",
+    "coll.create_button",
+    "coll.conflict_title",
+    "coll.conflict_exists",
+    "coll.conflict_changed",
+    "coll.conflict_update_existing",
+    "coll.conflict_other_name",
+    "coll.conflict_overwrite",
+    "coll.conflict_save_as",
 ]
-MODULES_24: list = []
+MODULES_24 = ["bridge_collections_dialogs.py"]
 PURE_MODULES_24 = ["bridge_collections_sql.py", "bridge_collections_store.py", "bridge_resources_publish.py",
                    "bridge_collections_model.py"]
 
@@ -51,9 +92,14 @@ def test_libelles_fr_de_reference():
     assert fr["coll.vis_projet_all"] == "ayants droit {code}"
     assert fr["coll.vis_qgis"] == "projet QGIS {name}"
     assert fr["coll.vis_private"] == "moi seul"
+    assert fr["coll.add_title"] == "Ajouter « {name} » à une collection"
+    assert fr["coll.update_title"] == "Mettre à jour « {name} »"
+    assert fr["coll.visible_from"] == "Visible de : {parts}" and fr["coll.present_in"] == "Présente dans : {names}"
+    assert fr["coll.new_inline"] == "+ Nouvelle collection…" and fr["coll.attach"] == "+ Joindre"
+    assert fr["coll.also_add_to"] == "Ajouter aussi à :"
 
 
-@pytest.mark.parametrize("module", MODULES_24 or ["bridge_collections_model.py"])
+@pytest.mark.parametrize("module", MODULES_24)
 def test_aucune_cle_tr_dynamique(module):
     for node in ast.walk(ast.parse((PLUGIN_DIR / module).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr":
