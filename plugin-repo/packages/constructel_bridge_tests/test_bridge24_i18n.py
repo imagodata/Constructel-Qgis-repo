@@ -212,10 +212,10 @@ def test_libelles_fr_du_dock_et_de_la_confiance():
     assert fr["res.trust_accept"] == "Faire confiance à cette version" and fr["res.trust_cancel"] == "Annuler"
 
 
-def test_metadata_241_et_changelog_240_complet():
+def test_metadata_250_et_changelog_240_complet():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.4.1\n" in meta
-    assert "\nchangelog=v2.4.1 - " in meta
+    assert "\nversion=2.5.0\n" in meta
+    assert "\nchangelog=v2.5.0 - " in meta and "\n    v2.4.1 - " in meta
     assert "\nhasProcessingProvider=yes\n" in meta
     entry = meta[meta.index("    v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
     assert entry.isascii() and "\n" not in entry
