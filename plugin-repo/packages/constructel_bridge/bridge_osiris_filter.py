@@ -417,10 +417,13 @@ def apply_to_layer(layer, wanted: Optional[str], *, explicit: bool = True, colum
 
 @dataclass
 class ApplyReport:
-    """Issues d'un passage sur les couches : noms par issue, et couches
-    sautees parce qu'en edition (a reprendre a la fin de l'edition)."""
+    """Issues d'un passage sur les couches : noms par issue, couches
+    sautees parce qu'en edition (a reprendre a la fin de l'edition) et
+    filtres gardes (KEPT) avec leurs codes : ``(nom, codes poses, codes
+    voulus)``, chaque jeu trie ou None s'il est illisible."""
     by_outcome: dict
     editing_layers: list = field(default_factory=list)
+    kept: list = field(default_factory=list)
 
     def names(self, outcome: str) -> list:
         return list(self.by_outcome.get(outcome, ()))
@@ -434,11 +437,14 @@ def apply_to_layers(layers: Iterable, context_for: Callable[[object], LayerConte
     une couche qui leve est comptee REFUSED, jamais propagee."""
     by_outcome: dict = {}
     editing = []
+    kept = []
     for layer in layers:
         if not is_osiris_filter_layer(layer):
             continue
+        ctx = None
         try:
-            outcome = settle_layer(layer, context_for(layer))
+            ctx = context_for(layer)
+            outcome = settle_layer(layer, ctx)
         except Exception:  # noqa: BLE001 -- couche detruite entre-temps
             outcome = REFUSED
         try:
@@ -448,4 +454,14 @@ def apply_to_layers(layers: Iterable, context_for: Callable[[object], LayerConte
         by_outcome.setdefault(outcome, []).append(name)
         if outcome == EDITING:
             editing.append(layer)
-    return ApplyReport(by_outcome, editing)
+        elif outcome == KEPT:
+            try:
+                kept.append((name, _sorted_codes(current_filter(layer)), _sorted_codes(ctx.wanted)))
+            except Exception:  # noqa: BLE001 -- journal seulement
+                kept.append((name, None, None))
+    return ApplyReport(by_outcome, editing, kept)
+
+
+def _sorted_codes(expression) -> Optional[tuple]:
+    codes = codes_of(expression)
+    return tuple(sorted(codes)) if codes is not None else None

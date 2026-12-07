@@ -62,13 +62,16 @@ class OsirisFilterController:
     journal ; *reload_base()* : relit la vue avant un clic d'activation ;
     *same_base(layer)* : la couche lit la base connectee (sinon jamais
     reparee) ; *remove_source_sql(layer)* : retire le ``sql=`` d'une couche
-    invalide (QGIS y refuse setSubsetString)."""
+    invalide (QGIS y refuse setSubsetString) ; *defer(fn)* : rappel differe
+    (QTimer.singleShot(0, ...)) qui regroupe les avertissements de reparation
+    d'une lecture de projet en un seul message (sans : immediat)."""
 
     def __init__(self, project_getter: Callable, base_getter: Callable[[], Optional[BaseInfo]],
                  push: Callable[[str, str], None], log: Callable[[str], None], *,
                  reload_base: Optional[Callable[[], None]] = None,
                  same_base: Optional[Callable[[object], bool]] = None,
-                 remove_source_sql: Optional[Callable[[object], bool]] = None):
+                 remove_source_sql: Optional[Callable[[object], bool]] = None,
+                 defer: Optional[Callable[[Callable[[], None]], None]] = None):
         self._project = project_getter
         self._base = base_getter
         self._push = push
@@ -79,7 +82,10 @@ class OsirisFilterController:
         self._action = None
         self._menu = None
         self._updating = False
+        self._defer = defer
         self._watched: dict = {}   # id de couche -> (couche, slot, explicite)
+        self._pending_repaired: list = []   # noms a citer dans le prochain avertissement
+        self._flush_scheduled = False
 
     # -- etat --------------------------------------------------------------------------
 
@@ -99,13 +105,17 @@ class OsirisFilterController:
 
     def unload(self) -> None:
         """Debranche les attentes de fin d'edition et oublie l'action."""
-        for layer, slot, _explicit in list(self._watched.values()):
-            try:
-                layer.editingStopped.disconnect(slot)
-            except Exception:  # noqa: BLE001 -- couche detruite, deja debranche
-                pass
-        self._watched = {}
+        self.forget_watched()
+        self._pending_repaired = []
         self.unbind_action()
+
+    def forget_watched(self) -> None:
+        """Debranche et oublie toutes les attentes de fin d'edition
+        (QgsProject.cleared, dechargement) : un projet rouvert garde les
+        memes identifiants de couche, mais pas les memes objets."""
+        watched, self._watched = self._watched, {}
+        for layer, slot, _explicit in watched.values():
+            _disconnect(layer, slot)
 
     def enabled(self) -> bool:
         """Etat memorise dans le projet (desactive par defaut, decision 1)."""
@@ -277,6 +287,7 @@ class OsirisFilterController:
             report = apply_to_layers(self._osiris_layers(), self._context_for(base, wanted, False))
             self._watch(report, explicit=False)
             self._report(report, plan, wanted, explicit=False)
+            self._flush_repaired()   # avec ceux des layersAdded de la lecture
             return report
         except Exception as exc:  # noqa: BLE001 -- jamais bloquant
             self._log(f"Filtre OSIRIS : reapplication impossible ({exc})")
@@ -315,13 +326,18 @@ class OsirisFilterController:
                 continue
             previous = self._watched.get(layer_id)
             if previous is not None:
-                # Un clic l'emporte sur un passage implicite deja en attente.
-                if explicit and not previous[2]:
-                    self._watched[layer_id] = (previous[0], previous[1], True)
-                continue
+                if previous[0] is layer:
+                    # Un clic l'emporte sur un passage implicite deja en attente.
+                    if explicit and not previous[2]:
+                        self._watched[layer_id] = (layer, previous[1], True)
+                    continue
+                # Meme identifiant, autre objet (projet rouvert) : l'ancienne
+                # attente ne se declenchera jamais, on la remplace.
+                del self._watched[layer_id]
+                _disconnect(previous[0], previous[1])
 
-            def slot(*_args, _id=layer_id):
-                self._on_editing_stopped(_id)
+            def slot(*_args, _id=layer_id, _layer=layer):
+                self._on_editing_stopped(_id, _layer)
 
             try:
                 signal.connect(slot)
@@ -329,17 +345,16 @@ class OsirisFilterController:
                 continue
             self._watched[layer_id] = (layer, slot, explicit)
 
-    def _on_editing_stopped(self, layer_id: str) -> None:
+    def _on_editing_stopped(self, layer_id: str, emitter=None) -> None:
         """Fin d'edition d'une couche sautee : debranchement (usage unique)
-        puis ajustement selon l'etat COURANT de la bascule."""
-        entry = self._watched.pop(layer_id, None)
-        if entry is None:
+        puis ajustement selon l'etat COURANT de la bascule. Une attente qui
+        ne porte pas sur l'objet emetteur est ignoree."""
+        entry = self._watched.get(layer_id)
+        if entry is None or (emitter is not None and entry[0] is not emitter):
             return
+        del self._watched[layer_id]
         layer, slot, explicit = entry
-        try:
-            layer.editingStopped.disconnect(slot)
-        except Exception:  # noqa: BLE001
-            pass
+        _disconnect(layer, slot)
         try:
             base = self._base_info()
             if explicit:
@@ -357,8 +372,8 @@ class OsirisFilterController:
             report = apply_to_layers([layer], self._context_for(base, wanted, explicit))
             self._watch(report, explicit)
             self._log(f"Filtre OSIRIS : fin d'edition de {layer.name()} -> {sorted(report.by_outcome)}")
-            if report.count(REPAIRED):
-                self._push(LEVEL_WARNING, tr("osiris_filter.repaired", names=_SEP.join(report.names(REPAIRED))))
+            self._log_kept(report)
+            self._note_repaired(report.names(REPAIRED))
         except Exception as exc:  # noqa: BLE001 -- jamais bloquant
             self._log(f"Filtre OSIRIS : ajustement apres edition impossible ({exc})")
         finally:
@@ -399,14 +414,65 @@ class OsirisFilterController:
         else:
             for note in notes:
                 self._log(note)     # implicite : journal seulement
-            if repaired:
-                parts.append(tr("osiris_filter.repaired", names=_SEP.join(report.names(REPAIRED))))
-                level = LEVEL_WARNING
+            self._note_repaired(report.names(REPAIRED))   # un message par lecture (N2)
+        self._log_kept(report)
         if not parts:
             return
         text = " ".join(parts)
         self._log(text)
         self._push(level, text)
+
+
+    def _log_kept(self, report: ApplyReport) -> None:
+        """Filtres gardes par un passage implicite (regle B) : journal seulement."""
+        for name, old, new in report.kept:
+            self._log(f"Filtre OSIRIS : filtre garde sur {name} (codes poses {_codes_text(old)}, "
+                      f"codes voulus {_codes_text(new)}) ; reduction ou retrait sur clic seulement")
+
+    # -- avertissement de reparation, regroupe (N2) -------------------------------------
+
+    def _note_repaired(self, names) -> None:
+        """Couches reparees a citer : regroupees jusqu'au prochain passage
+        complet (sync) ou au rappel differe, pour qu'une lecture de projet
+        (layersAdded couche par couche) ne donne qu'un avertissement."""
+        fresh = [n for n in names if n not in self._pending_repaired]
+        if not fresh:
+            return
+        self._pending_repaired.extend(fresh)
+        if self._defer is None:
+            self._flush_repaired()
+            return
+        if self._flush_scheduled:
+            return
+        self._flush_scheduled = True
+        try:
+            self._defer(self._flush_repaired)
+        except Exception as exc:  # noqa: BLE001 -- pas de minuterie : tout de suite
+            self._log(f"Filtre OSIRIS : avertissement non differe ({exc})")
+            self._flush_repaired()
+
+    def _flush_repaired(self) -> None:
+        self._flush_scheduled = False
+        names, self._pending_repaired = self._pending_repaired, []
+        if not names:
+            return
+        try:
+            text = tr("osiris_filter.repaired", names=_SEP.join(names))
+            self._log(text)
+            self._push(LEVEL_WARNING, text)
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Filtre OSIRIS : avertissement de reparation impossible ({exc})")
+
+
+def _codes_text(codes) -> str:
+    return ", ".join(codes) if codes else "?"
+
+
+def _disconnect(layer, slot) -> None:
+    try:
+        layer.editingStopped.disconnect(slot)
+    except Exception:  # noqa: BLE001 -- couche detruite, deja debranche
+        pass
 
 
 def create_toggle_action(controller: OsirisFilterController, parent, icon=None):

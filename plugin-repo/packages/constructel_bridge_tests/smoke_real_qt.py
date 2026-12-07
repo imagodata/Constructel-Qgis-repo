@@ -1154,6 +1154,25 @@ def smoke_osiris_filter() -> None:
     assert worksites.subsetString() == "" and not action.isVisible()
     assert messages[count:] == [("warning", tr("osiris_filter.repaired", names="worksites"))]
     controller.unload()
+
+    # Lecture de projet : layersAdded couche par couche, un seul avertissement
+    # (vrai QTimer.singleShot(0) : rien avant le retour a la boucle Qt).
+    added = [_Layer("frozen_zones"), _Layer("deviations")]
+    for layer in added:
+        layer.setCustomProperty(of.LAYER_MARK_PROPERTY, wanted)
+        layer.setSubsetString(wanted)
+    grouped = []
+    reading = _Project([])
+    reader = OsirisFilterController(lambda: reading, lambda: of.BaseInfo(None, frozenset()),
+                                    lambda level, text: grouped.append((level, text)), lambda _text: None,
+                                    defer=lambda fn: QtCore.QTimer.singleShot(0, fn))
+    for layer in added:
+        reading.layers.append(layer)
+        reader.on_layers_added([layer])
+    assert grouped == [] and all(layer.subsetString() == "" for layer in added)
+    app.processEvents()
+    assert grouped == [("warning", tr("osiris_filter.repaired", names="frozen_zones, deviations"))]
+    reader.unload()
     window.deleteLater()
     app.processEvents()
     LOG.append(("osiris_filter", len(messages)))

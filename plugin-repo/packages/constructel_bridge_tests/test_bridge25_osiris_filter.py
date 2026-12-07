@@ -172,13 +172,14 @@ class Ctl:
     la colonne sur les sept tables."""
 
     def __init__(self, project, statuses=None, *, columns=ALL_TABLES, connected=True, same_base=None,
-                 reload_base=None):
+                 reload_base=None, defer=None):
         self.project = project
         self.state = {"statuses": statuses, "columns": columns, "connected": connected}
         self.messages, self.logs = [], []
         self.ctrl = OsirisFilterController(
             lambda: project, self._base, lambda level, text: self.messages.append((level, text)),
-            self.logs.append, reload_base=reload_base, same_base=same_base, remove_source_sql=remove_source_sql)
+            self.logs.append, reload_base=reload_base, same_base=same_base, remove_source_sql=remove_source_sql,
+            defer=defer)
         self.action = Action()
         self.ctrl.bind_action(self.action)
 
@@ -831,6 +832,110 @@ def test_unload_disconnects_pending_edit_watchers():
     assert layer.editingStopped.slots == []
 
 
+def test_a_reloaded_layer_with_the_same_id_is_watched_again():
+    # N1 (probe3 cas e) : projet rouvert, couche recreee avec le meme id.
+    old = osiris(name="worksites")
+    old.editing = True
+    project = Project(layers=[old])
+    c = Ctl(project, {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    assert len(old.editingStopped.slots) == 1
+    new = osiris(name="worksites")
+    new._id = old.id()
+    new.editing = True
+    project.layers = [new]
+    c.ctrl.on_toggled(False)
+    c.ctrl.on_toggled(True)
+    assert len(new.editingStopped.slots) == 1 and old.editingStopped.slots == []
+    new.stop_editing()
+    assert new.subsetString() == F_WYRE and new.editingStopped.slots == []
+
+
+def test_a_stale_watcher_never_acts_on_another_object():
+    old = osiris()
+    old.editing = True
+    c = Ctl(Project(layers=[old]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    stale_slot = old.editingStopped.slots[0]
+    new = osiris()
+    new._id = old.id()
+    new.editing = True
+    c.project.layers = [new]
+    c.ctrl.on_toggled(True)                         # remplace l'attente
+    stale_slot()                                    # ancien objet : ignore
+    assert len(new.editingStopped.slots) == 1 and old.id() in c.ctrl._watched
+
+
+def test_forget_watched_disconnects_everything():
+    layer = osiris()
+    layer.editing = True
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    c.ctrl.forget_watched()
+    assert layer.editingStopped.slots == [] and c.ctrl._watched == {}
+    layer.stop_editing()                            # plus rien ne se declenche
+    assert layer.subsetString() == ""
+
+
+# --- N2 : un seul avertissement de reparation par lecture de projet ----------------------------
+
+def test_repair_warnings_of_a_project_read_are_grouped_in_one_message():
+    pending = []
+    tables = ["frozen_zones", "worksites", "events"]
+    layers = [bridge_filtered(t, fields=["ogc_fid"]) for t in tables]
+    project = Project(layers=[])
+    c = Ctl(project, {"wyre": WYRE_FP}, columns=frozenset(), defer=pending.append)
+    for layer in layers:                            # layersAdded couche par couche
+        project.layers.append(layer)
+        c.ctrl.on_layers_added([layer])
+    assert c.messages == [] and len(pending) == 1   # un seul rappel differe
+    c.ctrl.sync()                                   # readProject : sync regroupe
+    assert c.messages == [("warning", tr("osiris_filter.repaired", names=", ".join(tables)))]
+    pending[0]()                                    # le rappel ne redit rien
+    assert len(c.messages) == 1
+
+
+def test_repair_warnings_of_layers_added_alone_are_grouped_by_the_deferred_call():
+    pending = []
+    layers = [bridge_filtered(t, fields=["ogc_fid"]) for t in ("worksites", "events")]
+    project = Project(layers=[])
+    c = Ctl(project, {"wyre": WYRE_FP}, columns=frozenset(), defer=pending.append)
+    for layer in layers:
+        project.layers.append(layer)
+        c.ctrl.on_layers_added([layer])
+    pending.pop()()
+    assert c.messages == [("warning", tr("osiris_filter.repaired", names="worksites, events"))]
+
+
+def test_a_failing_defer_still_warns_once():
+    def broken(_fn):
+        raise RuntimeError("pas de boucle Qt")
+
+    layer = bridge_filtered(fields=["ogc_fid"])
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP}, columns=frozenset(), defer=broken)
+    c.ctrl.on_layers_added([layer])
+    assert [m[0] for m in c.messages] == ["warning"]
+
+
+# --- N3 : filtre garde journalise -------------------------------------------------------------
+
+def test_kept_filter_is_logged_with_old_and_new_codes_never_pushed():
+    layer = osiris()
+    project = Project(operators="wyre,orange", layers=[layer])
+    c = Ctl(project, {"wyre": WYRE_FP, "orange": ORANGE_FP})
+    c.ctrl.on_toggled(True)
+    assert layer.subsetString() == F_BOTH
+    c.state["statuses"] = {"wyre": WYRE_FP, "orange": ORANGE_NO_FP}
+    count = len(c.messages)
+    c.logs.clear()
+    report = c.ctrl.sync()
+    assert report.names(of.KEPT) == ["worksites"]
+    assert report.kept == [("worksites", ("ORANGE", "WYRE"), ("WYRE",))]
+    assert layer.subsetString() == F_BOTH and len(c.messages) == count
+    assert any("filtre garde sur worksites" in line and "ORANGE, WYRE" in line and "codes voulus WYRE" in line
+               for line in c.logs)
+
+
 # --- F : robustesse -------------------------------------------------------------------------
 
 def test_destroyed_qt_action_never_escapes_sync():
@@ -1009,7 +1114,8 @@ def test_plugin_same_base_matches_host_and_database(bp18):
     plugin = _plugin(bp18)
     ours = osiris()
     ours._source = ours._source.replace("host=test-host.invalid", f"host={bp18.DEFAULT_HOST}").replace(
-        "dbname='farois_ftth'", f"dbname='{bp18.DEFAULT_DBNAME}'")
+        "dbname='farois_ftth'", f"dbname='{bp18.DEFAULT_DBNAME}'").replace(
+        "port=5432", f"port={bp18.DEFAULT_PORT}")
     assert plugin._osiris_same_base(ours)
     other_db = osiris()
     other_db._source = ours._source.replace(f"dbname='{bp18.DEFAULT_DBNAME}'", "dbname='copie_locale'")
@@ -1017,6 +1123,46 @@ def test_plugin_same_base_matches_host_and_database(bp18):
     other_host = osiris()
     other_host._source = ours._source.replace(f"host={bp18.DEFAULT_HOST}", "host=elsewhere.invalid")
     assert not plugin._osiris_same_base(other_host)
+
+
+def test_plugin_same_base_compares_the_port_too(bp18, monkeypatch):
+    # Choix 3 (seconde revue) : meme hote et meme base sur un autre port =
+    # autre serveur (tunnel, copie locale) : jamais repare.
+    monkeypatch.setattr(bp18, "DEFAULT_HOST", "db.example.invalid")
+    monkeypatch.setattr(bp18, "DEFAULT_PORT", 5433)
+    monkeypatch.setattr(bp18, "BE_HOST", "")
+    plugin = _plugin(bp18)
+
+    def layer(port_part):
+        ly = osiris()
+        ly._source = (f"dbname='{bp18.DEFAULT_DBNAME}' host=db.example.invalid {port_part}"
+                      "key='ogc_fid' table=\"osiris\".\"worksites\" (geom)")
+        return ly
+
+    assert plugin._osiris_same_base(layer("port=5433 "))
+    assert not plugin._osiris_same_base(layer("port=6543 "))
+    assert not plugin._osiris_same_base(layer(""))       # sans port : 5432 (defaut libpq)
+    monkeypatch.setattr(bp18, "DEFAULT_PORT", 5432)
+    assert plugin._osiris_same_base(layer(""))
+
+
+def test_plugin_project_cleared_forgets_pending_edit_watchers(bp18):
+    plugin = _plugin(bp18)
+    layer = osiris()
+    layer.editing = True
+    report = of.apply_to_layers([layer], lambda _ly: of.LayerContext(F_WYRE, True))
+    plugin._osiris_filter._watch(report, explicit=True)
+    assert len(layer.editingStopped.slots) == 1
+    plugin._on_project_cleared()
+    assert layer.editingStopped.slots == [] and plugin._osiris_filter._watched == {}
+
+
+def test_plugin_defers_the_repair_warning_through_a_zero_timer(bp18, monkeypatch):
+    plugin = _plugin(bp18)
+    calls = []
+    monkeypatch.setattr(bp18.QTimer, "singleShot", staticmethod(lambda ms, fn: calls.append((ms, fn))))
+    plugin._osiris_filter._defer(print)
+    assert calls == [(0, print)]
 
 
 def test_plugin_remove_source_sql_rebuilds_an_invalid_layer(bp18):

@@ -1138,7 +1138,8 @@ class ConstructelBridgePlugin:
         self._osiris_filter = OsirisFilterController(
             QgsProject.instance, self._osiris_base, self._push_osiris_message, self._log,
             reload_base=self._reload_osiris_base, same_base=self._osiris_same_base,
-            remove_source_sql=self._osiris_remove_source_sql)
+            remove_source_sql=self._osiris_remove_source_sql,
+            defer=lambda fn: QTimer.singleShot(0, fn))
         self._osiris_filter_action = None
 
     # =====================================================================
@@ -3098,13 +3099,15 @@ class ConstructelBridgePlugin:
         return OsirisBaseInfo(self._osiris_footprints, self._osiris_column_tables)
 
     def _osiris_same_base(self, layer) -> bool:
-        """La couche lit la base de la session (hote connu, meme base) : seule
-        une telle couche peut etre reparee d'apres le catalogue lu."""
+        """La couche lit la base de la session (hote et port connus, meme
+        base) : seule une telle couche peut etre reparee d'apres le catalogue
+        lu. Port absent de la source : 5432 (defaut libpq)."""
         source = layer.source() or ""
         host = datasource_param(source, "host") or ""
+        port = (datasource_param(source, "port") or "5432").strip()
         dbname = datasource_param(source, "dbname") or ""
-        hosts = {h for h in (DEFAULT_HOST, BE_HOST) if h}
-        return bool(host) and host in hosts and dbname == DEFAULT_DBNAME
+        servers = {(h, str(p)) for h, p in ((DEFAULT_HOST, DEFAULT_PORT), (BE_HOST, BE_PORT)) if h}
+        return bool(host) and (host, port) in servers and dbname == DEFAULT_DBNAME
 
     def _osiris_remove_source_sql(self, layer) -> bool:
         """Couche invalide (QGIS y refuse setSubsetString) : source reconstruite
@@ -5133,7 +5136,9 @@ class ConstructelBridgePlugin:
     def _on_project_cleared(self) -> None:
         """QgsProject.cleared : le projet QGIS ouvert n'est plus celui-ci."""
         self._opened_qgis_project = None
-        # 2.5 : nouveau projet -> bascule decochee (decision 1).
+        # 2.5 : nouveau projet -> bascule decochee (decision 1) ; les attentes
+        # de fin d'edition portaient sur les couches de l'ancien projet.
+        self._osiris_filter.forget_watched()
         self._osiris_filter.refresh_action()
 
     def _open_qgis_project(self, row) -> bool:

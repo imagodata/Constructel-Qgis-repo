@@ -54,7 +54,7 @@ Révisé le 07/12 après la revue de la PR #63 (règles A à F).
 - **Couche concernée** : fournisseur `postgres`, source `osiris.<une des 7>`,
   quel que soit son groupe ou son nom. Présence de la colonne : catalogue de
   la base connectée si la couche vient de cette base (même hôte Bridge, même
-  `dbname`), sinon champs de la couche.
+  `dbname`, même port ; port absent = 5432), sinon champs de la couche.
 - **État** : propriété de projet `bridge/osiris_footprint_filter` (`"1"`,
   absente ou `"0"` = désactivé). Marque de couche
   `constructel_bridge/osiris_filter` = texte du filtre posé par le Bridge.
@@ -67,8 +67,10 @@ Révisé le 07/12 après la revue de la PR #63 (règles A à F).
 - **A. Jamais coincé.**
   - Réparation : un filtre égal à la marque, sur une table **sans** la
     colonne dans la base connectée, est retiré d'office, même en implicite.
-    Avertissement une fois (FR/EN/PT) ; la propriété de projet n'est pas
-    modifiée.
+    Un seul avertissement par lecture de projet ou par passage (FR/EN/PT) :
+    les couches réparées par `layersAdded` sont regroupées jusqu'au `sync` de
+    la lecture ou, à défaut, jusqu'au retour à la boucle Qt
+    (`QTimer.singleShot(0)`). La propriété de projet n'est pas modifiée.
   - Couche invalide : `setSubsetString` refusé par QGIS ; le retrait
     reconstruit la source sans `sql=` (`setDataSource`, découpage
     `parse_datasource` du dépôt, à l'octet près).
@@ -78,7 +80,9 @@ Révisé le 07/12 après la revue de la PR #63 (règles A à F).
 - **B. Implicite prudent** : un passage implicite ne retire un filtre que par
   réparation. Une perte d'emprise ou une vue vide ne retire rien ; un
   changement d'opérateurs ne fait qu'élargir (nouveaux codes ⊇ anciens),
-  sinon le filtre est gardé. La vue est relue au clic d'activation.
+  sinon le filtre est gardé (issue `KEPT`, journalisée avec les codes posés
+  et les codes voulus, jamais dans la barre de messages). La vue est relue au
+  clic d'activation.
 - **C. Messages** : filtre de l'utilisateur, couche en édition, refus de
   QGIS → journal seulement en implicite ; barre de messages seulement au
   clic et pour la réparation.
@@ -88,8 +92,11 @@ Révisé le 07/12 après la revue de la PR #63 (règles A à F).
   les exclusions. Un filtre retouché à la main devient celui de la personne :
   jamais modifié ni vidé.
 - **E. Couche en édition** : sautée et citée ; un `editingStopped` à usage
-  unique (débranché au déchargement) ajuste la couche à la fin de l'édition
-  selon l'état courant.
+  unique ajuste la couche à la fin de l'édition selon l'état courant.
+  L'attente porte sur l'objet couche, pas seulement sur son identifiant
+  (stable dans les projets Bridge) : une couche rechargée sous le même
+  identifiant est de nouveau surveillée. Toutes les attentes sont débranchées
+  sur `QgsProject.cleared` et au déchargement.
 - **Jamais bloquant** : `refresh_action` et chaque passage sont protégés ;
   toute erreur est journalisée ; projet et couches s'ouvrent comme avant.
 
@@ -107,14 +114,33 @@ Raison de l'emplacement : geste de travail sur la carte, sans ouvrir la
 fenêtre d'accueil ; le menu existe dans QGIS 3.28 à 4.x ; il n'est pas dans le
 dock Ressources (que la 2.4.2 remanie).
 
-## 6. Hors périmètre
+## 6. Recette réservée à un vrai QGIS (3.28, 3.44, 4.x)
+
+Ce que les doublures et la fumée Qt ne peuvent pas trancher :
+
+- **R1** : couche PostGIS dont le `sql=` cite une colonne absente. Est-elle
+  invalide, ou valide et vide ? La réparation doit la rendre entière dans les
+  deux cas.
+- **R2** : `setDataSource` sur une couche invalide conserve-t-il style,
+  étiquettes et formulaires ? `storedSubsetString` ne ressuscite-t-il pas le
+  filtre (enregistrement puis réouverture) ?
+- **R3** : aller-retour exact du texte `sql=` à l'enregistrement, guillemets
+  compris en QGIS 4 ; la marque doit encore correspondre (comparaison
+  canonique).
+- **R4** : état « modifié » du projet après une réparation, à l'ouverture et
+  à la connexion.
+- Aussi : `editingStopped` réel ; ordre du menu Base de données et
+  `deleteLater` au rechargement du plugin ; infobulles ; rôle sans USAGE sur
+  `osiris` ; QField / QFieldSync ; performance sur un gros projet.
+
+## 7. Hors périmètre
 
 - Filtre par périmètre MRO du login (décision 5).
 - Toute requête spatiale côté Bridge.
 - QField : le filtre est enregistré dans la source de la couche du projet ;
   sa prise en compte par QField est à recetter.
 
-## 7. Déploiement
+## 8. Déploiement
 
 - **Ordre** : migration Farois (colonne `operator_codes` sur les 7 tables et
   vue `osiris.v_operator_footprint_status`) en production **avant** la
