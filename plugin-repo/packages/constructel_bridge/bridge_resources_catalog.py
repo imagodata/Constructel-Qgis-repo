@@ -298,7 +298,7 @@ def extract_verified(data: bytes, entry: CatalogueEntry, root: Path) -> Path:
     target = copy_dir(root, entry.id, entry.sha256)
     if verified_copy(root, entry.id, entry.sha256) is not None:
         return target
-    staging = root / STAGING / f"{entry.id}-{entry.sha256[:12]}-{uuid.uuid4().hex}"
+    staging = staging_dir(root)
     try:
         for rel, body in contents:
             path = staging.joinpath(*rel.parts)
@@ -316,6 +316,14 @@ def extract_verified(data: bytes, entry: CatalogueEntry, root: Path) -> Path:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
     return target
+
+
+def staging_dir(root: Path) -> Path:
+    """Dossier d'extraction provisoire : ``<root>/.staging/<12 hexadécimaux>``,
+    PLUS COURT que la copie finale ``<root>/<id>/<sha256[:16]>`` (limite de
+    260 caractères des chemins Windows : un joint qui tient dans la copie
+    finale tient aussi pendant l'écriture)."""
+    return Path(root) / STAGING / uuid.uuid4().hex[:12]
 
 
 def verified_copy(root: Path, entry_id: str, sha: str):
