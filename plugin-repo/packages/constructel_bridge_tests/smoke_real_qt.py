@@ -1029,8 +1029,10 @@ def smoke_collection_manage() -> None:
 def smoke_osiris_filter() -> None:
     """2.5 : bascule « Filtrer OSIRIS sur l'emprise du projet » avec une VRAIE
     QAction dans un vrai QMenu de QToolButton : masquee sans la vue, clic
-    (trigger) qui pose puis retire le filtre, couche en edition refusee sans
-    exception, puis grisee quand aucun operateur n'a d'emprise."""
+    (trigger) qui pose puis retire le filtre, couche en edition ajustee a la
+    fin de l'edition (vrai signal pyqtSignal), bascule grisee sans emprise,
+    puis geste de reparation : projet filtre rouvert sur une base sans la
+    colonne -> filtre retire d'office, un message, bascule masquee ensuite."""
     from constructel_bridge import bridge_osiris_filter as of
     from constructel_bridge.bridge_osiris_filter_controller import OsirisFilterController, install_toggle_action
     from constructel_bridge.i18n import tr
@@ -1039,9 +1041,15 @@ def smoke_osiris_filter() -> None:
         def indexOf(self, name):  # noqa: N802
             return 2 if name == of.OPERATOR_CODES_COLUMN else -1
 
-    class _Layer:
+    class _Layer(QtCore.QObject):
+        editingStopped = QtCore.pyqtSignal()
+
         def __init__(self, table, editing=False):
+            super().__init__()
             self._table, self._subset, self._props, self.editing = table, "", {}, editing
+
+        def id(self):
+            return self._table
 
         def providerType(self):  # noqa: N802
             return "postgres"
@@ -1097,37 +1105,55 @@ def smoke_osiris_filter() -> None:
 
     worksites, events = _Layer("worksites"), _Layer("events", editing=True)
     project = _Project([worksites, events])
-    state = {"statuses": None}
+    state = {"base": None}
     messages = []
     window = QtWidgets.QMainWindow()
     button = QtWidgets.QToolButton(window)
     menu = QtWidgets.QMenu(window)
     button.setMenu(menu)
-    controller = OsirisFilterController(lambda: project, lambda: state["statuses"],
+    controller = OsirisFilterController(lambda: project, lambda: state["base"],
                                         lambda level, text: messages.append((level, text)), lambda _text: None)
     action = install_toggle_action(controller, menu, window, QtGui.QIcon())
-    assert action in menu.actions() and action.isCheckable() and menu.toolTipsVisible()
-    assert not action.isVisible()                                   # base sans la vue
-    state["statuses"] = {"wyre": of.FootprintStatus("WYRE", "wyre", True, 200.0, "2026-12-07"),
-                         "orange": of.FootprintStatus("ORANGE", "orange", False)}
+    assert action in menu.actions() and action.isCheckable()
+    assert not action.isVisible() and not menu.toolTipsVisible()     # base sans la vue
+    columns = frozenset(of.OSIRIS_FILTER_TABLES)
+    state["base"] = of.BaseInfo({"wyre": of.FootprintStatus("WYRE", "wyre", True, 200.0, "2026-12-07"),
+                                 "orange": of.FootprintStatus("ORANGE", "orange", False)}, columns)
     controller.sync()
-    assert action.isVisible() and action.isEnabled() and not action.isChecked()
+    assert action.isVisible() and action.isEnabled() and not action.isChecked() and menu.toolTipsVisible()
     action.trigger()                                                # vrai clic Qt : triggered(bool)
     app.processEvents()
-    assert action.isChecked() and worksites.subsetString() == '"operator_codes" && ARRAY[\'WYRE\']::text[]'
+    wanted = '"operator_codes" && ARRAY[\'WYRE\']::text[]'
+    assert action.isChecked() and worksites.subsetString() == wanted
     assert events.subsetString() == "" and messages[-1][0] == "warning"
     assert tr("osiris_filter.without_footprint", operators="Orange") in messages[-1][1]
+    events.editing = False
+    events.editingStopped.emit()                                    # fin d'edition : filtre ajuste
+    app.processEvents()
+    assert events.subsetString() == wanted
     action.trigger()
     app.processEvents()
-    assert not action.isChecked() and worksites.subsetString() == ""
-    state["statuses"]["wyre"] = of.FootprintStatus("WYRE", "wyre", False)
+    assert not action.isChecked() and worksites.subsetString() == "" and events.subsetString() == ""
+    state["base"] = of.BaseInfo({"wyre": of.FootprintStatus("WYRE", "wyre", False)}, columns)
     controller.sync()
     assert action.isVisible() and not action.isEnabled()
     assert action.text() == tr("osiris_filter.action_no_footprint", operators="Wyre, Orange")
     menu.popup(QtCore.QPoint(0, 0))
     app.processEvents()
     menu.hide()
-    controller.unbind_action()
+
+    # Reparation : projet enregistre filtre, rouvert sur une base sans la colonne ni la vue.
+    worksites.setCustomProperty(of.LAYER_MARK_PROPERTY, wanted)
+    worksites.setSubsetString(wanted)
+    state["base"] = None                                            # avant la connexion : rien
+    controller.sync()
+    assert worksites.subsetString() == wanted and action.isVisible() and action.isChecked() and action.isEnabled()
+    count = len(messages)
+    state["base"] = of.BaseInfo(None, frozenset())                  # connexion : catalogue sans colonne
+    controller.sync()
+    assert worksites.subsetString() == "" and not action.isVisible()
+    assert messages[count:] == [("warning", tr("osiris_filter.repaired", names="worksites"))]
+    controller.unload()
     window.deleteLater()
     app.processEvents()
     LOG.append(("osiris_filter", len(messages)))

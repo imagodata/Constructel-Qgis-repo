@@ -39,36 +39,69 @@ Région, une sous-requête spatiale 2,7 à 3,3 s. **Pas de filtre spatial.**
 
 ## 4. Comportement
 
-- **Détection** : à la connexion, `to_regclass` + `has_table_privilege` sur
-  la vue, puis lecture si elle est lisible. Vue absente, illisible ou lecture
-  en échec : bascule **masquée**, aucun message, aucune couche touchée
-  (comportement 2.4.1). Hors connexion : idem.
+Révisé le 07/12 après la revue de la PR #63 (règles A à F).
+
+- **Détection, purement catalogue** : à la connexion, trois lectures.
+  1. Colonnes : `pg_attribute`/`pg_class`/`pg_namespace`, liste des tables
+     `osiris.*` parmi les 7 qui portent `operator_codes` (non supprimée).
+  2. Vue : `has_schema_privilege(n.oid, 'USAGE') AND
+     has_table_privilege(c.oid, 'SELECT')` sur les oid du catalogue (pas de
+     `to_regclass`, qui échoue sans USAGE sur le schéma).
+  3. Lecture de la vue (`ORDER BY operator_code, schema_name`) seulement si
+     elle est lisible ; les lignes rejetées sont journalisées.
+  Échec des lectures : rien n'est connu, aucune couche n'est touchée.
+  Hors connexion Bridge : idem (aucune réparation possible).
 - **Couche concernée** : fournisseur `postgres`, source `osiris.<une des 7>`,
-  quel que soit son groupe ou son nom, **et** champ `operator_codes` présent
-  dans ses champs (test couche par couche, sans requête).
+  quel que soit son groupe ou son nom. Présence de la colonne : catalogue de
+  la base connectée si la couche vient de cette base (même hôte Bridge, même
+  `dbname`), sinon champs de la couche.
 - **État** : propriété de projet `bridge/osiris_footprint_filter` (`"1"`,
   absente ou `"0"` = désactivé). Marque de couche
-  `constructel_bridge/osiris_filter` = texte exact du filtre posé par le Bridge.
-- **Filtre utilisateur** : une couche dont le filtre n'est pas celui de la
-  marque n'est jamais modifiée ni vidée ; elle est citée dans le message. Une
-  marque dont le filtre a été retouché à la main est abandonnée (le filtre
-  devient celui de la personne).
-- **Couche en édition** : `setSubsetString` refusé par QGIS ; la couche est
-  sautée et citée, aucune exception.
-- **Réapplication** : clic sur la bascule ; ouverture d'un projet ; connexion
-  (vue lue) ; fin d'un chargement depuis l'accueil (les opérateurs du projet
-  ont pu changer) ; couche OSIRIS ajoutée (navigateur, chargement). L'ajout de
-  couche ne fait que **poser** le filtre, jamais le retirer.
-- **Jamais bloquant** : toute erreur est journalisée ; projet et couches
-  s'ouvrent comme avant.
+  `constructel_bridge/osiris_filter` = texte du filtre posé par le Bridge.
+  Comparaison canonique (blancs normalisés), car QGIS peut réécrire le texte
+  à l'enregistrement.
+- **Passage explicite / implicite** : explicite = clic sur la bascule ;
+  implicite = ouverture d'un projet Bridge, connexion, fin d'un chargement
+  depuis l'accueil, couche OSIRIS ajoutée, fin d'édition. Rien hors projet
+  Bridge (`bridge/operator` ou `bridge/version`).
+- **A. Jamais coincé.**
+  - Réparation : un filtre égal à la marque, sur une table **sans** la
+    colonne dans la base connectée, est retiré d'office, même en implicite.
+    Avertissement une fois (FR/EN/PT) ; la propriété de projet n'est pas
+    modifiée.
+  - Couche invalide : `setSubsetString` refusé par QGIS ; le retrait
+    reconstruit la source sans `sql=` (`setDataSource`, découpage
+    `parse_datasource` du dépôt, à l'octet près).
+  - Tant qu'une couche porte un filtre du Bridge, la bascule est visible,
+    cochée et décochable, même sans vue ni emprise ; décocher retire sans
+    relire la vue. Grisée seulement s'il n'y a aucun filtre du Bridge.
+- **B. Implicite prudent** : un passage implicite ne retire un filtre que par
+  réparation. Une perte d'emprise ou une vue vide ne retire rien ; un
+  changement d'opérateurs ne fait qu'élargir (nouveaux codes ⊇ anciens),
+  sinon le filtre est gardé. La vue est relue au clic d'activation.
+- **C. Messages** : filtre de l'utilisateur, couche en édition, refus de
+  QGIS → journal seulement en implicite ; barre de messages seulement au
+  clic et pour la réparation.
+- **D. Filtre vidé à la main** : la marque est abandonnée et une exclusion
+  est mémorisée sur la couche (`constructel_bridge/osiris_filter_excluded`),
+  respectée en implicite. Seul un clic d'activation repose partout et efface
+  les exclusions. Un filtre retouché à la main devient celui de la personne :
+  jamais modifié ni vidé.
+- **E. Couche en édition** : sautée et citée ; un `editingStopped` à usage
+  unique (débranché au déchargement) ajuste la couche à la fin de l'édition
+  selon l'état courant.
+- **Jamais bloquant** : `refresh_action` et chaque passage sont protégés ;
+  toute erreur est journalisée ; projet et couches s'ouvrent comme avant.
 
 ## 5. Interface
 
 Action à cocher « Filtrer OSIRIS sur l'emprise du projet » dans le menu
 déroulant du bouton Constructel Bridge et dans Base de données › Constructel
-Bridge, après « Accueil · charger les couches ». Grisée, son libellé porte la
-raison (projet sans opérateur, opérateurs sans emprise) : lisible sans
-survol, y compris dans le menu Base de données. Libellés FR / EN / PT.
+Bridge, juste après « Accueil · charger les couches ». Grisée, son libellé
+porte la raison (projet sans opérateur, opérateurs sans emprise, emprise
+indisponible) : lisible sans survol, y compris dans le menu Base de données.
+Infobulles affichées seulement si la bascule est visible. Libellés FR / EN /
+PT. L'action est détruite (`deleteLater`) au déchargement.
 
 Raison de l'emplacement : geste de travail sur la carte, sans ouvrir la
 fenêtre d'accueil ; le menu existe dans QGIS 3.28 à 4.x ; il n'est pas dans le
@@ -80,3 +113,17 @@ dock Ressources (que la 2.4.2 remanie).
 - Toute requête spatiale côté Bridge.
 - QField : le filtre est enregistré dans la source de la couche du projet ;
   sa prise en compte par QField est à recetter.
+
+## 7. Déploiement
+
+- **Ordre** : migration Farois (colonne `operator_codes` sur les 7 tables et
+  vue `osiris.v_operator_footprint_status`) en production **avant** la
+  publication de la 2.5.0. Sans le contrat, la 2.5.0 se comporte comme la
+  2.4.1 (bascule masquée).
+- **Postes restés en 2.4.1** : un projet enregistré avec le filtre actif
+  garde son `sql=` dans la source des couches ; ouvert en 2.4.1, le filtre
+  reste actif sans bascule pour l'enlever (seul recours : vider le filtre à
+  la main). Prévoir la mise à jour de **tous** les postes en 2.5.0.
+- **Ne jamais retirer la colonne** en production une fois la 2.5.0 diffusée :
+  la réparation (règle A) le rattrape sur une couche connectée au Bridge,
+  mais pas un projet ouvert hors connexion ni QField.

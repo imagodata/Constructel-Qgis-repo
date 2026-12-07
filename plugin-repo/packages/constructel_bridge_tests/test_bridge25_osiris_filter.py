@@ -2,8 +2,13 @@
 docs/superpowers/specs/2026-12-07-bridge-filtre-osiris-emprise-design.md).
 
 Logique pure (bridge_osiris_filter), controleur (bridge_osiris_filter_controller)
-et cablage du plugin (lecture de la vue a la connexion). Doublures seulement ;
-la fumee Qt reel (smoke_real_qt.py, smoke_osiris_filter) couvre la QAction.
+et cablage du plugin (lecture du catalogue et de la vue a la connexion,
+reparation, menus). Doublures seulement ; la fumee Qt reel (smoke_real_qt.py,
+smoke_osiris_filter) couvre la QAction et le geste de reparation.
+
+Regles de la revue du 07/12 : A (jamais coince, reparation), B (pas de retrait
+implicite pour une raison d'emprise), C (messages), D (filtre vide a la main),
+E (couche en edition), F (robustesse), G (menus, tests).
 """
 from __future__ import annotations
 
@@ -30,40 +35,87 @@ def _qgis_stubs(bp18):
         "constructel_bridge.bridge_osiris_filter_controller").OsirisFilterController
     tr = importlib.import_module("constructel_bridge.i18n").tr
 
+
 PLUGIN_DIR = Path(__file__).resolve().parent.parent / "constructel_bridge"
 CODES = ["ogc_fid", "geom", "operator_codes"]
+ALL_TABLES = frozenset(of.OSIRIS_FILTER_TABLES)
 WYRE_FP = of.FootprintStatus("WYRE", "wyre", True, 200.0, "2026-12-07 06:00:00+01")
+WYRE_NO_FP = of.FootprintStatus("WYRE", "wyre", False)
 ORANGE_NO_FP = of.FootprintStatus("ORANGE", "orange", False, 200.0, None)
 ORANGE_FP = of.FootprintStatus("ORANGE", "orange", True, 200.0, "2026-12-07 06:00:00+01")
 F_WYRE = '"operator_codes" && ARRAY[\'WYRE\']::text[]'
 F_BOTH = '"operator_codes" && ARRAY[\'WYRE\',\'ORANGE\']::text[]'
+USER = "\"status\" = 'OPEN'"
+
+
+class Signal:
+    def __init__(self):
+        self.slots = []
+
+    def connect(self, slot):
+        self.slots.append(slot)
+
+    def disconnect(self, slot):
+        self.slots.remove(slot)
+
+    def emit(self):
+        for slot in list(self.slots):
+            slot()
 
 
 class Layer(FakeLayer):
-    """Couche OSIRIS fidele a QGIS sur le filtre : en edition,
-    setSubsetString rend False et ne change rien."""
+    """Couche OSIRIS fidele a QGIS sur le filtre : en edition ou invalide,
+    setSubsetString rend False et ne change rien ; editingStopped."""
 
     editing = False
     refuse = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.editingStopped = Signal()
+        self.subset_calls = []
 
     def isEditable(self):
         return self.editing
 
     def setSubsetString(self, subset):
+        self.subset_calls.append(subset)
         if self.editing or self.refuse:
             return False
         return super().setSubsetString(subset)
 
+    def stop_editing(self):
+        self.editing = False
+        self.editingStopped.emit()
 
-def osiris(table="worksites", fields=CODES, name=None, subset=""):
+
+def osiris(table="worksites", fields=CODES, name=None, subset="", mark=None):
     layer = Layer.pg("osiris", table, name, key="ogc_fid", fields=fields)
     layer._subset = subset
+    if mark is not None:
+        layer.setCustomProperty(of.LAYER_MARK_PROPERTY, mark)
+    return layer
+
+
+def bridge_filtered(table="worksites", expression=F_WYRE, **kw):
+    return osiris(table, subset=expression, mark=expression, **kw)
+
+
+def invalid_bridge_filtered(table="worksites", expression=F_WYRE):
+    """Couche invalide (colonne absente) : QGIS garde le filtre dans le sql=
+    de sa source et ne fournit pas de champs fiables."""
+    layer = osiris(table, fields=(), mark=expression)
+    layer._source += f" sql={expression}"
+    layer._subset = ""
+    layer.valid = False
     return layer
 
 
 class Project:
     def __init__(self, operators="wyre", labels='{"orange": "Orange", "wyre": "Wyre"}', layers=()):
-        self.entries = {("bridge", "operator"): operators, ("bridge", "operator_labels"): labels}
+        self.entries = {("bridge", "operator_labels"): labels}
+        if operators is not None:
+            self.entries[("bridge", "operator")] = operators
         self.layers = list(layers)
 
     def readEntry(self, scope, key, default=""):
@@ -77,6 +129,9 @@ class Project:
 
     def mapLayers(self):
         return {layer.id(): layer for layer in self.layers}
+
+    def enabled_flag(self):
+        return self.entries.get(("bridge", "osiris_footprint_filter"))
 
 
 class Action:
@@ -100,14 +155,37 @@ class Action:
         self.tooltip = t
 
 
-def controller(project, statuses):
-    messages, logs = [], []
-    state = {"statuses": statuses}
-    ctrl = OsirisFilterController(lambda: project, lambda: state["statuses"],
-                                  lambda level, text: messages.append((level, text)), logs.append)
-    action = Action()
-    ctrl.bind_action(action)
-    return ctrl, action, messages, state
+class Menu:
+    tips = None
+
+    def setToolTipsVisible(self, v):
+        self.tips = v
+
+
+def remove_source_sql(layer):
+    layer.setDataSource(of.source_without_sql(layer.source()), layer.name(), layer.providerType())
+    return True
+
+
+class Ctl:
+    """Controleur sur un projet de doublure ; base connectee par defaut, avec
+    la colonne sur les sept tables."""
+
+    def __init__(self, project, statuses=None, *, columns=ALL_TABLES, connected=True, same_base=None,
+                 reload_base=None):
+        self.project = project
+        self.state = {"statuses": statuses, "columns": columns, "connected": connected}
+        self.messages, self.logs = [], []
+        self.ctrl = OsirisFilterController(
+            lambda: project, self._base, lambda level, text: self.messages.append((level, text)),
+            self.logs.append, reload_base=reload_base, same_base=same_base, remove_source_sql=remove_source_sql)
+        self.action = Action()
+        self.ctrl.bind_action(self.action)
+
+    def _base(self):
+        if not self.state["connected"]:
+            return None
+        return of.BaseInfo(self.state["statuses"], self.state["columns"])
 
 
 # --- catalogue et sketcher ---------------------------------------------------------------
@@ -131,6 +209,26 @@ def test_osiris_tables_never_enter_the_sketcher_target_choice():
     assert not of.OSIRIS_FILTER_TABLES & OPERATOR_TABLES
 
 
+# --- requetes (F8, F12) -------------------------------------------------------------------
+
+def test_detection_reads_the_catalog_only_never_to_regclass():
+    for query in (of.FOOTPRINT_DETECT_QUERY, of.COLUMN_TABLES_QUERY):
+        assert "to_regclass" not in query and "pg_catalog.pg_class" in query and "pg_catalog.pg_namespace" in query
+    assert "has_schema_privilege(n.oid, 'USAGE')" in of.FOOTPRINT_DETECT_QUERY
+    assert "has_table_privilege(c.oid, 'SELECT')" in of.FOOTPRINT_DETECT_QUERY
+    assert "pg_catalog.pg_attribute" in of.COLUMN_TABLES_QUERY and "attisdropped" in of.COLUMN_TABLES_QUERY
+    assert of.column_tables_params() == (sorted(of.OSIRIS_FILTER_TABLES),)
+
+
+def test_footprint_query_is_ordered():
+    assert of.FOOTPRINT_QUERY.endswith("ORDER BY operator_code, schema_name")
+
+
+def test_parse_column_tables_keeps_the_seven_tables_only():
+    assert of.parse_column_tables([("worksites",), ("events",), ("v_frozen_zones_communs",), ()]) == {
+        "worksites", "events"}
+
+
 # --- expression, lignes de la vue, plan ---------------------------------------------------
 
 def test_filter_expression_matches_the_contract():
@@ -144,21 +242,24 @@ def test_filter_expression_refuses_unsafe_codes(codes):
         of.filter_expression(codes)
 
 
-def test_parse_footprint_rows_keeps_valid_rows_only():
+def test_parse_footprint_rows_keeps_valid_rows_only_and_logs_the_others():
     rows = [
         ("WYRE", "wyre", True, 200, "2026-12-07"),
         ("ORANGE", "orange", False, None, None),
         ("BAD'", "bad", True, 200, None),
+        ("BE-ONE", "beone", True, 200, None),
         ("PROXIMUS", "Proximus-schema", True, 200, None),
         ("WYRE2", "wyre", True, 200, None),       # schema deja vu : premiere ligne gardee
         ("NULLFP", "nullfp", None, None, None),   # has_footprint NULL -> sans emprise
         ("SHORT",),
     ]
-    statuses = of.parse_footprint_rows(rows)
+    logs = []
+    statuses = of.parse_footprint_rows(rows, log=logs.append)
     assert set(statuses) == {"wyre", "orange", "nullfp"}
     assert statuses["wyre"] == of.FootprintStatus("WYRE", "wyre", True, 200.0, "2026-12-07")
     assert statuses["orange"].has_footprint is False
     assert statuses["nullfp"].has_footprint is False
+    assert len(logs) == 3 and any("BE-ONE" in line for line in logs)
 
 
 def test_plan_unavailable_without_the_view():
@@ -182,8 +283,7 @@ def test_plan_multi_operator_filters_on_those_with_a_footprint_and_names_the_oth
     labels = {"wyre": "Wyre", "orange": "Orange"}
     plan = of.plan_for(["wyre", "orange"], {"wyre": WYRE_FP, "orange": ORANGE_NO_FP}, labels)
     assert (plan.state, plan.codes, plan.without_footprint) == (of.PLAN_READY, ("WYRE",), ("Orange",))
-    wyre_without = of.FootprintStatus("WYRE", "wyre", False)
-    none = of.plan_for(["wyre", "orange"], {"wyre": wyre_without, "orange": ORANGE_NO_FP}, labels)
+    none = of.plan_for(["wyre", "orange"], {"wyre": WYRE_NO_FP, "orange": ORANGE_NO_FP}, labels)
     assert (none.state, none.codes, none.without_footprint) == (of.PLAN_NO_FOOTPRINT, (), ("Wyre", "Orange"))
     assert none.expression is None
 
@@ -203,7 +303,12 @@ def test_parse_enabled(raw, expected):
     assert of.parse_enabled(raw) is expected
 
 
-# --- couches ------------------------------------------------------------------------------
+def test_codes_of_reads_the_bridge_expression():
+    assert of.codes_of(F_BOTH) == {"WYRE", "ORANGE"}
+    assert of.codes_of(USER) is None
+
+
+# --- sources et couches ---------------------------------------------------------------------
 
 def test_osiris_layers_are_recognised_by_their_source_not_their_name():
     assert of.osiris_table_of(osiris("worksites", name="Chantiers OSIRIS")) == "worksites"
@@ -221,6 +326,27 @@ def test_osiris_layer_with_a_saved_filter_is_still_recognised():
     assert of.osiris_table_of(layer) == "worksites"
 
 
+def test_source_sql_and_source_without_sql():
+    base = "dbname='farois_ftth' key='ogc_fid' table=\"osiris\".\"worksites\" (geom)"
+    assert of.source_sql(f"{base} sql={F_WYRE}") == F_WYRE
+    assert of.source_without_sql(f"{base} sql={F_WYRE}") == base
+    assert of.source_sql(base) == "" and of.source_without_sql(base) == base
+
+
+def test_invalid_layer_filter_is_read_from_its_source():
+    layer = invalid_bridge_filtered()
+    assert of.current_filter(layer) == F_WYRE and of.has_bridge_filter(layer)
+
+
+def test_mark_comparison_ignores_whitespace_differences():
+    # Aller-retour du texte par l'enregistrement du projet (a recetter en vrai QGIS).
+    layer = osiris(subset='"operator_codes"  &&  ARRAY[\'WYRE\']::text[] ', mark=F_WYRE)
+    assert of.has_bridge_filter(layer)
+    assert of.apply_to_layer(layer, F_WYRE) == of.ALREADY
+
+
+# --- pose, retrait, filtre de la personne ------------------------------------------------------
+
 def test_apply_sets_the_filter_and_the_mark_then_is_idempotent():
     layer = osiris()
     assert of.apply_to_layer(layer, F_WYRE) == of.APPLIED
@@ -229,7 +355,7 @@ def test_apply_sets_the_filter_and_the_mark_then_is_idempotent():
     assert of.apply_to_layer(layer, F_WYRE) == of.ALREADY
 
 
-def test_apply_updates_the_bridge_filter_when_operators_change():
+def test_explicit_apply_updates_the_bridge_filter_when_operators_change():
     layer = osiris()
     of.apply_to_layer(layer, F_WYRE)
     assert of.apply_to_layer(layer, F_BOTH) == of.APPLIED
@@ -237,29 +363,19 @@ def test_apply_updates_the_bridge_filter_when_operators_change():
 
 
 def test_a_user_filter_is_never_overwritten_nor_removed():
-    layer = osiris(subset="\"status\" = 'OPEN'")
+    layer = osiris(subset=USER)
     assert of.apply_to_layer(layer, F_WYRE) == of.USER_FILTER
-    assert layer.subsetString() == "\"status\" = 'OPEN'"
     assert of.apply_to_layer(layer, None) == of.UNTOUCHED
-    assert layer.subsetString() == "\"status\" = 'OPEN'"
-    assert layer.customProperty(of.LAYER_MARK_PROPERTY) is None
+    assert layer.subsetString() == USER and layer.customProperty(of.LAYER_MARK_PROPERTY) is None
 
 
 def test_a_bridge_filter_edited_by_hand_becomes_the_users():
-    layer = osiris()
-    of.apply_to_layer(layer, F_WYRE)
-    layer._subset = F_WYRE + " AND \"status\" = 'OPEN'"
+    layer = bridge_filtered()
+    layer._subset = F_WYRE + " AND " + USER
     assert of.apply_to_layer(layer, None) == of.UNTOUCHED
     assert layer.subsetString().endswith("'OPEN'")
     assert layer.customProperty(of.LAYER_MARK_PROPERTY) is None
     assert of.apply_to_layer(layer, F_WYRE) == of.USER_FILTER
-
-
-def test_a_bridge_filter_cleared_by_hand_is_forgotten_then_reapplied():
-    layer = osiris()
-    of.apply_to_layer(layer, F_WYRE)
-    layer._subset = ""
-    assert of.apply_to_layer(layer, F_WYRE) == of.APPLIED
 
 
 def test_layer_without_the_column_is_left_whole():
@@ -268,10 +384,10 @@ def test_layer_without_the_column_is_left_whole():
     assert layer.subsetString() == ""
 
 
-def test_invalid_layer_counts_as_without_the_column():
+def test_invalid_layer_never_gets_a_filter():
     layer = osiris()
     layer.valid = False
-    assert of.apply_to_layer(layer, F_WYRE) == of.NO_COLUMN
+    assert of.apply_to_layer(layer, F_WYRE) == of.INVALID
 
 
 def test_layer_being_edited_is_skipped_without_error():
@@ -293,11 +409,79 @@ def test_refused_filter_is_reported_and_not_marked():
     assert layer.customProperty(of.LAYER_MARK_PROPERTY) is None
 
 
-def test_remove_restores_the_whole_layer():
-    layer = osiris()
-    of.apply_to_layer(layer, F_WYRE)
+def test_explicit_remove_restores_the_whole_layer():
+    layer = bridge_filtered()
     assert of.apply_to_layer(layer, None) == of.REMOVED
     assert layer.subsetString() == "" and layer.customProperty(of.LAYER_MARK_PROPERTY) is None
+
+
+def test_fake_layer_refuses_a_subset_when_invalid_like_qgis():
+    layer = FakeLayer.pg("osiris", "worksites")
+    layer.valid = False
+    assert layer.setSubsetString(F_WYRE) is False and layer.subsetString() == ""
+
+
+# --- A : reparation -------------------------------------------------------------------------
+
+def test_repair_removes_a_bridge_filter_on_a_table_without_the_column_even_implicitly():
+    for explicit, wanted in ((False, F_WYRE), (False, None), (True, F_WYRE)):
+        layer = bridge_filtered(fields=["ogc_fid"])
+        outcome = of.apply_to_layer(layer, wanted, explicit=explicit, column=False, repair=True)
+        assert outcome == of.REPAIRED and layer.subsetString() == ""
+        assert layer.customProperty(of.LAYER_MARK_PROPERTY) is None
+
+
+def test_no_repair_without_a_connected_base():
+    # Probe 1 du relecteur : sans catalogue lu, on ne distingue pas une base
+    # injoignable d'une base sans colonne -> rien n'est retire.
+    layer = bridge_filtered(fields=["ogc_fid"])
+    assert of.apply_to_layer(layer, F_WYRE, explicit=False) == of.NO_COLUMN
+    assert layer.subsetString() == F_WYRE
+
+
+def test_repair_of_an_invalid_layer_rebuilds_its_source_without_sql():
+    layer = invalid_bridge_filtered()
+    layer.revalidate = lambda source: "sql=" not in source
+    outcome = of.apply_to_layer(layer, None, explicit=False, column=False, repair=True,
+                                remove_source_sql=remove_source_sql)
+    assert outcome == of.REPAIRED
+    assert "sql=" not in layer.source() and layer.isValid()
+    assert layer.subset_calls == []     # jamais setSubsetString sur une couche invalide
+
+
+def test_explicit_remove_on_an_invalid_layer_without_remover_is_refused():
+    # Probe 2 du relecteur, sans le chemin de reconstruction : refus signale.
+    layer = invalid_bridge_filtered()
+    assert of.apply_to_layer(layer, None) == of.REFUSED
+    assert of.apply_to_layer(layer, None, remove_source_sql=remove_source_sql) == of.REMOVED
+
+
+# --- B : jamais de retrait implicite pour une raison d'emprise ----------------------------------
+
+def test_implicit_pass_never_removes_for_a_footprint_reason():
+    layer = bridge_filtered()
+    assert of.apply_to_layer(layer, None, explicit=False, column=True, repair=True) == of.UNTOUCHED
+    assert layer.subsetString() == F_WYRE
+
+
+def test_implicit_pass_widens_but_never_narrows():
+    layer = bridge_filtered()
+    assert of.apply_to_layer(layer, F_BOTH, explicit=False) == of.APPLIED
+    assert layer.subsetString() == F_BOTH
+    assert of.apply_to_layer(layer, F_WYRE, explicit=False) == of.KEPT
+    assert layer.subsetString() == F_BOTH
+
+
+# --- D : filtre vide a la main -------------------------------------------------------------
+
+def test_a_bridge_filter_cleared_by_hand_stays_cleared_until_an_explicit_activation():
+    layer = bridge_filtered()
+    layer._subset = ""
+    assert of.apply_to_layer(layer, F_WYRE, explicit=False) == of.EXCLUDED
+    assert layer.subsetString() == "" and of.is_excluded(layer)
+    assert of.apply_to_layer(layer, F_WYRE, explicit=False) == of.EXCLUDED
+    assert of.apply_to_layer(layer, F_WYRE, explicit=True) == of.APPLIED
+    assert layer.subsetString() == F_WYRE and not of.is_excluded(layer)
 
 
 def test_apply_to_layers_ignores_non_osiris_layers_and_survives_a_broken_one():
@@ -307,169 +491,388 @@ def test_apply_to_layers_ignores_non_osiris_layers_and_survives_a_broken_one():
 
     cables = Layer.pg("wyre", "cables", fields=["id", "operator_codes"])
     broken = Broken.pg("osiris", "deviations", key="ogc_fid", fields=CODES)
-    report = of.apply_to_layers([cables, osiris(), broken], F_WYRE)
+    report = of.apply_to_layers([cables, osiris(), broken], lambda _ly: of.LayerContext(F_WYRE, True))
     assert report.by_outcome == {of.APPLIED: ["worksites"], of.REFUSED: ["deviations"]}
     assert cables.subsetString() == ""
 
 
-# --- controleur -------------------------------------------------------------------------
+# --- controleur : etat de la bascule ------------------------------------------------------
 
-def test_action_hidden_and_layers_untouched_without_the_view():
-    layer = osiris(subset=F_WYRE)
-    layer.setCustomProperty(of.LAYER_MARK_PROPERTY, F_WYRE)
-    project = Project(layers=[layer])
-    project.writeEntry("bridge", "osiris_footprint_filter", "0")
-    ctrl, action, messages, _ = controller(project, None)
-    assert action.visible is False
-    assert ctrl.sync() is None
-    assert layer.subsetString() == F_WYRE and messages == []
+def test_action_hidden_and_layers_untouched_without_the_view_or_a_bridge_filter():
+    layer = osiris(subset=USER)
+    c = Ctl(Project(layers=[layer]), None)
+    assert c.action.visible is False
+    c.ctrl.sync()
+    assert layer.subsetString() == USER and c.messages == []
 
 
 def test_new_project_starts_unchecked_and_enabled():
-    ctrl, action, messages, _ = controller(Project(layers=[osiris()]), {"wyre": WYRE_FP})
-    assert (action.visible, action.enabled, action.checked) == (True, True, False)
-    assert action.text == tr("osiris_filter.action")
-    assert ctrl.sync() is not None
-    assert messages == []
+    c = Ctl(Project(layers=[osiris()]), {"wyre": WYRE_FP})
+    assert (c.action.visible, c.action.enabled, c.action.checked) == (True, True, False)
+    assert c.action.text == tr("osiris_filter.action")
+    assert c.ctrl.sync() is not None and c.messages == []
 
+
+@pytest.mark.parametrize("connected,statuses", [(True, None), (False, None), (True, {"wyre": WYRE_NO_FP})])
+def test_a_bridge_filter_keeps_the_toggle_visible_checked_and_uncheckable(connected, statuses):
+    # A.3 : vue absente, hors connexion, ou plus d'emprise : jamais coince.
+    layer = bridge_filtered()
+    project = Project(layers=[layer])
+    project.writeEntry("bridge", "osiris_footprint_filter", "1")
+    c = Ctl(project, statuses, connected=connected)
+    assert (c.action.visible, c.action.enabled, c.action.checked) == (True, True, True)
+    if statuses is None:
+        assert c.action.text == tr("osiris_filter.action_unavailable")
+    assert c.action.tooltip == tr("osiris_filter.tooltip_uncheck")
+    c.ctrl.on_toggled(False)
+    assert layer.subsetString() == "" and project.enabled_flag() == "0"
+    assert c.messages[-1] == ("success", tr("osiris_filter.disabled", count=1))
+    assert c.action.checked is False and c.action.enabled is False
+
+
+def test_greyed_only_when_no_bridge_filter_is_present():
+    layer = osiris()
+    c = Ctl(Project(operators="wyre,orange", layers=[layer]), {"wyre": WYRE_NO_FP, "orange": ORANGE_NO_FP})
+    assert (c.action.visible, c.action.enabled, c.action.checked) == (True, False, False)
+    assert c.action.text == tr("osiris_filter.action_no_footprint", operators="Wyre, Orange")
+    assert c.action.tooltip == tr("osiris_filter.tooltip_no_footprint", operators="Wyre, Orange")
+
+
+def test_project_without_operator_is_greyed():
+    c = Ctl(Project(operators=""), {"wyre": WYRE_FP})
+    assert (c.action.visible, c.action.enabled) == (True, False)
+    assert c.action.text == tr("osiris_filter.action_no_operator")
+
+
+def test_menu_tooltips_follow_the_toggle_visibility():
+    c = Ctl(Project(layers=[osiris()]), None)
+    menu = Menu()
+    c.ctrl.bind_menu(menu)
+    assert menu.tips is False
+    c.state["statuses"] = {"wyre": WYRE_FP}
+    c.ctrl.refresh_action()
+    assert menu.tips is True
+
+
+# --- controleur : clics -------------------------------------------------------------------
 
 def test_toggle_on_then_off():
     layers = [osiris(t) for t in sorted(of.OSIRIS_FILTER_TABLES)]
     project = Project(layers=layers)
-    ctrl, action, messages, _ = controller(project, {"wyre": WYRE_FP})
-    ctrl.on_toggled(True)
-    assert project.entries[("bridge", "osiris_footprint_filter")] == "1"
+    c = Ctl(project, {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    assert project.enabled_flag() == "1"
     assert all(ly.subsetString() == F_WYRE for ly in layers)
-    assert action.checked is True
-    assert messages[-1] == ("success", tr("osiris_filter.enabled", operators="Wyre", count=7))
-    ctrl.on_toggled(False)
-    assert project.entries[("bridge", "osiris_footprint_filter")] == "0"
+    assert c.action.checked is True
+    assert c.messages[-1] == ("success", tr("osiris_filter.enabled", operators="Wyre", count=7))
+    c.ctrl.on_toggled(False)
+    assert project.enabled_flag() == "0"
     assert all(ly.subsetString() == "" for ly in layers)
-    assert messages[-1] == ("success", tr("osiris_filter.disabled", count=7))
-    assert action.checked is False
+    assert c.messages[-1] == ("success", tr("osiris_filter.disabled", count=7))
+    assert c.action.checked is False
 
 
 def test_multi_operator_with_orange_without_footprint_then_none_with_footprint():
     # Decision de Simon (07/12) : projet wyre,orange, Orange sans emprise ->
-    # filtre sur Wyre, message qui nomme Orange ; puis aucun des deux -> grisee.
+    # filtre sur Wyre, message qui nomme Orange ; puis aucun des deux -> grisee
+    # (une fois le filtre retire par un clic : regle A.3).
     layer = osiris()
     project = Project(operators="wyre,orange", layers=[layer])
-    ctrl, action, messages, state = controller(project, {"wyre": WYRE_FP, "orange": ORANGE_NO_FP})
-    assert action.enabled is True and action.visible is True
-    ctrl.on_toggled(True)
+    c = Ctl(project, {"wyre": WYRE_FP, "orange": ORANGE_NO_FP})
+    assert c.action.enabled is True and c.action.visible is True
+    c.ctrl.on_toggled(True)
     assert layer.subsetString() == F_WYRE
-    level, text = messages[-1]
-    assert level == "success"
-    assert text == " ".join((tr("osiris_filter.enabled", operators="Wyre", count=1),
-                             tr("osiris_filter.without_footprint", operators="Orange")))
+    assert c.messages[-1] == ("success", " ".join((tr("osiris_filter.enabled", operators="Wyre", count=1),
+                                                   tr("osiris_filter.without_footprint", operators="Orange"))))
+    c.state["statuses"] = {"wyre": WYRE_NO_FP, "orange": ORANGE_NO_FP}
+    c.ctrl.sync()
+    assert layer.subsetString() == F_WYRE           # regle B : pas de retrait implicite
+    assert (c.action.enabled, c.action.checked) == (True, True)
+    assert c.action.text == tr("osiris_filter.action_no_footprint", operators="Wyre, Orange")
+    c.ctrl.on_toggled(False)
+    assert layer.subsetString() == ""
+    assert (c.action.visible, c.action.enabled, c.action.checked) == (True, False, False)
 
-    state["statuses"] = {"wyre": of.FootprintStatus("WYRE", "wyre", False), "orange": ORANGE_NO_FP}
-    ctrl.sync()
-    assert (action.visible, action.enabled, action.checked) == (True, False, False)
-    assert action.text == tr("osiris_filter.action_no_footprint", operators="Wyre, Orange")
-    assert action.tooltip == tr("osiris_filter.tooltip_no_footprint", operators="Wyre, Orange")
-    assert layer.subsetString() == ""        # tout reste affiche
 
-
-def test_orange_alone_without_footprint_is_greyed_and_click_does_nothing():
+def test_orange_alone_without_footprint_click_does_nothing_but_explain():
     layer = osiris()
     project = Project(operators="orange", layers=[layer])
-    ctrl, action, messages, _ = controller(project, {"wyre": WYRE_FP, "orange": ORANGE_NO_FP})
-    assert (action.visible, action.enabled) == (True, False)
-    assert action.text == tr("osiris_filter.action_no_footprint", operators="Orange")
-    ctrl.on_toggled(True)
-    assert ("bridge", "osiris_footprint_filter") not in project.entries
-    assert layer.subsetString() == "" and messages == []
+    c = Ctl(project, {"wyre": WYRE_FP, "orange": ORANGE_NO_FP})
+    assert (c.action.visible, c.action.enabled) == (True, False)
+    c.ctrl.on_toggled(True)
+    assert project.enabled_flag() is None and layer.subsetString() == ""
+    assert c.messages == [("info", tr("osiris_filter.tooltip_no_footprint", operators="Orange"))]
 
 
-def test_project_without_operator_is_greyed():
-    ctrl, action, _messages, _ = controller(Project(operators=""), {"wyre": WYRE_FP})
-    assert (action.visible, action.enabled) == (True, False)
-    assert action.text == tr("osiris_filter.action_no_operator")
-
-
-def test_operators_change_reapplies_the_union():
+def test_explicit_activation_rereads_the_view_first():
     layer = osiris()
-    project = Project(layers=[layer])
-    ctrl, _action, _messages, _ = controller(project, {"wyre": WYRE_FP, "orange": ORANGE_FP})
-    ctrl.on_toggled(True)
+    holder = {}
+
+    def reload_base():
+        holder["c"].state["statuses"] = {"wyre": WYRE_FP}   # emprise apparue depuis la connexion
+
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_NO_FP}, reload_base=reload_base)
+    holder["c"] = c
+    c.ctrl.on_toggled(True)
     assert layer.subsetString() == F_WYRE
-    project.entries[("bridge", "operator")] = "wyre,orange"
-    ctrl.sync()
-    assert layer.subsetString() == F_BOTH
 
 
-def test_user_filter_and_editing_layers_are_reported():
+def test_user_filter_and_editing_layers_are_reported_on_click():
     mine = osiris("events", subset="\"kind\" = 'X'")
     busy = osiris("deviations")
     busy.editing = True
     free = osiris("worksites")
-    project = Project(layers=[mine, busy, free])
-    ctrl, _action, messages, _ = controller(project, {"wyre": WYRE_FP})
-    ctrl.on_toggled(True)
-    level, text = messages[-1]
+    c = Ctl(Project(layers=[mine, busy, free]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    level, text = c.messages[-1]
     assert level == "warning"
     assert tr("osiris_filter.user_filter", names="events") in text
     assert tr("osiris_filter.editing", names="deviations") in text
     assert mine.subsetString() == "\"kind\" = 'X'" and busy.subsetString() == "" and free.subsetString() == F_WYRE
 
 
-def test_fallback_layer_named_in_the_explicit_message_only():
-    fallback = osiris("frozen_zones", fields=["ogc_fid", "geom"], name="frozen_zones")
-    project = Project(layers=[fallback])
-    ctrl, _action, messages, _ = controller(project, {"wyre": WYRE_FP})
-    ctrl.on_toggled(True)
-    assert messages[-1][1] == " ".join((tr("osiris_filter.enabled_none", operators="Wyre"),
-                                        tr("osiris_filter.no_column", names="frozen_zones")))
-    count = len(messages)
-    ctrl.sync()
-    assert len(messages) == count    # passage implicite : journal seulement
+def test_layer_without_column_named_in_the_explicit_message_only():
+    no_column = osiris("frozen_zones", fields=["ogc_fid", "geom"])
+    c = Ctl(Project(layers=[no_column]), {"wyre": WYRE_FP}, columns=ALL_TABLES - {"frozen_zones"})
+    c.ctrl.on_toggled(True)
+    assert c.messages[-1][1] == " ".join((tr("osiris_filter.enabled_none", operators="Wyre"),
+                                          tr("osiris_filter.no_column", names="frozen_zones")))
+    count = len(c.messages)
+    c.ctrl.sync()
+    assert len(c.messages) == count    # passage implicite : journal seulement
+
+
+def test_fallback_view_v_frozen_zones_communs_is_never_touched_nor_named():
+    fallback = osiris("v_frozen_zones_communs", fields=["ogc_fid", "geom"])
+    c = Ctl(Project(layers=[fallback, osiris()]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    assert fallback.subsetString() == "" and fallback.customProperty(of.LAYER_MARK_PROPERTY) is None
+    assert "v_frozen_zones_communs" not in c.messages[-1][1]
+
+
+# --- A : reparation par le controleur ----------------------------------------------------------
+
+def test_implicit_repair_on_a_base_without_the_column_with_one_message():
+    layers = [bridge_filtered("worksites", fields=["ogc_fid"]), bridge_filtered("events", fields=["ogc_fid"])]
+    project = Project(layers=layers)
+    project.writeEntry("bridge", "osiris_footprint_filter", "1")
+    c = Ctl(project, {"wyre": WYRE_FP}, columns=frozenset())
+    c.ctrl.sync()
+    assert all(ly.subsetString() == "" for ly in layers)
+    assert c.messages == [("warning", tr("osiris_filter.repaired", names="worksites, events"))]
+    assert project.enabled_flag() == "1"        # A.4 : la propriete n'est pas modifiee
+    c.ctrl.sync()
+    assert len(c.messages) == 1                  # une fois
+
+
+def test_implicit_repair_when_the_view_is_missing_too():
+    layer = bridge_filtered(fields=["ogc_fid"])
+    c = Ctl(Project(layers=[layer]), None, columns=frozenset())
+    c.ctrl.sync()
+    assert layer.subsetString() == "" and c.messages[0][0] == "warning"
+    assert c.action.visible is False             # plus de filtre du Bridge, plus de vue
+
+
+def test_repair_of_an_invalid_layer_through_the_controller():
+    layer = invalid_bridge_filtered()
+    layer.revalidate = lambda source: "sql=" not in source
+    c = Ctl(Project(layers=[layer]), None, columns=frozenset())
+    assert c.action.checked is True              # filtre du Bridge lu dans la source
+    c.ctrl.sync()
+    assert "sql=" not in layer.source() and layer.isValid()
+
+
+def test_no_repair_offline_nor_on_another_base():
+    layer = bridge_filtered(fields=["ogc_fid"])
+    offline = Ctl(Project(layers=[layer]), None, columns=frozenset(), connected=False)
+    offline.ctrl.sync()
+    assert layer.subsetString() == F_WYRE
+    other = Ctl(Project(layers=[layer]), None, columns=frozenset(), same_base=lambda _ly: False)
+    other.ctrl.sync()
+    assert layer.subsetString() == F_WYRE
+
+
+def test_on_layers_added_repairs_too():
+    layer = bridge_filtered(fields=["ogc_fid"])
+    project = Project(layers=[])
+    c = Ctl(project, {"wyre": WYRE_FP}, columns=frozenset())
+    project.layers.append(layer)
+    c.ctrl.on_layers_added([layer])
+    assert layer.subsetString() == ""
+
+
+# --- B : passages implicites (probe2 B et C) ---------------------------------------------------
+
+@pytest.mark.parametrize("statuses", [{"wyre": WYRE_NO_FP}, {}])
+def test_transient_loss_of_footprint_never_removes_a_filter_implicitly(statuses):
+    layer = osiris()
+    project = Project(layers=[layer])
+    c = Ctl(project, {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    c.state["statuses"] = statuses
+    c.ctrl.sync()
+    assert layer.subsetString() == F_WYRE and project.enabled_flag() == "1"
+    assert (c.action.visible, c.action.enabled, c.action.checked) == (True, True, True)
+
+
+def test_new_footprint_widens_the_filter_implicitly():
+    layer = osiris()
+    project = Project(operators="wyre,orange", layers=[layer])
+    c = Ctl(project, {"wyre": WYRE_FP, "orange": ORANGE_NO_FP})
+    c.ctrl.on_toggled(True)
+    c.state["statuses"] = {"wyre": WYRE_FP, "orange": ORANGE_FP}
+    c.ctrl.sync()
+    assert layer.subsetString() == F_BOTH
+
+
+def test_operators_change_reapplies_the_union():
+    layer = osiris()
+    project = Project(layers=[layer])
+    c = Ctl(project, {"wyre": WYRE_FP, "orange": ORANGE_FP})
+    c.ctrl.on_toggled(True)
+    assert layer.subsetString() == F_WYRE
+    project.entries[("bridge", "operator")] = "wyre,orange"
+    c.ctrl.sync()
+    assert layer.subsetString() == F_BOTH
+
+
+def test_project_read_with_filter_off_keeps_a_leftover_bridge_filter_and_lets_it_be_unchecked():
+    layer = bridge_filtered()
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.sync()
+    assert layer.subsetString() == F_WYRE and c.action.checked is True
+    c.ctrl.on_toggled(False)
+    assert layer.subsetString() == ""
+
+
+# --- C : messages ------------------------------------------------------------------------
+
+def test_implicit_passes_only_log_user_filters_editing_and_refusals():
+    # probe2 cas A : trois synchronisations, aucun message.
+    mine = osiris("events", subset=USER)
+    busy = osiris("deviations")
+    refused = osiris("phases_in_progress")
+    c = Ctl(Project(layers=[mine, busy, refused, osiris()]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    busy.editing = True
+    refused.refuse = True
+    busy._subset, refused._subset = "", ""
+    busy.removeCustomProperty(of.LAYER_EXCLUDED_PROPERTY)
+    refused.removeCustomProperty(of.LAYER_EXCLUDED_PROPERTY)
+    count = len(c.messages)
+    for _ in range(3):
+        c.ctrl.sync()
+    assert len(c.messages) == count
+    assert any(tr("osiris_filter.user_filter", names="events") in line for line in c.logs)
+
+
+# --- D : filtre vide a la main --------------------------------------------------------------
+
+def test_filter_cleared_by_hand_is_not_reapplied_implicitly_but_is_on_click():
+    layer = osiris()
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    layer._subset = ""                    # la personne vide le filtre
+    c.ctrl.sync()
+    c.ctrl.on_layers_added([layer])
+    assert layer.subsetString() == ""
+    c.ctrl.on_toggled(False)
+    c.ctrl.on_toggled(True)
+    assert layer.subsetString() == F_WYRE and not of.is_excluded(layer)
+
+
+# --- E : couche en edition ------------------------------------------------------------------
+
+def test_unchecking_during_editing_removes_the_filter_when_editing_stops():
+    layer = osiris()
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    layer.editing = True
+    c.ctrl.on_toggled(False)
+    assert layer.subsetString() == F_WYRE
+    assert c.messages[-1][0] == "warning" and tr("osiris_filter.editing", names="worksites") in c.messages[-1][1]
+    assert len(layer.editingStopped.slots) == 1
+    layer.stop_editing()
+    assert layer.subsetString() == "" and layer.editingStopped.slots == []
+    assert c.action.checked is False
+
+
+def test_checking_during_editing_applies_the_filter_when_editing_stops():
+    layer = osiris()
+    layer.editing = True
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    assert layer.subsetString() == ""
+    c.ctrl.sync()                                 # implicite : pas de second branchement
+    assert len(layer.editingStopped.slots) == 1
+    layer.stop_editing()
+    assert layer.subsetString() == F_WYRE
+
+
+def test_edit_end_follows_the_current_state_of_the_toggle():
+    layer = osiris()
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    layer.editing = True
+    c.ctrl.on_toggled(False)                      # en attente : retrait
+    layer.editing = False
+    c.ctrl.on_toggled(True)                       # reactive avant la fin d'edition
+    layer.editingStopped.emit()
+    assert layer.subsetString() == F_WYRE
+
+
+def test_unload_disconnects_pending_edit_watchers():
+    layer = osiris()
+    layer.editing = True
+    c = Ctl(Project(layers=[layer]), {"wyre": WYRE_FP})
+    c.ctrl.on_toggled(True)
+    assert len(layer.editingStopped.slots) == 1
+    c.ctrl.unload()
+    assert layer.editingStopped.slots == []
+
+
+# --- F : robustesse -------------------------------------------------------------------------
+
+def test_destroyed_qt_action_never_escapes_sync():
+    class Dead(Action):
+        def setVisible(self, v):
+            raise RuntimeError("wrapped C/C++ object of type QAction has been deleted")
+
+    c = Ctl(Project(layers=[osiris()]), {"wyre": WYRE_FP})
+    c.ctrl.bind_action(Dead())
+    assert c.ctrl.sync() is not None
+    c.ctrl.on_toggled(True)
+    c.ctrl.on_layers_added([osiris("events")])
+
+
+def test_non_bridge_project_is_never_touched_implicitly():
+    layer = bridge_filtered(fields=["ogc_fid"])
+    project = Project(operators=None, layers=[layer])
+    c = Ctl(project, {"wyre": WYRE_FP}, columns=frozenset())
+    assert c.ctrl.sync() is None
+    c.ctrl.on_layers_added([layer])
+    assert layer.subsetString() == F_WYRE
 
 
 def test_layers_added_later_are_filtered_only_when_enabled():
     project = Project(layers=[])
-    ctrl, _action, messages, _ = controller(project, {"wyre": WYRE_FP})
+    c = Ctl(project, {"wyre": WYRE_FP})
     late = osiris("phases_in_progress")
-    ctrl.on_layers_added([late])
+    c.ctrl.on_layers_added([late])
     assert late.subsetString() == ""
     project.writeEntry("bridge", "osiris_footprint_filter", "1")
-    ctrl.on_layers_added([late, Layer.pg("wyre", "cables")])
+    c.ctrl.on_layers_added([late, Layer.pg("wyre", "cables")])
     assert late.subsetString() == F_WYRE
-    assert messages == []
-
-
-def test_layers_added_never_remove_a_bridge_filter():
-    layer = osiris(subset=F_WYRE)
-    layer.setCustomProperty(of.LAYER_MARK_PROPERTY, F_WYRE)
-    ctrl, _action, _messages, _ = controller(Project(), {"wyre": WYRE_FP})
-    ctrl.on_layers_added([layer])        # bascule desactivee : rien de retire ici
-    assert layer.subsetString() == F_WYRE
-
-
-def test_project_read_with_filter_off_removes_a_leftover_bridge_filter():
-    layer = osiris(subset=F_WYRE)
-    layer.setCustomProperty(of.LAYER_MARK_PROPERTY, F_WYRE)
-    ctrl, _action, _messages, _ = controller(Project(layers=[layer]), {"wyre": WYRE_FP})
-    ctrl.sync()
-    assert layer.subsetString() == ""
+    assert c.messages == []
 
 
 def test_unchanged_project_is_not_touched_on_reopen():
-    calls = []
-
-    class Counting(Layer):
-        def setSubsetString(self, subset):
-            calls.append(subset)
-            return super().setSubsetString(subset)
-
-    layer = Counting.pg("osiris", "worksites", key="ogc_fid", fields=CODES)
-    layer._subset = F_WYRE
-    layer.setCustomProperty(of.LAYER_MARK_PROPERTY, F_WYRE)
+    layer = bridge_filtered()
     project = Project(layers=[layer])
     project.writeEntry("bridge", "osiris_footprint_filter", "1")
-    ctrl, action, messages, _ = controller(project, {"wyre": WYRE_FP})
-    ctrl.sync()
-    assert calls == [] and messages == [] and action.checked is True
+    c = Ctl(project, {"wyre": WYRE_FP})
+    c.ctrl.sync()
+    assert layer.subset_calls == [] and c.messages == [] and c.action.checked is True
 
 
 def test_controller_never_raises():
@@ -483,6 +886,7 @@ def test_controller_never_raises():
     assert ctrl.sync() is None
     ctrl.on_layers_added([osiris()])
     ctrl.on_toggled(True)
+    ctrl.on_toggled(False)
 
 
 # --- cablage du plugin -----------------------------------------------------------------
@@ -495,9 +899,12 @@ class _Cursor:
     def execute(self, sql, params=None):
         self.conn.executed.append(sql)
         if self.conn.fail_on and self.conn.fail_on in sql:
-            raise RuntimeError("relation inexistante")
+            raise RuntimeError("erreur")
         if sql == of.FOOTPRINT_DETECT_QUERY:
             self._result = [(self.conn.view_readable,)]
+        elif sql == of.COLUMN_TABLES_QUERY:
+            assert params == of.column_tables_params()
+            self._result = [(t,) for t in self.conn.columns]
         else:
             self._result = list(self.conn.rows)
 
@@ -514,9 +921,10 @@ class _Cursor:
 class _Conn:
     closed = 0
 
-    def __init__(self, view_readable=True, rows=(), fail_on=None):
+    def __init__(self, view_readable=True, rows=(), columns=sorted(ALL_TABLES), fail_on=None):
         self.view_readable = view_readable
         self.rows = rows
+        self.columns = columns
         self.fail_on = fail_on
         self.executed = []
 
@@ -530,35 +938,94 @@ def _plugin(bp18):
     return bp18.ConstructelBridgePlugin(_FakeIface())
 
 
-def test_plugin_reads_the_footprints_when_the_view_is_readable(bp18):
+def test_plugin_reads_the_catalog_then_the_view(bp18):
     plugin = _plugin(bp18)
+    plugin._connected = True
     plugin._conn = _Conn(rows=[("WYRE", "wyre", True, 200, "2026-12-07"), ("ORANGE", "orange", False, 200, None)])
     plugin._load_osiris_footprints()
     assert set(plugin._osiris_footprints) == {"wyre", "orange"}
-    assert plugin._osiris_footprints["wyre"].has_footprint is True
+    assert plugin._osiris_column_tables == ALL_TABLES
+    assert plugin._osiris_base() == of.BaseInfo(plugin._osiris_footprints, ALL_TABLES)
 
 
-def test_plugin_base_without_the_view_runs_no_failing_query(bp18):
+def test_plugin_base_without_the_view_or_the_column_still_knows_its_catalog(bp18):
     plugin = _plugin(bp18)
-    plugin._conn = conn = _Conn(view_readable=False)
+    plugin._connected = True
+    plugin._conn = conn = _Conn(view_readable=False, columns=[])
     plugin._load_osiris_footprints()
-    assert plugin._osiris_footprints is None
-    assert conn.executed == [of.FOOTPRINT_DETECT_QUERY]
+    assert plugin._osiris_footprints is None and plugin._osiris_column_tables == frozenset()
+    assert conn.executed == [of.COLUMN_TABLES_QUERY, of.FOOTPRINT_DETECT_QUERY]   # jamais la vue
+    assert plugin._osiris_base() == of.BaseInfo(None, frozenset())
 
 
-def test_plugin_view_read_error_is_never_blocking(bp18):
+def test_plugin_read_error_means_nothing_known_and_no_repair(bp18):
     plugin = _plugin(bp18)
-    plugin._conn = _Conn(fail_on="v_operator_footprint_status")
+    plugin._connected = True
+    plugin._conn = _Conn(fail_on="pg_attribute")
     plugin._load_osiris_footprints()
-    assert plugin._osiris_footprints is None
+    assert plugin._osiris_footprints is None and plugin._osiris_column_tables is None
+    assert plugin._osiris_base() is None
 
 
-def test_plugin_forgets_the_footprints_on_reset_and_restores_them_after_a_degraded_reconnect(bp18):
+def test_plugin_offline_has_no_base(bp18):
     plugin = _plugin(bp18)
-    plugin._osiris_footprints = {"wyre": WYRE_FP}
-    assert "_osiris_footprints" in plugin._SESSION_STATE
+    plugin._connected = False
+    plugin._osiris_column_tables = ALL_TABLES
+    assert plugin._osiris_base() is None
+
+
+def test_plugin_reload_keeps_the_previous_state_on_failure(bp18, monkeypatch):
+    plugin = _plugin(bp18)
+    plugin._connected = True
+    plugin._osiris_footprints, plugin._osiris_column_tables = {"wyre": WYRE_FP}, ALL_TABLES
+    monkeypatch.setattr(plugin, "_db_read", lambda read, default=None: default)
+    plugin._reload_osiris_base()
+    assert plugin._osiris_footprints == {"wyre": WYRE_FP}
+    monkeypatch.setattr(plugin, "_db_read", lambda read, default=None: read(_Conn(rows=[("WYRE", "wyre", False)])))
+    plugin._reload_osiris_base()
+    assert plugin._osiris_footprints["wyre"].has_footprint is False
+
+
+def test_plugin_forgets_the_base_on_reset(bp18):
+    plugin = _plugin(bp18)
+    plugin._osiris_footprints, plugin._osiris_column_tables = {"wyre": WYRE_FP}, ALL_TABLES
     plugin._reset_projet_registry()
-    assert plugin._osiris_footprints is None
+    assert plugin._osiris_footprints is None and plugin._osiris_column_tables is None
+
+
+def test_plugin_restores_the_base_after_a_degraded_reconnect(bp18, monkeypatch):
+    plugin = _plugin(bp18)
+    assert {"_osiris_footprints", "_osiris_column_tables"} <= set(plugin._SESSION_STATE)
+    plugin._osiris_footprints, plugin._osiris_column_tables = {"wyre": WYRE_FP}, ALL_TABLES
+    saved = {name: getattr(plugin, name, None) for name in plugin._SESSION_STATE}
+    plugin._osiris_footprints, plugin._osiris_column_tables = None, None
+    monkeypatch.setattr(plugin, "_apply_scope_to_layers", lambda *a: 0)
+    monkeypatch.setattr(plugin, "_notify_resources_connected", lambda: None)
+    plugin._restore_session_state(saved)
+    assert plugin._osiris_footprints == {"wyre": WYRE_FP} and plugin._osiris_column_tables == ALL_TABLES
+
+
+def test_plugin_same_base_matches_host_and_database(bp18):
+    plugin = _plugin(bp18)
+    ours = osiris()
+    ours._source = ours._source.replace("host=test-host.invalid", f"host={bp18.DEFAULT_HOST}").replace(
+        "dbname='farois_ftth'", f"dbname='{bp18.DEFAULT_DBNAME}'")
+    assert plugin._osiris_same_base(ours)
+    other_db = osiris()
+    other_db._source = ours._source.replace(f"dbname='{bp18.DEFAULT_DBNAME}'", "dbname='copie_locale'")
+    assert not plugin._osiris_same_base(other_db)
+    other_host = osiris()
+    other_host._source = ours._source.replace(f"host={bp18.DEFAULT_HOST}", "host=elsewhere.invalid")
+    assert not plugin._osiris_same_base(other_host)
+
+
+def test_plugin_remove_source_sql_rebuilds_an_invalid_layer(bp18):
+    plugin = _plugin(bp18)
+    layer = invalid_bridge_filtered()
+    before = layer.source()
+    assert plugin._osiris_remove_source_sql(layer) is True
+    assert layer.data_sources == [of.source_without_sql(before)]
+    assert layer.providerType() == "postgres" and layer.name() == "worksites"
 
 
 def test_plugin_project_read_offline_never_touches_osiris_layers(bp18):
@@ -566,13 +1033,15 @@ def test_plugin_project_read_offline_never_touches_osiris_layers(bp18):
 
     plugin = _plugin(bp18)
     plugin._connected = False
-    layer = osiris(subset=F_WYRE)
-    layer.setCustomProperty(of.LAYER_MARK_PROPERTY, F_WYRE)
-    QgsProject.instance().addMapLayer(layer)
+    layer = bridge_filtered(fields=["ogc_fid"])
+    project = QgsProject.instance()
+    project.writeEntry("bridge", "operator", "wyre")
+    project.addMapLayer(layer)
     try:
         plugin._on_project_read(None)
     finally:
-        QgsProject.instance()._layers.pop(layer.id(), None)
+        project._layers.pop(layer.id(), None)
+        project._project_entries().clear()
     assert layer.subsetString() == F_WYRE
 
 
@@ -580,7 +1049,8 @@ def test_plugin_osiris_layer_added_while_enabled_gets_the_filter(bp18):
     from qgis.core import QgsProject
 
     plugin = _plugin(bp18)
-    plugin._osiris_footprints = {"wyre": WYRE_FP}
+    plugin._connected = True
+    plugin._osiris_footprints, plugin._osiris_column_tables = {"wyre": WYRE_FP}, ALL_TABLES
     project = QgsProject.instance()
     project.writeEntry("bridge", "operator", "wyre")
     project.writeEntry("bridge", "osiris_footprint_filter", "1")
@@ -597,7 +1067,8 @@ def test_language_change_relabels_the_toggle(bp18, monkeypatch):
 
     plugin = _plugin(bp18)
     action = Action()
-    plugin._osiris_footprints = {"wyre": WYRE_FP}
+    plugin._connected = True
+    plugin._osiris_footprints, plugin._osiris_column_tables = {"wyre": WYRE_FP}, ALL_TABLES
     project = QgsProject.instance()
     project.writeEntry("bridge", "operator", "wyre")
     try:
@@ -610,3 +1081,26 @@ def test_language_change_relabels_the_toggle(bp18, monkeypatch):
     finally:
         project._project_entries().clear()
     assert action.text == tr("osiris_filter.action")
+
+
+def test_database_menu_places_the_toggle_right_after_home_load(bp18, monkeypatch):
+    # G14 : Base de donnees > Constructel Bridge, apres « Accueil · charger
+    # les couches », avant « Langue » (spec § 5).
+    from constructel_bridge_tests.test_bridge18_connect import _initgui_ready
+
+    iface = _initgui_ready(bp18, monkeypatch)
+    added, removed = [], []
+    iface.addPluginToDatabaseMenu = lambda _menu, action: added.append(action)
+    iface.removePluginDatabaseMenu = lambda _menu, action: removed.append(action)
+    plugin = bp18.ConstructelBridgePlugin(iface)
+    plugin.initGui()
+    texts = [a.text() for a in added]
+    toggle = plugin._osiris_filter_action
+    assert toggle is not None and toggle.isCheckable()
+    position = added.index(toggle)
+    assert texts[position - 1] == tr("menu.init_project") and texts[position + 1] == tr("menu.language")
+    deleted = []
+    toggle.deleteLater = lambda: deleted.append(True)
+    plugin.unload()
+    assert toggle in removed and deleted == [True]
+    assert plugin._osiris_filter_action is None

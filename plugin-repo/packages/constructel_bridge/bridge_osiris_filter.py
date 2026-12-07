@@ -3,24 +3,25 @@
 
 Logique pure : ni qgis, ni Qt, ni psycopg2. Les couches sont lues par
 duck-typing (``providerType``, ``source``, ``fields``, ``subsetString``,
-``setSubsetString``, ``isEditable``, proprietes personnalisees), comme les
-couches QGIS reelles. Le controleur (bridge_osiris_filter_controller) relie
-cette logique au projet, au menu et aux messages.
+``setSubsetString``, ``isEditable``, ``isValid``, proprietes personnalisees),
+comme les couches QGIS reelles. Le controleur (bridge_osiris_filter_controller)
+relie cette logique au projet, au menu et aux messages.
 
 Contrat avec la base Farois (fixe le 07/12/2026, pose par un autre lot) :
   * colonne ``operator_codes text[]`` sur les sept tables OSIRIS du catalogue ;
   * vue ``osiris.v_operator_footprint_status`` (operator_code, schema_name,
     has_footprint, buffer_m, computed_at), une ligne par operateur actif ;
   * filtre ``"operator_codes" && ARRAY['WYRE']::text[]``.
-Base sans la vue ni la colonne : rien n'est touche (comportement 2.4.1).
+Base sans la vue ni la colonne : rien n'est pose (comportement 2.4.1) ; un
+filtre du Bridge deja present y est retire (reparation, revue du 07/12).
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import Iterable, Mapping, Optional, Sequence
+from dataclasses import dataclass, field
+from typing import Callable, Iterable, Mapping, Optional, Sequence
 
-from .bridge_nominatif import datasource_param
+from .bridge_nominatif import datasource_param, parse_datasource
 from .bridge_operators import is_safe_schema
 
 OSIRIS_SCHEMA = "osiris"
@@ -37,24 +38,47 @@ FOOTPRINT_VIEW = "osiris.v_operator_footprint_status"
 # (decision 1 : desactive a la creation d'un projet).
 PROJECT_SCOPE = "bridge"
 PROJECT_KEY = "osiris_footprint_filter"
-# Marque de couche : texte exact du filtre pose par le Bridge. Un filtre
-# different est celui de la personne : jamais modifie, jamais vide.
+# Marque de couche : texte du filtre pose par le Bridge. Un filtre different
+# est celui de la personne : jamais modifie, jamais vide.
 LAYER_MARK_PROPERTY = "constructel_bridge/osiris_filter"
+# Exclusion de couche : filtre du Bridge vide a la main. Respectee par les
+# passages implicites ; effacee par une activation explicite.
+LAYER_EXCLUDED_PROPERTY = "constructel_bridge/osiris_filter_excluded"
 
-# Vue presente ET lisible : une seule requete sur le catalogue, sans erreur
-# serveur quand la vue manque (to_regclass -> NULL -> false).
+# Requetes sur le seul catalogue PostgreSQL : jamais d'erreur faute de droits
+# (to_regclass leve « permission denied for schema » sans USAGE, revue F8).
 FOOTPRINT_DETECT_QUERY = (
-    "SELECT COALESCE(pg_catalog.has_table_privilege("
-    "pg_catalog.to_regclass('osiris.v_operator_footprint_status'), 'SELECT'), false)"
+    "SELECT COALESCE(bool_or(pg_catalog.has_schema_privilege(n.oid, 'USAGE') "
+    "AND pg_catalog.has_table_privilege(c.oid, 'SELECT')), false) "
+    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE n.nspname = 'osiris' AND c.relname = 'v_operator_footprint_status'"
+)
+# Tables OSIRIS du catalogue qui portent la colonne operator_codes dans la
+# base connectee (pg_attribute : lisible par tous, droits ou non).
+COLUMN_TABLES_QUERY = (
+    "SELECT c.relname::text FROM pg_catalog.pg_attribute a "
+    "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE n.nspname = 'osiris' AND a.attname = 'operator_codes' AND a.attnum > 0 "
+    "AND NOT a.attisdropped AND c.relname = ANY(%s::text[])"
 )
 FOOTPRINT_QUERY = (
     "SELECT operator_code::text, schema_name::text, has_footprint, buffer_m, computed_at "
-    "FROM osiris.v_operator_footprint_status"
+    "FROM osiris.v_operator_footprint_status ORDER BY operator_code, schema_name"
 )
 
 # Code d'operateur (ref.operateurs.code) admis dans le filtre : identifiant
 # simple, il est ecrit entre apostrophes dans le SQL de la couche.
 _CODE_RE = re.compile(r"^[A-Za-z0-9_]{1,63}$")
+_ARRAY_RE = re.compile(r"ARRAY\[([^\]]*)\]")
+
+
+def column_tables_params() -> tuple:
+    return (sorted(OSIRIS_FILTER_TABLES),)
+
+
+def parse_column_tables(rows) -> frozenset:
+    return frozenset(r[0] for r in rows or () if r and r[0] in OSIRIS_FILTER_TABLES)
 
 
 @dataclass(frozen=True)
@@ -66,9 +90,20 @@ class FootprintStatus:
     computed_at: Optional[str] = None
 
 
-def parse_footprint_rows(rows: Iterable[Sequence]) -> dict[str, FootprintStatus]:
+@dataclass(frozen=True)
+class BaseInfo:
+    """Ce que la base connectee dit du contrat : *statuses* None si la vue est
+    absente ou illisible ; *column_tables* : tables OSIRIS qui portent la
+    colonne (lu sur le catalogue, toujours connu une fois connecte)."""
+    statuses: Optional[Mapping[str, FootprintStatus]]
+    column_tables: frozenset = frozenset()
+
+
+def parse_footprint_rows(rows: Iterable[Sequence], log: Optional[Callable[[str], None]] = None
+                         ) -> dict[str, FootprintStatus]:
     """Lignes de FOOTPRINT_QUERY -> {schema: statut}. Une ligne au code ou au
-    schema douteux est ignoree ; premiere ligne gardee pour un schema."""
+    schema douteux est ignoree et journalisee ; premiere ligne gardee pour un
+    schema."""
     statuses: dict[str, FootprintStatus] = {}
     for row in rows or ():
         try:
@@ -78,6 +113,8 @@ def parse_footprint_rows(rows: Iterable[Sequence]) -> dict[str, FootprintStatus]
         buffer_m = row[3] if len(row) > 3 else None
         computed_at = row[4] if len(row) > 4 else None
         if not isinstance(code, str) or not _CODE_RE.fullmatch(code) or not is_safe_schema(schema):
+            if log is not None:
+                log(f"Emprise OSIRIS ignoree : code {code!r} / schema {schema!r} hors format")
             continue
         if schema in statuses:
             continue
@@ -108,12 +145,27 @@ def filter_expression(codes: Sequence[str]) -> str:
     return f'"{OPERATOR_CODES_COLUMN}" && ARRAY[{literals}]::text[]'
 
 
+def canonical(text) -> str:
+    """Forme comparee d'un filtre : blancs normalises (le texte relu apres
+    un enregistrement de projet peut differer par ses espaces)."""
+    return " ".join(str(text or "").split())
+
+
+def codes_of(expression) -> Optional[frozenset]:
+    """Codes d'un filtre du Bridge (``ARRAY['A','B']``), None si illisible."""
+    match = _ARRAY_RE.search(str(expression or ""))
+    if not match:
+        return None
+    codes = [part.strip().strip("'") for part in match.group(1).split(",")]
+    return frozenset(c for c in codes if c) or None
+
+
 # --- Plan : quels operateurs filtrent, lesquels n'ont pas d'emprise ---------------
 
-PLAN_UNAVAILABLE = "unavailable"   # vue absente / illisible / hors connexion : bascule masquee
-PLAN_NO_OPERATOR = "no_operator"   # projet sans operateur : grisee
-PLAN_NO_FOOTPRINT = "no_footprint"  # aucun operateur du projet n'a d'emprise : grisee
-PLAN_READY = "ready"               # au moins un operateur a une emprise : active
+PLAN_UNAVAILABLE = "unavailable"   # vue absente / illisible / hors connexion
+PLAN_NO_OPERATOR = "no_operator"   # projet sans operateur
+PLAN_NO_FOOTPRINT = "no_footprint"  # aucun operateur du projet n'a d'emprise
+PLAN_READY = "ready"               # au moins un operateur a une emprise
 
 
 @dataclass(frozen=True)
@@ -177,27 +229,73 @@ def osiris_table_of(layer) -> Optional[str]:
     return None
 
 
-def has_operator_codes(layer) -> bool:
-    """La couche porte reellement la colonne ``operator_codes`` (champs du
-    fournisseur, aucune requete). Couche invalide : False."""
+def is_osiris_filter_layer(layer) -> bool:
+    return osiris_table_of(layer) is not None
+
+
+def _valid(layer) -> bool:
     try:
-        if hasattr(layer, "isValid") and not layer.isValid():
+        return bool(layer.isValid()) if hasattr(layer, "isValid") else True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def has_operator_codes(layer) -> bool:
+    """La couche porte la colonne ``operator_codes`` selon ses champs (repli
+    quand le catalogue de la base n'est pas connu). Couche invalide : False."""
+    try:
+        if not _valid(layer):
             return False
         return layer.fields().indexOf(OPERATOR_CODES_COLUMN) >= 0
     except Exception:  # noqa: BLE001
         return False
 
 
-def is_osiris_filter_layer(layer) -> bool:
-    return osiris_table_of(layer) is not None
+def source_sql(source: str) -> str:
+    """Filtre ``sql=`` d'une datasource postgres (vide s'il n'y en a pas)."""
+    text = source or ""
+    position = parse_datasource(text)[1]
+    if position is None:
+        return ""
+    return text[position:].split("=", 1)[1].strip()
 
 
-def _mark_of(layer) -> str:
+def source_without_sql(source: str) -> str:
+    """Datasource sans son ``sql=`` final, tout le reste a l'octet pres."""
+    text = source or ""
+    position = parse_datasource(text)[1]
+    return text if position is None else text[:position].rstrip()
+
+
+def current_filter(layer) -> str:
+    """Filtre courant : ``subsetString`` d'une couche valide ; pour une
+    couche invalide (QGIS n'a pas de fournisseur fiable), le ``sql=`` de sa
+    source, celui que QGIS ecrira dans le projet."""
+    if _valid(layer):
+        return layer.subsetString() or ""
+    return source_sql(layer.source())
+
+
+def _prop(layer, key) -> str:
     try:
-        value = layer.customProperty(LAYER_MARK_PROPERTY, "")
+        value = layer.customProperty(key, "")
     except Exception:  # noqa: BLE001
         return ""
-    return value if isinstance(value, str) else ""
+    return value if isinstance(value, str) else ("" if value is None else str(value))
+
+
+def has_bridge_filter(layer) -> bool:
+    """Le filtre courant est celui que le Bridge a pose (marque egale, a
+    blancs pres). Lecture seule."""
+    try:
+        mark = canonical(_prop(layer, LAYER_MARK_PROPERTY))
+        return bool(mark) and canonical(current_filter(layer)) == mark
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def is_excluded(layer) -> bool:
+    return _prop(layer, LAYER_EXCLUDED_PROPERTY) == "1"
 
 
 def _is_editing(layer) -> bool:
@@ -208,53 +306,121 @@ def _is_editing(layer) -> bool:
 
 
 # Issues par couche
-APPLIED = "applied"          # filtre pose (ou mis a jour)
+APPLIED = "applied"          # filtre pose (ou elargi)
 ALREADY = "already"          # deja pose a l'identique
-REMOVED = "removed"          # filtre du Bridge retire
+REMOVED = "removed"          # filtre du Bridge retire (clic)
+REPAIRED = "repaired"        # filtre du Bridge retire : la base n'a pas la colonne
 USER_FILTER = "user_filter"  # filtre de la personne : laisse tel quel
-EDITING = "editing"          # couche en edition : filtre non change
+EDITING = "editing"          # couche en edition : filtre non change (ajuste a la fin)
 NO_COLUMN = "no_column"      # pas de colonne operator_codes : laissee entiere
-REFUSED = "refused"          # setSubsetString a rendu False
-UNTOUCHED = "untouched"      # rien a faire (retrait sans filtre du Bridge)
+REFUSED = "refused"          # QGIS a refuse le changement
+UNTOUCHED = "untouched"      # rien a faire
+EXCLUDED = "excluded"        # filtre vide a la main : respecte en implicite
+KEPT = "kept"                # filtre du Bridge garde (perte d'emprise en implicite)
+INVALID = "invalid"          # couche invalide : aucun filtre pose
 
 
-def apply_to_layer(layer, wanted: Optional[str]) -> str:
-    """Pose (*wanted* : expression) ou retire (*wanted* None) le filtre du
-    Bridge sur une couche OSIRIS. Ne modifie jamais un filtre qui n'est pas
-    celui de la marque ; ne leve jamais pour une couche refusee."""
-    mark = _mark_of(layer)
-    current = layer.subsetString() or ""
-    if mark and current != mark:
-        # Filtre retouche ou vide a la main : il n'est plus celui du Bridge.
-        layer.removeCustomProperty(LAYER_MARK_PROPERTY)
-        mark = ""
-    if wanted is None:
-        if not mark:
-            return UNTOUCHED
-        if _is_editing(layer):
-            return EDITING
-        if not layer.setSubsetString(""):
-            return REFUSED
-        layer.removeCustomProperty(LAYER_MARK_PROPERTY)
-        return REMOVED
-    if not has_operator_codes(layer):
-        return NO_COLUMN
-    if mark and current == wanted:
-        return ALREADY
-    if current and not mark:
-        return USER_FILTER
+@dataclass(frozen=True)
+class LayerContext:
+    """*wanted* : filtre voulu (None : aucun) ; *explicit* : clic de la
+    personne ; *column* : la table porte la colonne dans la base connectee
+    (None : inconnu, repli sur les champs) ; *repair* : la base connectee est
+    celle de la couche et son catalogue est lu (reparation permise) ;
+    *remove_source_sql* : retire le ``sql=`` d'une couche invalide."""
+    wanted: Optional[str]
+    explicit: bool
+    column: Optional[bool] = None
+    repair: bool = False
+    remove_source_sql: Optional[Callable] = None
+
+
+def _classify(layer) -> bool:
+    """True si le filtre courant est celui du Bridge. Marque perimee : filtre
+    vide a la main -> exclusion memorisee ; filtre retouche -> il devient
+    celui de la personne. La marque est retiree dans les deux cas."""
+    mark = canonical(_prop(layer, LAYER_MARK_PROPERTY))
+    if not mark:
+        return False
+    current = canonical(current_filter(layer))
+    if current == mark:
+        return True
+    layer.removeCustomProperty(LAYER_MARK_PROPERTY)
+    if not current:
+        layer.setCustomProperty(LAYER_EXCLUDED_PROPERTY, "1")
+    return False
+
+
+def _remove(layer, ctx: LayerContext, done: str) -> str:
     if _is_editing(layer):
         return EDITING
-    if not layer.setSubsetString(wanted):
+    if _valid(layer):
+        ok = layer.setSubsetString("")
+    elif ctx.remove_source_sql is not None:
+        ok = ctx.remove_source_sql(layer)
+    else:
+        ok = False
+    if not ok:
         return REFUSED
-    layer.setCustomProperty(LAYER_MARK_PROPERTY, wanted)
+    layer.removeCustomProperty(LAYER_MARK_PROPERTY)
+    return done
+
+
+def settle_layer(layer, ctx: LayerContext) -> str:
+    """Aligne une couche OSIRIS sur *ctx* (regles A a E de la spec) :
+
+    * reparation, tout passage : filtre du Bridge sur une table sans la
+      colonne dans la base connectee -> retire ;
+    * passage implicite : ne retire jamais un filtre pour une raison
+      d'emprise, respecte une exclusion, n'elargit qu'un filtre du Bridge ;
+    * clic : pose partout (exclusions effacees) ou retire partout ;
+    * un filtre de la personne n'est jamais touche."""
+    bridge = _classify(layer)
+    if bridge and ctx.repair and ctx.column is False:
+        return _remove(layer, ctx, REPAIRED)
+    if ctx.wanted is None:
+        if ctx.explicit:
+            layer.removeCustomProperty(LAYER_EXCLUDED_PROPERTY)
+            if bridge:
+                return _remove(layer, ctx, REMOVED)
+        return UNTOUCHED
+    if ctx.explicit:
+        layer.removeCustomProperty(LAYER_EXCLUDED_PROPERTY)
+    elif is_excluded(layer):
+        return EXCLUDED
+    if not _valid(layer):
+        return INVALID
+    column = ctx.column if ctx.column is not None else has_operator_codes(layer)
+    if not column:
+        return NO_COLUMN
+    current = canonical(current_filter(layer))
+    if bridge and current == canonical(ctx.wanted):
+        return ALREADY
+    if current and not bridge:
+        return USER_FILTER
+    if bridge and not ctx.explicit:
+        new, old = codes_of(ctx.wanted), codes_of(current)
+        if new is None or old is None or not new >= old:
+            return KEPT   # perte d'emprise : rien n'est retire sans clic (regle B)
+    if _is_editing(layer):
+        return EDITING
+    if not layer.setSubsetString(ctx.wanted):
+        return REFUSED
+    layer.setCustomProperty(LAYER_MARK_PROPERTY, ctx.wanted)
     return APPLIED
+
+
+def apply_to_layer(layer, wanted: Optional[str], *, explicit: bool = True, column: Optional[bool] = None,
+                   repair: bool = False, remove_source_sql: Optional[Callable] = None) -> str:
+    """Raccourci de settle_layer (clic par defaut)."""
+    return settle_layer(layer, LayerContext(wanted, explicit, column, repair, remove_source_sql))
 
 
 @dataclass
 class ApplyReport:
-    """Issues d'un passage sur les couches : noms par issue."""
+    """Issues d'un passage sur les couches : noms par issue, et couches
+    sautees parce qu'en edition (a reprendre a la fin de l'edition)."""
     by_outcome: dict
+    editing_layers: list = field(default_factory=list)
 
     def names(self, outcome: str) -> list:
         return list(self.by_outcome.get(outcome, ()))
@@ -263,15 +429,16 @@ class ApplyReport:
         return sum(len(self.by_outcome.get(o, ())) for o in outcomes)
 
 
-def apply_to_layers(layers: Iterable, wanted: Optional[str]) -> ApplyReport:
-    """apply_to_layer sur chaque couche OSIRIS de *layers* ; une couche qui
-    leve est comptee REFUSED, jamais propagee."""
+def apply_to_layers(layers: Iterable, context_for: Callable[[object], LayerContext]) -> ApplyReport:
+    """settle_layer sur chaque couche OSIRIS de *layers*, contexte par couche ;
+    une couche qui leve est comptee REFUSED, jamais propagee."""
     by_outcome: dict = {}
+    editing = []
     for layer in layers:
         if not is_osiris_filter_layer(layer):
             continue
         try:
-            outcome = apply_to_layer(layer, wanted)
+            outcome = settle_layer(layer, context_for(layer))
         except Exception:  # noqa: BLE001 -- couche detruite entre-temps
             outcome = REFUSED
         try:
@@ -279,4 +446,6 @@ def apply_to_layers(layers: Iterable, wanted: Optional[str]) -> ApplyReport:
         except Exception:  # noqa: BLE001
             name = "?"
         by_outcome.setdefault(outcome, []).append(name)
-    return ApplyReport(by_outcome)
+        if outcome == EDITING:
+            editing.append(layer)
+    return ApplyReport(by_outcome, editing)
