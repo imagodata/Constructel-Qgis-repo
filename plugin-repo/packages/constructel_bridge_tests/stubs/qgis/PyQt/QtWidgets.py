@@ -85,6 +85,19 @@ class QAction(_Widget):
     def setIcon(self, *_args):
         pass
 
+    # 2.5 : bascule a cocher (filtre OSIRIS)
+    def setCheckable(self, checkable):
+        self._checkable = bool(checkable)
+
+    def isCheckable(self):
+        return getattr(self, "_checkable", False)
+
+    def setChecked(self, checked):
+        self._checked = bool(checked)
+
+    def isChecked(self):
+        return getattr(self, "_checked", False)
+
 
 class QDialog(_Widget):
     class DialogCode:

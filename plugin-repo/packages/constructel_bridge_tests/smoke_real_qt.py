@@ -1026,6 +1026,113 @@ def smoke_collection_manage() -> None:
     LOG.append(("collection_manage", 3))
 
 
+def smoke_osiris_filter() -> None:
+    """2.5 : bascule « Filtrer OSIRIS sur l'emprise du projet » avec une VRAIE
+    QAction dans un vrai QMenu de QToolButton : masquee sans la vue, clic
+    (trigger) qui pose puis retire le filtre, couche en edition refusee sans
+    exception, puis grisee quand aucun operateur n'a d'emprise."""
+    from constructel_bridge import bridge_osiris_filter as of
+    from constructel_bridge.bridge_osiris_filter_controller import OsirisFilterController, install_toggle_action
+    from constructel_bridge.i18n import tr
+
+    class _Fields:
+        def indexOf(self, name):  # noqa: N802
+            return 2 if name == of.OPERATOR_CODES_COLUMN else -1
+
+    class _Layer:
+        def __init__(self, table, editing=False):
+            self._table, self._subset, self._props, self.editing = table, "", {}, editing
+
+        def providerType(self):  # noqa: N802
+            return "postgres"
+
+        def source(self):
+            return f"dbname='farois_ftth' key='ogc_fid' table=\"osiris\".\"{self._table}\" (geom)"
+
+        def name(self):
+            return self._table
+
+        def isValid(self):  # noqa: N802
+            return True
+
+        def fields(self):
+            return _Fields()
+
+        def isEditable(self):  # noqa: N802
+            return self.editing
+
+        def subsetString(self):  # noqa: N802
+            return self._subset
+
+        def setSubsetString(self, subset):  # noqa: N802
+            if self.editing:
+                return False
+            self._subset = subset
+            return True
+
+        def customProperty(self, key, default=None):  # noqa: N802
+            return self._props.get(key, default)
+
+        def setCustomProperty(self, key, value):  # noqa: N802
+            self._props[key] = value
+
+        def removeCustomProperty(self, key):  # noqa: N802
+            self._props.pop(key, None)
+
+    class _Project:
+        def __init__(self, layers):
+            self.entries = {("bridge", "operator"): "wyre,orange",
+                            ("bridge", "operator_labels"): '{"orange": "Orange", "wyre": "Wyre"}'}
+            self.layers = layers
+
+        def readEntry(self, scope, key, default=""):  # noqa: N802
+            return (self.entries[(scope, key)], True) if (scope, key) in self.entries else (default, False)
+
+        def writeEntry(self, scope, key, value):  # noqa: N802
+            self.entries[(scope, key)] = str(value)
+            return True
+
+        def mapLayers(self):  # noqa: N802
+            return {layer.name(): layer for layer in self.layers}
+
+    worksites, events = _Layer("worksites"), _Layer("events", editing=True)
+    project = _Project([worksites, events])
+    state = {"statuses": None}
+    messages = []
+    window = QtWidgets.QMainWindow()
+    button = QtWidgets.QToolButton(window)
+    menu = QtWidgets.QMenu(window)
+    button.setMenu(menu)
+    controller = OsirisFilterController(lambda: project, lambda: state["statuses"],
+                                        lambda level, text: messages.append((level, text)), lambda _text: None)
+    action = install_toggle_action(controller, menu, window, QtGui.QIcon())
+    assert action in menu.actions() and action.isCheckable() and menu.toolTipsVisible()
+    assert not action.isVisible()                                   # base sans la vue
+    state["statuses"] = {"wyre": of.FootprintStatus("WYRE", "wyre", True, 200.0, "2026-12-07"),
+                         "orange": of.FootprintStatus("ORANGE", "orange", False)}
+    controller.sync()
+    assert action.isVisible() and action.isEnabled() and not action.isChecked()
+    action.trigger()                                                # vrai clic Qt : triggered(bool)
+    app.processEvents()
+    assert action.isChecked() and worksites.subsetString() == '"operator_codes" && ARRAY[\'WYRE\']::text[]'
+    assert events.subsetString() == "" and messages[-1][0] == "warning"
+    assert tr("osiris_filter.without_footprint", operators="Orange") in messages[-1][1]
+    action.trigger()
+    app.processEvents()
+    assert not action.isChecked() and worksites.subsetString() == ""
+    state["statuses"]["wyre"] = of.FootprintStatus("WYRE", "wyre", False)
+    controller.sync()
+    assert action.isVisible() and not action.isEnabled()
+    assert action.text() == tr("osiris_filter.action_no_footprint", operators="Wyre, Orange")
+    menu.popup(QtCore.QPoint(0, 0))
+    app.processEvents()
+    menu.hide()
+    controller.unbind_action()
+    window.deleteLater()
+    app.processEvents()
+    LOG.append(("osiris_filter", len(messages)))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -1068,6 +1175,7 @@ def main() -> int:
     smoke_collections_dialogs()
     smoke_window_reconnect()
     smoke_collection_manage()
+    smoke_osiris_filter()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -1076,7 +1184,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_collections", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_collections", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage", "osiris_filter")])
     return 0
 
 

@@ -21,6 +21,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "menu.init_project": "Home · load layers",
         "menu.language": "Language",
 
+        # -- Bridge 2.5 : filtre OSIRIS sur l'emprise du projet --
+        "osiris_filter.action": "Filter OSIRIS on the project footprint",
+        "osiris_filter.action_no_operator": "Filter OSIRIS on the project footprint (project without operator)",
+        "osiris_filter.action_no_footprint": "Filter OSIRIS on the project footprint ({operators}: no footprint in the database)",
+        "osiris_filter.tooltip": "Shows only the OSIRIS objects that concern {operators} (footprint computed by Farois). A filter set by hand is never changed.",
+        "osiris_filter.tooltip_no_operator": "No operator in this project: all of OSIRIS stays displayed.",
+        "osiris_filter.tooltip_no_footprint": "{operators}: no footprint in the database, all of OSIRIS stays displayed.",
+        "osiris_filter.enabled": "OSIRIS filter on ({operators}): {count} layer(s) filtered.",
+        "osiris_filter.enabled_none": "OSIRIS filter on ({operators}): no filterable OSIRIS layer in the project yet, it will apply to OSIRIS layers loaded later.",
+        "osiris_filter.without_footprint": "{operators}: no footprint in the database, not taken into account.",
+        "osiris_filter.disabled": "OSIRIS filter off: all of OSIRIS is displayed again ({count} layer(s)).",
+        "osiris_filter.user_filter": "OSIRIS layer(s) with a filter of your own, left as they are: {names}.",
+        "osiris_filter.editing": "OSIRIS layer(s) being edited, filter unchanged: {names}. Stop editing, then toggle the filter again.",
+        "osiris_filter.no_column": "OSIRIS layer(s) without a precomputed footprint, shown in full: {names}.",
+        "osiris_filter.refused": "OSIRIS filter refused by QGIS: {names} (details in the Constructel Bridge log).",
+
         # -- Connection dialog --
         "dialog.title": "Constructel Bridge - Connection",
         "dialog.header": "<b>Connection to Farois FTTH database</b><br>"
@@ -722,6 +738,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "menu.load_project": "Charger un projet",
         "menu.init_project": "Accueil · charger les couches",
         "menu.language": "Langue",
+
+        # -- Bridge 2.5 : filtre OSIRIS sur l'emprise du projet --
+        "osiris_filter.action": "Filtrer OSIRIS sur l'emprise du projet",
+        "osiris_filter.action_no_operator": "Filtrer OSIRIS sur l'emprise du projet (projet sans opérateur)",
+        "osiris_filter.action_no_footprint": "Filtrer OSIRIS sur l'emprise du projet ({operators} : aucune emprise en base)",
+        "osiris_filter.tooltip": "N'affiche que les objets OSIRIS qui concernent {operators} (emprise calculée par Farois). Un filtre posé à la main n'est jamais modifié.",
+        "osiris_filter.tooltip_no_operator": "Aucun opérateur dans ce projet : tout OSIRIS reste affiché.",
+        "osiris_filter.tooltip_no_footprint": "{operators} : aucune emprise en base, tout OSIRIS reste affiché.",
+        "osiris_filter.enabled": "Filtre OSIRIS activé ({operators}) : {count} couche(s) filtrée(s).",
+        "osiris_filter.enabled_none": "Filtre OSIRIS activé ({operators}) : aucune couche OSIRIS filtrable dans le projet pour l'instant, il s'appliquera aux couches OSIRIS chargées ensuite.",
+        "osiris_filter.without_footprint": "{operators} : aucune emprise en base, non pris en compte.",
+        "osiris_filter.disabled": "Filtre OSIRIS désactivé : tout OSIRIS est de nouveau affiché ({count} couche(s)).",
+        "osiris_filter.user_filter": "Couche(s) OSIRIS avec un filtre personnel, laissée(s) telle(s) quelle(s) : {names}.",
+        "osiris_filter.editing": "Couche(s) OSIRIS en cours d'édition, filtre inchangé : {names}. Terminez l'édition puis rebasculez le filtre.",
+        "osiris_filter.no_column": "Couche(s) OSIRIS sans emprise précalculée, affichée(s) en entier : {names}.",
+        "osiris_filter.refused": "Filtre OSIRIS refusé par QGIS : {names} (détail dans le journal Constructel Bridge).",
 
         # -- Connection dialog --
         "dialog.title": "Constructel Bridge - Connexion",
@@ -1426,6 +1458,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "menu.load_project": "Carregar projeto",
         "menu.init_project": "Início · carregar camadas",
         "menu.language": "Idioma",
+
+        # -- Bridge 2.5 : filtre OSIRIS sur l'emprise du projet --
+        "osiris_filter.action": "Filtrar o OSIRIS pela área do projeto",
+        "osiris_filter.action_no_operator": "Filtrar o OSIRIS pela área do projeto (projeto sem operador)",
+        "osiris_filter.action_no_footprint": "Filtrar o OSIRIS pela área do projeto ({operators}: nenhuma área na base)",
+        "osiris_filter.tooltip": "Mostra apenas os objetos OSIRIS que dizem respeito a {operators} (área calculada pelo Farois). Um filtro definido à mão nunca é alterado.",
+        "osiris_filter.tooltip_no_operator": "Nenhum operador neste projeto: todo o OSIRIS continua visível.",
+        "osiris_filter.tooltip_no_footprint": "{operators}: nenhuma área na base, todo o OSIRIS continua visível.",
+        "osiris_filter.enabled": "Filtro OSIRIS ativado ({operators}): {count} camada(s) filtrada(s).",
+        "osiris_filter.enabled_none": "Filtro OSIRIS ativado ({operators}): ainda nenhuma camada OSIRIS filtrável no projeto, aplicar-se-á às camadas OSIRIS carregadas depois.",
+        "osiris_filter.without_footprint": "{operators}: nenhuma área na base, não considerado.",
+        "osiris_filter.disabled": "Filtro OSIRIS desativado: todo o OSIRIS volta a estar visível ({count} camada(s)).",
+        "osiris_filter.user_filter": "Camada(s) OSIRIS com um filtro próprio, deixada(s) como está(ão): {names}.",
+        "osiris_filter.editing": "Camada(s) OSIRIS em edição, filtro inalterado: {names}. Termine a edição e volte a ativar o filtro.",
+        "osiris_filter.no_column": "Camada(s) OSIRIS sem área pré-calculada, mostrada(s) por inteiro: {names}.",
+        "osiris_filter.refused": "Filtro OSIRIS recusado pelo QGIS: {names} (detalhes no registo do Constructel Bridge).",
 
         # -- Connection dialog --
         "dialog.title": "Constructel Bridge - Ligacao",
