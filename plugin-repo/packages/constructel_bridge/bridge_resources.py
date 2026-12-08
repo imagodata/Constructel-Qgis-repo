@@ -424,6 +424,21 @@ class ResourcesController:
             return False
         self._sync_started = self._clock()
         self._syncing = True
+        started = False
+        try:
+            started = self._start_sync()
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers l'appelant (menu, connexion)
+            self._log(f"Ressources : lecture du catalogue non lancée ({exc})")
+        finally:
+            if not started:
+                # lancement en échec : la lecture n'est pas restée « en cours »
+                self._syncing = False
+                self._task = None
+                self._update_menu()
+        return started
+
+    def _start_sync(self) -> bool:
+        """Relecture des collections puis tâche du catalogue (``request_sync``)."""
         self._sync_collections()
         self._update_menu()
         root, previous = self._root, self._index

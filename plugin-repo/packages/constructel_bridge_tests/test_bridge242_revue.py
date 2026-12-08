@@ -214,3 +214,20 @@ def test_journal_sans_argument_d_onglet_repli(ctl):
     ctl.logs.clear()
     ctl._menu_actions["log"].triggered.emit(False)
     assert opened == [""] and ctl.logs == []
+
+
+# -- point 7 : lancement de la lecture en échec --------------------------------------------------
+
+def test_lancement_de_la_tache_en_echec_relache_la_lecture(ctl):
+    def broken(fn, on_finished):
+        raise RuntimeError("QgsTaskManager indisponible")
+
+    ctl._run_task = broken
+    ctl.logs.clear()
+    assert ctl.request_sync("refresh") is False
+    assert ctl._syncing is False and ctl._task is None
+    assert ctl._menu_actions["refresh"].isEnabled()
+    assert any("QgsTaskManager indisponible" in line for line in ctl.logs)
+    ctl._run_task = lambda fn, done: done(None, fn(None))
+    ctl.clock.t += 120
+    assert ctl.request_sync("refresh") is True          # une nouvelle lecture reste possible
