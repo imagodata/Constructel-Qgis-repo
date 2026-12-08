@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE.parent))
 import qgis  # noqa: E402  (stub)
 import qgis.PyQt  # noqa: E402,F401
 from PyQt5 import QtCore, QtGui, QtNetwork, QtWidgets, QtXml  # noqa: E402
+from PyQt5 import sip  # noqa: E402
 
 # Les modules du plugin importent qgis.PyQt.* : on les branche sur PyQt5.
 for name, module in (("QtCore", QtCore), ("QtGui", QtGui), ("QtWidgets", QtWidgets),
@@ -571,6 +572,7 @@ def smoke_resources_controller() -> None:
             pushed.append(item)
 
         def popWidget(self, item):  # noqa: N802
+            item.objectName()          # message détruit : RuntimeError de sip, comme QgsMessageBar
             popped.append(item)
 
         def pushWarning(self, title, text):  # noqa: N802
@@ -629,16 +631,27 @@ def smoke_resources_controller() -> None:
             actions["log"].trigger()
             assert logs_opened == [1]
             clicked = []
-            controller._push_with_button("Ressources partagées en attente : 1.", br.tr("res.review_button"),
-                                         lambda: clicked.append(1))
+            controller._push_with_button("pending", "Ressources partagées en attente : 1.",
+                                         br.tr("res.review_button"), lambda: clicked.append(1))
             (item,) = pushed
             (button,) = item.findChildren(QtWidgets.QPushButton)
             assert button.text() == br.tr("res.review_button")
             button.click()
             app.processEvents()
-            assert clicked == [1] and popped == [item]
-            controller.unload()
+            assert clicked == [1] and popped == [item] and controller._bar_items == {}
+            # revue 2.4.2 : une annonce remplace la précédente de même sorte (pas d'empilement)
+            del pushed[:], popped[:]
+            controller._push_with_button("pending", "A : 1.", br.tr("res.review_button"), lambda: None)
+            controller._push_with_button("pending", "A : 2.", br.tr("res.review_button"), lambda: None)
+            first, second = pushed
+            assert popped == [first]
+            controller._push_with_button("widened", "B : 1.", br.tr("menu.coll_manage"), lambda: None)
+            third = pushed[-1]
+            sip.delete(third)                                  # fermé par l'utilisateur : objet C++ détruit
             app.processEvents()
+            controller.unload()                                # retire les messages ; le détruit ne lève pas
+            app.processEvents()
+            assert popped == [first, second] and controller._bar_items == {}
             assert controller._menu is None
     finally:
         bridge_diagnostic.fetch_bytes = real_fetch

@@ -259,6 +259,9 @@ class ResourcesController:
         self._announced_pending: set = set()
         self._announced_widened: set = set()
         self._logged_states: frozenset = frozenset()
+        # messages de la barre encore affichés, par sorte (« pending », « widened ») :
+        # une annonce remplace la précédente de même sorte, retirées au déchargement
+        self._bar_items: dict = {}
 
     # -- cycle de vie --------------------------------------------------------------------
 
@@ -308,6 +311,8 @@ class ResourcesController:
 
     def unload(self) -> None:
         self._unloaded = True
+        for kind in list(self._bar_items):
+            self._retire(kind)
         self._collections = None
         self._fetch = None
         task, self._task = self._task, None
@@ -638,24 +643,30 @@ class ResourcesController:
         """Après tout changement : menu ; après une lecture (*announce*) :
         annonces dans la barre de messages et états au journal."""
         self._update_menu()
-        if not announce or self._unloaded:
+        if self._unloaded or not (announce or self._bar_items):
             return
         try:
             rows = self._rows()
-            self._announce(rows)
-            self._log_states(rows)
+            if announce:
+                self._announce(rows)
+                self._log_states(rows)
+            else:
+                self._retire_stale(rows)
         except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
             self._log(f"Ressources : annonces en échec ({exc})")
 
     def _announce(self, rows) -> None:
         """Une annonce par NOUVEL état : version à approuver (ressource,
-        empreinte), visibilité élargie (collection, ressource)."""
+        empreinte), visibilité élargie (collection, ressource). Une annonce
+        remplace la précédente de même sorte ; un message dont l'objet a
+        disparu est retiré."""
+        self._retire_stale(rows)
         pending = {(r.resource_id, r.sha256) for r in rows if getattr(r, "trust", "") == "pending"}
         fresh = pending - self._announced_pending
         self._announced_pending = pending
         if fresh:
             count = len({rid for rid, _sha in pending})
-            self._push_with_button(tr("res.pending_notice", count=count), tr("res.review_button"),
+            self._push_with_button("pending", tr("res.pending_notice", count=count), tr("res.review_button"),
                                    self.review_pending)
         widened = {(r.collection_id, r.resource_id) for r in rows if getattr(r, "widened", False)}
         fresh_widened = widened - self._announced_widened
@@ -663,7 +674,7 @@ class ResourcesController:
         if fresh_widened and self._collections is not None:
             first = sorted(fresh_widened)[0][0]
             controller = self._collections
-            self._push_with_button(tr("res.widened_notice", count=len({rid for _c, rid in widened})),
+            self._push_with_button("widened", tr("res.widened_notice", count=len({rid for _c, rid in widened})),
                                    tr("menu.coll_manage"), lambda: controller.manage(first))
 
     def _log_states(self, rows) -> None:
@@ -684,23 +695,48 @@ class ResourcesController:
             self._log(line)
         self._logged_states = frozenset(lines)
 
-    def _push_with_button(self, text: str, button_text: str, callback: Callable) -> None:
-        """Message non bloquant avec un bouton (barre de messages de QGIS) ;
-        sans ``createMessage`` : message simple."""
+    def _retire_stale(self, rows) -> None:
+        """Retire le message dont l'objet a disparu (plus rien à approuver,
+        plus de visibilité élargie)."""
+        if "pending" in self._bar_items and not any(getattr(r, "trust", "") == "pending" for r in rows):
+            self._retire("pending")
+        if "widened" in self._bar_items and not any(getattr(r, "widened", False) for r in rows):
+            self._retire("widened")
+
+    def _retire(self, kind: str) -> None:
+        """Retire le message *kind* de la barre ; déjà fermé par l'utilisateur
+        (objet C++ détruit : RuntimeError de sip) ou barre disparue : rien."""
+        entry = self._bar_items.pop(kind, None)
+        if entry is None:
+            return
+        bar, item = entry
+        try:
+            bar.popWidget(item)
+        except Exception:  # noqa: BLE001 -- message déjà fermé, QGIS en cours d'arrêt
+            pass
+
+    def _push_with_button(self, kind: str, text: str, button_text: str, callback: Callable) -> bool:
+        """Message non bloquant avec un bouton (barre de messages de QGIS), à
+        la place du précédent de même *kind* ; sans ``createMessage`` :
+        message simple. Rend True si un message a été affiché."""
         try:
             bar = self._iface.messageBar()
         except Exception as exc:  # noqa: BLE001
             self._log(f"Ressources : message non affiché ({exc}) : {text}")
-            return
+            return False
+        self._retire(kind)
         try:
             item = bar.createMessage(BAR_TITLE, text)
             button = QPushButton(button_text)
 
             def clicked(*_args):
-                try:
-                    bar.popWidget(item)
-                except Exception:  # noqa: BLE001 -- message déjà fermé
-                    pass
+                if self._bar_items.get(kind, (None, None))[1] is item:
+                    self._retire(kind)
+                else:
+                    try:
+                        bar.popWidget(item)
+                    except Exception:  # noqa: BLE001 -- message déjà fermé
+                        pass
                 try:
                     callback()
                 except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
@@ -709,11 +745,15 @@ class ResourcesController:
             button.clicked.connect(clicked)
             item.layout().addWidget(button)
             bar.pushWidget(item, Qgis.MessageLevel.Info, 0)
+            self._bar_items[kind] = (bar, item)
+            return True
         except Exception:  # noqa: BLE001 -- barre sans createMessage (doublure, version)
             try:
                 bar.pushInfo(BAR_TITLE, text)
+                return True
             except Exception as exc:  # noqa: BLE001
                 self._log(f"Ressources : message non affiché ({exc}) : {text}")
+                return False
 
     # -- confiance -----------------------------------------------------------------------
 
@@ -745,6 +785,7 @@ class ResourcesController:
         rows = self.pending_rows()
         bar = self._iface.messageBar()
         if not rows:
+            self._retire("pending")
             bar.pushInfo(BAR_TITLE, tr("res.review_none"))
             return 0
         accepted = [rid for rid in (self._confirm_trust(row) for row in rows) if rid]
@@ -760,6 +801,8 @@ class ResourcesController:
             bar.pushSuccess(BAR_TITLE, tr("res.review_done", count=len(loaded)))
         if len(loaded) < len(accepted):
             bar.pushWarning(BAR_TITLE, tr("res.state_load_error"))
+        if not self.pending_rows():
+            self._retire("pending")       # objet du message traité par le menu ou le bouton
         self._update_menu()
         return len(loaded)
 
