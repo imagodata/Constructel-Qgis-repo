@@ -1421,7 +1421,8 @@ class ConstructelBridgePlugin:
             new=ctl.new_collection, manage=ctl.manage,
             log=lambda message: self._log(message, Qgis.MessageLevel.Warning),
             error=self._collections_error,
-            owned=ctl.owned_resource, shared=ctl.shared_resource, delete=ctl.delete_resource)
+            owned=ctl.owned_resource, shared=ctl.shared_resource, delete=ctl.delete_resource,
+            add_existing=ctl.add_existing)
 
     def _collections_error(self, message: str) -> None:
         try:

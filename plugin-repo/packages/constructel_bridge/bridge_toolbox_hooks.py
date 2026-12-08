@@ -20,8 +20,10 @@ le menu de QGIS : l'entrée est masquée et le détail va au journal.
 que j'ai publiée, qu'elle soit vue par sa source (``script:`` / ``model:``)
 ou par sa copie partagée (``constructel:r<uuid>_…``) ; « Gérer les
 collections Bridge… » aussi sur une ressource partagée du fournisseur
-Constructel. Résolution sur l'instantané en mémoire (``handlers.owned`` /
-``handlers.shared``), sans requête.
+Constructel ; « Ajouter à une autre collection Bridge… » sur MA ressource
+partagée (``add_existing`` : aucune nouvelle version, rien à réapprouver ;
+le dock était son seul appelant). Résolution sur l'instantané en mémoire
+(``handlers.owned`` / ``handlers.shared``), sans requête.
 """
 from __future__ import annotations
 
@@ -37,8 +39,9 @@ from .i18n import tr
 ACTION_KEY = "constructel_bridge"
 SHARED_PROVIDER = "constructel"   # fournisseur des ressources partagées (bridge_resources_provider)
 SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_MANAGE = "add", "update", "new", "manage"
-SPEC_DELETE = "delete"
-SPECS = (SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_MANAGE, SPEC_DELETE)
+SPEC_DELETE, SPEC_ADD_EXISTING = "delete", "add_existing"
+# ordre du menu : « Ajouter à une autre collection… » avant « Gérer » sur une ressource partagée
+SPECS = (SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_ADD_EXISTING, SPEC_MANAGE, SPEC_DELETE)
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
@@ -61,6 +64,8 @@ class ToolboxHandlers:
     owned: Optional[Callable[[str, str, Optional[PublishSource]], Optional[str]]] = None
     shared: Optional[Callable[[str], Optional[str]]] = None
     delete: Optional[Callable[[str], object]] = None
+    # 2.4.2 (revue) : ajout de MA ressource partagée à une autre collection, sans republier
+    add_existing: Optional[Callable[[str], object]] = None
 
 
 def spec_label(spec: str) -> str:
@@ -73,6 +78,8 @@ def spec_label(spec: str) -> str:
         return tr("menu.coll_new")
     if spec == SPEC_DELETE:
         return tr("menu.coll_delete")
+    if spec == SPEC_ADD_EXISTING:
+        return tr("menu.coll_add_other")
     return tr("menu.coll_manage")
 
 
@@ -202,6 +209,9 @@ class _Logic:
                 return False
             if self.spec == SPEC_DELETE:
                 return handlers.delete is not None and self._owned(provider_id, algorithm_name, algorithm) is not None
+            if self.spec == SPEC_ADD_EXISTING:
+                return (provider_id == SHARED_PROVIDER and handlers.add_existing is not None
+                        and self._owned(provider_id, algorithm_name, algorithm) is not None)
             if provider_id == SHARED_PROVIDER:
                 return (self.spec == SPEC_MANAGE and handlers.shared is not None
                         and handlers.shared(algorithm_name) is not None)
@@ -230,6 +240,13 @@ class _Logic:
                     handlers.error(tr("coll.err_resource_not_found"))
                     return
                 handlers.delete(resource_id)
+                return
+            if self.spec == SPEC_ADD_EXISTING:
+                resource_id = self._owned(provider_id, algorithm_name, algorithm)
+                if resource_id is None or handlers.add_existing is None:
+                    handlers.error(tr("coll.err_resource_not_found"))
+                    return
+                handlers.add_existing(resource_id)
                 return
             source = source_for(provider_id, algorithm_name, algorithm, log=handlers.log)
             if source is None:

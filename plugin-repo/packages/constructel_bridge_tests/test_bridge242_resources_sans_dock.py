@@ -357,7 +357,8 @@ def test_dossiers_processing_lus_par_les_fonctions_de_qgis(res, monkeypatch, tmp
 # -- i18n ---------------------------------------------------------------------------------------
 
 KEYS_242 = ["res.menu_refresh", "res.menu_review", "res.menu_review_count", "res.menu_log", "res.pending_notice",
-            "res.review_button", "res.review_none", "res.review_done", "res.widened_notice", "menu.coll_delete"]
+            "res.review_button", "res.review_none", "res.review_done", "res.widened_notice", "menu.coll_delete",
+            "menu.coll_add_other"]
 
 
 @pytest.mark.parametrize("key", KEYS_242)
