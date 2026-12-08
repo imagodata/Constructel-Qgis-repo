@@ -617,6 +617,19 @@ def smoke_resources_controller() -> None:
             assert texts == [br.tr("res.status_never"), br.tr("res.menu_refresh"), br.tr("res.menu_review"),
                              br.tr("menu.coll_new"), br.tr("menu.coll_manage"), br.tr("res.add_file"),
                              br.tr("res.menu_log")], texts
+            # revue 2.4.2 : changement de langue, sous-menu retraduit (vrai QMenu)
+            from constructel_bridge.i18n import get_language, set_language
+
+            before = get_language()
+            try:
+                set_language("pt")
+                controller.retranslate()
+                assert menu.title() == action.text() == br.tr("menu.resources") == "Recursos Constructel"
+                assert controller._menu_actions["refresh"].text() == br.tr("res.menu_refresh")
+                assert controller._menu_actions["log"].text() == br.tr("res.menu_log")
+            finally:
+                set_language(before)
+            controller.retranslate()
             window.show()
             menu.aboutToShow.emit()
             app.processEvents()

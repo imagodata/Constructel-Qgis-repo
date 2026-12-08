@@ -107,3 +107,42 @@ def test_message_deja_ferme_par_l_utilisateur_sans_exception(ctl):
     bar.closed.add(id(bar.pushed[1][0]))
     ctl.unload()                                         # déchargement : idem, et il va au bout
     assert ctl._provider is None and ctl._menu is None
+
+
+# -- point 3 : changement de langue -------------------------------------------------------------
+
+def test_changement_de_langue_retraduit_le_sous_menu(ctl):
+    from constructel_bridge.i18n import get_language, set_language, tr
+
+    previous = get_language()
+    try:
+        set_language("pt")
+        ctl.retranslate()
+        menu, actions = ctl._menu, ctl._menu_actions
+        assert menu.title == tr("menu.resources") == "Recursos Constructel"
+        assert menu.menuAction().text == tr("menu.resources")
+        assert actions["status"].text == tr("res.status_never")
+        for key in ("refresh", "new_collection", "manage", "publish_file", "log"):
+            assert actions[key].text == ctl_tr_lang(key), key
+        assert actions["review"].text == tr("res.menu_review")
+    finally:
+        set_language(previous)
+
+
+def ctl_tr_lang(key):
+    from constructel_bridge import bridge_resources as br
+
+    return br.menu_label(key)
+
+
+def test_changement_de_langue_du_plugin_retraduit_les_ressources(bp18):
+    from types import SimpleNamespace
+
+    calls = []
+    fake = SimpleNamespace(_actions=[], _update_mode_indicator=lambda: None, _show_banner=lambda: None,
+                           _show_blocking_error=lambda: None,
+                           _resources=SimpleNamespace(retranslate=lambda: calls.append("resources")))
+    bp18.ConstructelBridgePlugin._refresh_action_labels(fake)
+    assert calls == ["resources"]
+    fake._resources = None                               # ressources indisponibles : rien
+    bp18.ConstructelBridgePlugin._refresh_action_labels(fake)

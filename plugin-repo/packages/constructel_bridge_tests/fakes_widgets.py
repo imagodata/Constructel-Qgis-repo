@@ -266,6 +266,9 @@ class _Menu(_W):
     def deleteLater(self):
         self.deleted = True
 
+    def setTitle(self, title):   # 2.4.2 : changement de langue
+        self.title = title
+
     def addAction(self, text="", *_args):
         action = _Action(text)
         self.actions.append(action)

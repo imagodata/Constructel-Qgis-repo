@@ -337,6 +337,22 @@ class ResourcesController:
 
     # -- menu ----------------------------------------------------------------------------
 
+    def retranslate(self) -> None:
+        """Changement de langue : titre et entrées du sous-menu (l'état et le
+        compte « à approuver » suivent par ``_update_menu``)."""
+        menu = self._menu
+        if menu is None:
+            return
+        try:
+            menu.setTitle(tr("menu.resources"))
+            menu.menuAction().setText(tr("menu.resources"))
+            for key, action in self._menu_actions.items():
+                if key != "status":
+                    action.setText(menu_label(key))
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
+            self._log(f"Ressources : sous-menu non retraduit ({exc})")
+        self._update_menu()
+
     def _collections_available(self) -> bool:
         if self._collections is None:
             return False

@@ -2400,6 +2400,13 @@ class ConstructelBridgePlugin:
         ]
         for action, key in zip(self._actions, keys):
             action.setText(tr(key))
+        # 2.4.2 : sous-menu « Ressources Constructel » (titre et entrees)
+        resources = getattr(self, "_resources", None)
+        if resources is not None:
+            try:
+                resources.retranslate()
+            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+                self._log(f"Panneau Ressources : libelles non traduits ({exc})", Qgis.MessageLevel.Warning)
         self._update_mode_indicator()
         # M14 : le bandeau de repli suit la langue (il est re-poste).
         self._show_banner()

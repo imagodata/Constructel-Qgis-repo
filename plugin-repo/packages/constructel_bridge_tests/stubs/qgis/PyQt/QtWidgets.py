@@ -148,6 +148,12 @@ class QMenu(_Widget):
             self._menu_action = QAction(None, self._title)
         return self._menu_action
 
+    def setTitle(self, title):
+        self._title = title
+
+    def title(self):
+        return self._title
+
     def deleteLater(self):
         pass
 
