@@ -165,10 +165,14 @@ Ce que les doublures et la fumée Qt ne peuvent pas trancher :
 
 ## 8. Déploiement
 
-- **Ordre** : migration Farois (colonne `operator_codes` sur les 7 tables et
-  vue `osiris.v_operator_footprint_status`) en production **avant** la
-  publication de la 2.5.0. Sans le contrat, la 2.5.0 se comporte comme la
-  2.4.1 (bascule masquée).
+- **Ordre** (révisé le 08/12, décision des vues communs ci-dessous) : Bridge
+  2.5.0 publié et diffusé sur **tous** les postes **avant** la migration
+  Farois (colonne `operator_codes` sur les 7 tables et vue
+  `osiris.v_operator_footprint_status`) en production ; publication sur GO de
+  Simon. Sans le contrat, la 2.5.0 se comporte comme la 2.4.2 (bascule
+  masquée), donc la publier d'abord ne change rien pour les postes. Un projet
+  enregistré avec le filtre puis ouvert sur une base sans la colonne est
+  réparé par le plugin (règle A).
 - **Postes restés en 2.4.1** : un projet enregistré avec le filtre actif
   garde son `sql=` dans la source des couches ; ouvert en 2.4.1, le filtre
   reste actif sans bascule pour l'enlever (seul recours : vider le filtre à
