@@ -27,17 +27,16 @@ def _load(name: str, relative: str):
 
 TRANSLATIONS = _load("bridge23_translations", "i18n/translations.py").TRANSLATIONS
 
+# 2.4.2 : clés propres au dock retirées avec lui (recherche, ⟳, Exécuter, Voir le code, Détails…)
 KEYS_23 = [
-    "menu.resources", "res.dock_title", "res.refresh", "res.search", "res.empty_search", "res.group_catalogue",
-    "res.status_read", "res.status_offline", "res.status_syncing", "res.status_never", "res.state_ok",
-    "res.state_kept_hash", "res.state_kept_download", "res.state_unavailable_hash",
-    "res.state_unavailable_download", "res.state_unavailable_altered", "res.state_load_error", "res.duplicate",
-    "res.duplicate_help_rs", "res.duplicate_help_folder", "res.run", "res.more", "res.view_code", "res.details",
-    "res.details_title", "res.details_version", "res.details_sha", "res.details_source", "res.details_copy",
-    "res.details_algorithms", "res.details_files", "res.details_binary", "res.kind_script", "res.kind_model",
-    "res.missing_algorithms", "res.processing_unavailable", "res.state_qgis_version",
+    "menu.resources", "res.group_catalogue", "res.status_read", "res.status_offline", "res.status_syncing",
+    "res.status_never", "res.state_ok", "res.state_kept_hash", "res.state_kept_download",
+    "res.state_unavailable_hash", "res.state_unavailable_download", "res.state_unavailable_altered",
+    "res.state_load_error", "res.duplicate_help_rs", "res.duplicate_help_folder", "res.details_title",
+    "res.details_version", "res.details_sha", "res.details_source", "res.details_copy", "res.details_algorithms",
+    "res.details_files", "res.details_binary", "res.state_qgis_version",
 ]
-MODULES_23 = ["bridge_resources.py", "bridge_resources_dock.py", "bridge_resources_provider.py"]
+MODULES_23 = ["bridge_resources.py", "bridge_resources_trust.py", "bridge_resources_provider.py"]
 PURE_MODULES_23 = ["bridge_resources_catalog.py", "bridge_resources_model.py"]
 
 
@@ -52,8 +51,7 @@ def test_cles_23_dans_les_trois_langues_memes_variables(key):
 
 def test_libelles_fr_de_reference():
     fr = TRANSLATIONS["fr"]
-    assert fr["res.dock_title"] == fr["menu.resources"] == "Ressources Constructel"
-    assert fr["res.refresh"] == "Relire le catalogue" and fr["res.search"] == "Rechercher…"
+    assert fr["menu.resources"] == "Ressources Constructel"
     assert fr["res.group_catalogue"] == "Catalogue Constructel"
     assert fr["res.status_read"] == "Catalogue lu le {date}"
     assert fr["res.status_offline"] == "Hors connexion · copie du {date}"

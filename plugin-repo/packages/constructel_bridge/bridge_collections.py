@@ -44,6 +44,7 @@ from .bridge_resources_publish import (
     read_limited,
     source_from_file,
 )
+from .bridge_resources_shared import shared_resource_id
 from .i18n import tr
 
 BAR_TITLE = "Constructel Bridge"
@@ -272,6 +273,32 @@ class CollectionsController:
     def choice(self, source: PublishSource) -> str:
         """« add » ou « update », sur l'instantané en mémoire (aucune requête)."""
         return publish_choice(source, self.snapshot, self.links)[0]
+
+    def shared_resource(self, algorithm_name: str) -> Optional[str]:
+        """2.4.2 : identifiant de la ressource partagée visible d'un algorithme
+        ``constructel:r<uuid>_…``, ou None (instantané en mémoire, aucune requête)."""
+        resource_id = shared_resource_id(algorithm_name)
+        snapshot = self.snapshot
+        if resource_id is None or snapshot is None or not self.available():
+            return None
+        return resource_id if any(r.id == resource_id for r in snapshot.resources) else None
+
+    def owned_resource(self, provider_id: str, algorithm_name: str,
+                       source: Optional[PublishSource]) -> Optional[str]:
+        """2.4.2 : identifiant de MA ressource publiée pour un algorithme de la
+        boîte à outils (« Supprimer de Bridge… ») : sa copie partagée
+        (``constructel:``) ou sa source déjà publiée (``script:`` / ``model:``),
+        sinon None. Instantané en mémoire, aucune requête."""
+        snapshot = self.snapshot
+        if snapshot is None or not self.available():
+            return None
+        if provider_id == "constructel":
+            resource_id = shared_resource_id(algorithm_name)
+            return resource_id if any(r.id == resource_id and r.is_owner for r in snapshot.resources) else None
+        if source is None or not self.eligible(provider_id, algorithm_name, source.path):
+            return None
+        choice, row = publish_choice(source, snapshot, self.links)
+        return row.id if choice == "update" and row is not None else None
 
     # -- messages -----------------------------------------------------------------------------
 
@@ -613,10 +640,10 @@ class CollectionsController:
         return True
 
 
-    # -- actions du dock (2.4, lot 4) ---------------------------------------------------------
+    # -- actions sur une ressource (2.4, lot 4 ; 2.4.2 : sans dock) -----------------------------
 
     def update_resource(self, resource_id: str) -> None:
-        """« Mettre à jour dans Bridge… » du dock : fichier lié, sinon choix."""
+        """« Mettre à jour dans Bridge… » : fichier lié, sinon choix."""
         if self._guard():
             self.refresh()
             _ManageSession(self).update_resource(resource_id)
@@ -630,7 +657,8 @@ class CollectionsController:
             _ManageSession(self).acknowledge(collection_id, resource_id)
 
     def publish_file(self) -> bool:
-        """« Publier un fichier… » (Mes ressources) : choix d'un *.py / *.model3."""
+        """« Publier un fichier… » (sous-menu Ressources Constructel) : choix
+        d'un *.py / *.model3."""
         if not self._guard():
             return False
         path = self._dialogs.pick_resource_file(self._parent())

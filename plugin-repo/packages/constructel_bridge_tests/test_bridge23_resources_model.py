@@ -1,6 +1,7 @@
-"""Bridge 2.3 (panneau Ressources, lot 2) : modèle du dock sans Qt — groupes
-ordonnés, lignes du catalogue, états, doublons Resource Sharing, filtre
-projets=, recherche, ligne d'état."""
+"""Bridge 2.3 (panneau Ressources, lot 2) : modèle sans Qt — lignes du
+catalogue, états, doublons Resource Sharing, filtre projets=, ligne d'état.
+2.4.2 : groupes ordonnés, recherche et algorithmes absents (propres au dock
+retiré) ne sont plus testés ni fournis."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,17 +11,6 @@ import pytest
 from constructel_bridge import bridge_resources_catalog as cat
 from constructel_bridge import bridge_resources_model as rm
 CollectionLoad = cat.CollectionLoad
-
-
-def row(key, name="", description="", algorithm_ids=(), algorithm_names=()):
-    return rm.ResourceRow(key=key, kind="script", name=name or key, detail="1.0", state="ok", reason="",
-                          kept_version="", duplicate_of=(), algorithm_ids=tuple(algorithm_ids),
-                          algorithm_names=tuple(algorithm_names), description=description,
-                          source_id=key, sha256="0" * 64, path="")
-
-
-def gi(key, rows, title=""):
-    return rm.GroupInput(key=key, title_param=title, rows=tuple(rows))
 
 
 def entry(entry_id="geo", projets=(), version="1.5.0", sha="1" * 64, name="", description=""):
@@ -34,30 +24,6 @@ def item(entry_id, state="ok", reason="", local_sha="1" * 64, local_version="1.0
 
 def idx(read_at="2026-12-01T14:32:00+01:00", *items):
     return cat.CatalogueIndex(read_at=read_at, source_url="http://x/", entries=tuple(items))
-
-
-def keys(groups):
-    return [r.key for g in groups for r in g.rows]
-
-
-def test_groupes_dans_l_ordre_de_la_spec_et_vides_masques():
-    groups = rm.build_groups([gi("mine", [row("x")]), gi("catalogue", [row("a")]), gi("collection", [])])
-    assert [g.key for g in groups] == ["catalogue", "mine"]
-    # 2.4 (spec Collections § 6.6) : groupes par collection
-    assert rm.GROUP_ORDER == ("catalogue", "collection_attached", "collection", "mine")
-
-
-def test_ligne_dedoublonnee_dans_son_groupe_seulement():
-    # 2.4 : une ressource présente dans deux collections apparaît dans chacune
-    groups = rm.build_groups([gi("collection", [row("k"), row("k")], "B"), gi("collection", [row("k")], "A")])
-    assert [(g.title_param, [r.key for r in g.rows]) for g in groups] == [("B", ["k"]), ("A", ["k"])]
-
-
-def test_plusieurs_groupes_collection_gardent_leur_ordre():
-    groups = rm.build_groups([gi("collection", [row("a")], "ORFEO"), gi("catalogue", [row("c")]),
-                              gi("collection", [row("b")], "GOFIBER")])
-    assert [(g.key, g.title_param) for g in groups] == [("catalogue", ""), ("collection", "ORFEO"),
-                                                        ("collection", "GOFIBER")]
 
 
 @pytest.mark.parametrize("codes, visible", [(None, True), (frozenset(), False),
@@ -118,20 +84,6 @@ def test_doublon_resource_sharing_signale(tmp_path):
     assert group.rows[0].duplicate_of == ("script:layers_to_atlas",)
 
 
-def test_recherche_insensible_a_la_casse_et_par_nom_d_algorithme():
-    groups = rm.build_groups([gi("catalogue", [
-        row("catalogue:layers_to_atlas", "Layers to Atlas", algorithm_ids=["constructel:layers_to_atlas"]),
-        row("catalogue:asbuilt_depth_geocoder", "Géocodeur As-Built",
-            algorithm_ids=["constructel:geocode_asbuilt_depth"], algorithm_names=["Géocodeur"]),
-        row("catalogue:merge", "Fusion", description="GPKG par JMS"),
-    ])])
-    assert keys(rm.filter_rows(groups, "ATLAS")) == ["catalogue:layers_to_atlas"]
-    assert keys(rm.filter_rows(groups, "geocode_asbuilt")) == ["catalogue:asbuilt_depth_geocoder"]
-    assert keys(rm.filter_rows(groups, "jms")) == ["catalogue:merge"]
-    assert keys(rm.filter_rows(groups, "  ")) == keys(groups)
-    assert rm.filter_rows(groups, "zzz") == []
-
-
 def test_ligne_d_etat():
     assert rm.status(None, False, True) == ("res.status_never", {})
     assert rm.status(None, False, False) == ("res.status_never", {})
@@ -144,12 +96,6 @@ def test_ligne_d_etat():
 def test_date_illisible_rendue_telle_quelle():
     assert rm.format_copy_date("hier") == "hier"
     assert rm.format_copy_date("2026-01-05T08:03:00+00:00") == "05/01 08:03"
-
-
-def test_modele_qui_appelle_un_algorithme_absent():
-    assert rm.missing_algorithms(["constructel:x", "native:buffer", "constructel:x"],
-                                 frozenset({"native:buffer"})) == ["constructel:x"]
-    assert rm.missing_algorithms([], frozenset()) == []
 
 
 def test_ligne_catalogue_hors_plage_qgis(tmp_path):

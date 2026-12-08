@@ -307,14 +307,26 @@ def test_connexion_une_seule_lecture_des_collections_par_le_dock(plugin, monkeyp
     assert reads == [1]
 
 
-def test_projet_qgis_ouvert_transmis_au_dock(plugin):
+def test_projet_qgis_ouvert_n_est_plus_transmis_aux_ressources(plugin):
+    # 2.4.2 : le dock qui rangeait la collection rattachée en tête est retiré ;
+    # le projet ouvert reste mémorisé par le plugin, sans appel aux ressources.
     from constructel_bridge.bridge_qgis_projects import OpenedQgisProject
 
     plugin._resources = FakeResources()
     plugin._opened_qgis_project = OpenedQgisProject("Tracé Ixelles", 1, None, None, True, True)
     assert plugin._opened_qgis_project.name == "Tracé Ixelles"
     plugin._opened_qgis_project = None
-    assert plugin._resources.opened == ["Tracé Ixelles", None]
+    assert plugin._opened_qgis_project is None and plugin._resources.opened == []
+
+
+def test_menu_contextuel_recoit_suppression_et_resolution(plugin):
+    # 2.4.2 : « Supprimer de Bridge… » (clic droit Processing) remplace le
+    # « Supprimer » du dock.
+    plugin._install_collections()
+    handlers = plugin._collection_handlers()
+    ctl = plugin._collections
+    assert handlers.delete == ctl.delete_resource and handlers.owned == ctl.owned_resource
+    assert handlers.shared == ctl.shared_resource
 
 
 def test_fetch_du_dock_connexion_indisponible_ne_signifie_pas_disparue(plugin, monkeypatch):

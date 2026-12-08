@@ -15,6 +15,13 @@ Deux mécanismes, choisis par capacité, JAMAIS les deux :
 (``light_source``) ; la source complète (lecture, validation, modèle du projet
 sérialisé) n'est construite qu'au déclenchement. Une exception ne casse jamais
 le menu de QGIS : l'entrée est masquée et le détail va au journal.
+
+2.4.2 (dock Ressources retiré) : « Supprimer de Bridge… » sur une ressource
+que j'ai publiée, qu'elle soit vue par sa source (``script:`` / ``model:``)
+ou par sa copie partagée (``constructel:r<uuid>_…``) ; « Gérer les
+collections Bridge… » aussi sur une ressource partagée du fournisseur
+Constructel. Résolution sur l'instantané en mémoire (``handlers.owned`` /
+``handlers.shared``), sans requête.
 """
 from __future__ import annotations
 
@@ -28,8 +35,10 @@ from .bridge_resources_publish import PublishSource, read_limited, main_file_pro
 from .i18n import tr
 
 ACTION_KEY = "constructel_bridge"
+SHARED_PROVIDER = "constructel"   # fournisseur des ressources partagées (bridge_resources_provider)
 SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_MANAGE = "add", "update", "new", "manage"
-SPECS = (SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_MANAGE)
+SPEC_DELETE = "delete"
+SPECS = (SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_MANAGE, SPEC_DELETE)
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
@@ -47,6 +56,11 @@ class ToolboxHandlers:
     manage: Optional[Callable[[], object]] = None
     log: Callable[[str], None] = field(default=_ignore)
     error: Callable[[str], None] = field(default=_ignore)
+    # 2.4.2 : ressource publiée par moi pour (fournisseur, algorithme, source
+    # légère ou None), ressource partagée d'un algorithme ``constructel:``, suppression
+    owned: Optional[Callable[[str, str, Optional[PublishSource]], Optional[str]]] = None
+    shared: Optional[Callable[[str], Optional[str]]] = None
+    delete: Optional[Callable[[str], object]] = None
 
 
 def spec_label(spec: str) -> str:
@@ -57,6 +71,8 @@ def spec_label(spec: str) -> str:
         return tr("menu.coll_update")
     if spec == SPEC_NEW:
         return tr("menu.coll_new")
+    if spec == SPEC_DELETE:
+        return tr("menu.coll_delete")
     return tr("menu.coll_manage")
 
 
@@ -165,11 +181,30 @@ class _Logic:
         self.spec = spec
         self.handlers = handlers
 
+    def _owned(self, provider_id: str, algorithm_name: str, algorithm=None) -> Optional[str]:
+        """Identifiant de MA ressource publiée pour cet algorithme, ou None."""
+        handlers = self.handlers
+        if handlers.owned is None:
+            return None
+        source = None
+        if provider_id != SHARED_PROVIDER:
+            if algorithm is None:
+                algorithm = _algorithm(provider_id, algorithm_name)
+            source = light_source(provider_id, algorithm_name, algorithm)
+            if source is None:
+                return None
+        return handlers.owned(provider_id, algorithm_name, source) or None
+
     def visible(self, provider_id: str, algorithm_name: str, algorithm=None) -> bool:
         handlers = self.handlers
         try:
             if self.spec == SPEC_MANAGE and handlers.manage is None:
                 return False
+            if self.spec == SPEC_DELETE:
+                return handlers.delete is not None and self._owned(provider_id, algorithm_name, algorithm) is not None
+            if provider_id == SHARED_PROVIDER:
+                return (self.spec == SPEC_MANAGE and handlers.shared is not None
+                        and handlers.shared(algorithm_name) is not None)
             if algorithm is None:
                 algorithm = _algorithm(provider_id, algorithm_name)
             source = light_source(provider_id, algorithm_name, algorithm)
@@ -188,6 +223,13 @@ class _Logic:
             if self.spec == SPEC_MANAGE:
                 if handlers.manage is not None:
                     handlers.manage()
+                return
+            if self.spec == SPEC_DELETE:
+                resource_id = self._owned(provider_id, algorithm_name, algorithm)
+                if resource_id is None or handlers.delete is None:
+                    handlers.error(tr("coll.err_resource_not_found"))
+                    return
+                handlers.delete(resource_id)
                 return
             source = source_for(provider_id, algorithm_name, algorithm, log=handlers.log)
             if source is None:

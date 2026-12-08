@@ -1,33 +1,61 @@
-"""Contrôleur du panneau Ressources (lot 2) : fournisseur Processing
-« Constructel », dock « Ressources Constructel », lecture du catalogue.
+"""Contrôleur des ressources Constructel : fournisseur Processing
+« Constructel », lecture du catalogue et des collections, menu du Bridge.
 
   * ``install`` (démarrage de QGIS) : lit l'index local, charge le fournisseur
-    depuis la copie vérifiée et crée le dock caché. AUCUN accès réseau.
+    depuis la copie vérifiée et rend l'entrée de menu « Ressources
+    Constructel ». AUCUN accès réseau.
   * ``request_sync`` : lecture du catalogue dans une QgsTask (hors du fil de
-    l'interface) à l'ouverture du dock (anti-rebond 60 s), à la connexion et
-    sur ⟳ ; une seule lecture à la fois.
+    l'interface) à la connexion et sur « Actualiser les ressources » ; une
+    seule lecture à la fois.
   * ``_on_sync_done`` (fil de l'interface) : fournisseur rafraîchi, PUIS purge
-    des anciennes copies, puis rendu ; une erreur devient « hors connexion »,
-    jamais une boîte.
-  * ``set_identity`` : filtre ``projets=`` (dock ET fournisseur), sans réseau.
+    des anciennes copies, puis annonces ; une erreur devient « hors
+    connexion », jamais une boîte.
+  * ``set_identity`` : filtre ``projets=`` du fournisseur, sans réseau.
 
 2.4 (lot 4) : ressources partagées des collections. ``request_sync`` relit
 d'abord, dans le fil de l'interface, les collections (``CollectionsController
 .refresh``) puis met à jour la copie locale partagée (seules les versions
 changées sont récupérées) ; toute relecture réussie du contrôleur des
-collections (après une écriture notamment) notifie le dock, qui suit sans
-relire lui-même. Hors connexion : dernier index vérifié, jamais celui d'un
-autre login. Un script d'autrui n'est chargé qu'après acceptation de
-l'empreinte de SA version (``accepted``, ``QgsSettings``).
+collections (après une écriture notamment) est suivie sans relire. Hors
+connexion : dernier index vérifié, jamais celui d'un autre login. Un script
+d'autrui n'est chargé qu'après acceptation de l'empreinte de SA version
+(``accepted``, ``QgsSettings``).
+
+2.4.2 : plus de dock (décision de Simon du 07/12 : il faisait doublon avec la
+boîte à outils Processing, mêmes scripts et « Exécuter » des deux côtés).
+Processing est le seul endroit où trouver et lancer les ressources, rangées
+par collection (``group()`` du fournisseur). Ce que seul le dock offrait :
+
+  * état de la lecture : première ligne (grisée) du sous-menu « Ressources
+    Constructel » ; états des ressources (version conservée, indisponible,
+    doublon) au journal « Constructel Bridge », chaque état une seule fois ;
+  * ⟳ : « Actualiser les ressources » ;
+  * scripts à approuver : annonce non bloquante dans la barre de messages
+    (bouton « Examiner… ») après une lecture, et « Ressources à approuver… »
+    dans le sous-menu ; mêmes dialogues de confiance qu'avant ;
+  * visibilité élargie : annonce avec « Gérer les collections Bridge… », où
+    « J'ai vu » et « Retirer » existent déjà ;
+  * nouvelle collection, gestion, « Publier un fichier… » : sous-menu (et
+    clic droit Processing, inchangé) ;
+  * « Supprimer » une ressource : clic droit Processing « Supprimer de
+    Bridge… » (bridge_toolbox_hooks).
+
+« Voir le code » et « Détails » ne sont plus proposés hors du dialogue de
+confiance (qui montre toujours le code complet avant tout import).
+
+2.4.2, doublon chez l'auteur : une ressource dont je suis l'auteur et dont la
+source liée (``links.json``) est dans un dossier de scripts (ou de modèles)
+de Processing n'est pas chargée une seconde fois sous « Constructel ».
 """
 from __future__ import annotations
 
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Callable, Optional
 
-from qgis.core import Qgis, QgsApplication, QgsProcessingModelAlgorithm, QgsSettings
-from qgis.PyQt.QtCore import Qt
+from qgis.core import Qgis, QgsApplication, QgsSettings
+from qgis.PyQt.QtWidgets import QMenu, QPushButton
 
 from . import bridge_diagnostic
 from .bridge_resources_catalog import (
@@ -39,10 +67,11 @@ from .bridge_resources_catalog import (
     sync_catalogue,
 )
 from .bridge_collections_model import format_version_date
-from .bridge_resources_dock import DockView, ResourceDetailsDialog, ResourcesDock, TrustDialog
-from .bridge_resources_model import build_groups, catalogue_rows, missing_algorithms, shared_groups, status
+from .bridge_resources_model import catalogue_rows, shared_groups, status
+from .bridge_resources_publish import LinkStore
 from .bridge_resources_shared import (
     TRUST_PREFIX,
+    linked_in_processing,
     plan_shared,
     purge_shared,
     read_shared_index,
@@ -50,10 +79,12 @@ from .bridge_resources_shared import (
     sync_shared,
 )
 from .bridge_resources_provider import ConstructelProvider
+from .bridge_resources_trust import TrustDialog
 from .i18n import tr
 
-SHOWN_DEBOUNCE_S = 60.0
 RESOURCE_SHARING_PLUGIN = "qgis_resource_sharing"
+BAR_TITLE = "Constructel Bridge"
+MENU_KEYS = ("status", "refresh", "review", "new_collection", "manage", "publish_file", "log")
 
 # Tâches en cours, gardées jusqu'à leur fin (le wrapper Python d'une QgsTask
 # non référencée peut être collecté en plein travail) ; relâchées à la fin.
@@ -113,16 +144,94 @@ def _registry_ids() -> frozenset:
         return frozenset()
 
 
+def _processing_folders() -> tuple:
+    """(dossiers de scripts, dossiers de modèles) de Processing, ``()`` pour
+    ce qui est illisible (Processing désactivé, hors QGIS)."""
+    scripts, models = (), ()
+    try:
+        from processing.script.ScriptUtils import scriptsFolders
+
+        scripts = tuple(str(folder) for folder in scriptsFolders() or () if folder)
+    except Exception:  # noqa: BLE001
+        scripts = ()
+    try:
+        from processing.modeler.ModelerUtils import ModelerUtils
+
+        models = tuple(str(folder) for folder in ModelerUtils.modelsFolders() or () if folder)
+    except Exception:  # noqa: BLE001
+        models = ()
+    return scripts, models
+
+
+# -- textes (un appel tr littéral par clé) ---------------------------------------------------
+
+def state_label(row) -> str:
+    version = row.kept_version
+    if row.state == "ok":
+        return tr("res.state_ok")
+    if row.state == "kept_previous":
+        if row.reason == "hash":
+            return tr("res.state_kept_hash", version=version)
+        return tr("res.state_kept_download", version=version)
+    if row.reason == "hash":
+        return tr("res.state_unavailable_hash")
+    if row.reason == "altered":
+        return tr("res.state_unavailable_altered")
+    if row.reason == "load_error":
+        return tr("res.state_load_error")
+    if row.reason == "qgis_version":
+        return tr("res.state_qgis_version", version=row.required_qgis)
+    if row.reason == "offline_missing":
+        return tr("res.state_offline_missing")
+    return tr("res.state_unavailable_download")
+
+
+def duplicate_hint(name: str, rs_available: bool) -> str:
+    """Explication du doublon ``script:<name>`` / ``constructel:<name>``."""
+    if rs_available:
+        return tr("res.duplicate_help_rs", name=name)
+    return tr("res.duplicate_help_folder", name=name)
+
+
+def status_text(key: str, params: dict) -> str:
+    if key == "res.status_syncing":
+        return tr("res.status_syncing")
+    if key == "res.status_offline":
+        return tr("res.status_offline", date=params.get("date", ""))
+    if key == "res.status_read":
+        return tr("res.status_read", date=params.get("date", ""))
+    return tr("res.status_never")
+
+
+def menu_label(key: str, pending: int = 0) -> str:
+    if key == "refresh":
+        return tr("res.menu_refresh")
+    if key == "review":
+        return tr("res.menu_review_count", count=pending) if pending else tr("res.menu_review")
+    if key == "new_collection":
+        return tr("menu.coll_new")
+    if key == "manage":
+        return tr("menu.coll_manage")
+    if key == "publish_file":
+        return tr("res.add_file")
+    if key == "log":
+        return tr("res.menu_log")
+    return tr("res.status_never")
+
+
 class ResourcesController:
     def __init__(self, iface, profile_dir: str, icon, log: Callable[[str], None],
-                 clock: Callable[[], float] = time.monotonic, run_task: Optional[Callable] = None):
+                 clock: Callable[[], float] = time.monotonic, run_task: Optional[Callable] = None,
+                 processing_folders: Optional[Callable[[], tuple]] = None):
         self._iface = iface
         self._root = catalogue_root(profile_dir)
         self._shared_root = shared_root(profile_dir)
+        self._links_path = Path(str(profile_dir or "")) / "constructel_bridge" / "resources" / "links.json"
         self._icon = icon
         self._log = log
         self._clock = clock
         self._run_task = run_task or _qgs_task_runner
+        self._processing_folders = processing_folders or _processing_folders
         self._index = None
         self._offline = False
         self._syncing = False
@@ -132,7 +241,8 @@ class ResourcesController:
         self._altered: dict = {}
         self._plan_key = None   # collections et versions chargées : rien à recharger si inchangé
         self._provider = None   # référence forte : QGIS plante si le fournisseur Python est collecté
-        self._dock = None
+        self._menu = None
+        self._menu_actions: dict = {}
         self._unloaded = False
         # 2.4 : ressources partagées des collections
         self._collections = None
@@ -143,32 +253,50 @@ class ResourcesController:
         self._synced_snapshot = None
         self._pending = frozenset()
         self._shared_altered: dict = {}
-        self._opened_qgis_project = None
+        self._skipped = frozenset()          # 2.4.2 : sources déjà chargées par Processing
         self._make_trust_dialog = TrustDialog   # injectable (tests)
+        # 2.4.2 : annonces et journal, une fois par état
+        self._announced_pending: set = set()
+        self._announced_widened: set = set()
+        self._logged_states: frozenset = frozenset()
 
     # -- cycle de vie --------------------------------------------------------------------
 
     def install(self):
-        """Fournisseur depuis la copie locale, dock caché ; rend l'action
-        d'affichage du dock. Aucun accès réseau."""
+        """Fournisseur depuis la copie locale ; rend l'action du sous-menu
+        « Ressources Constructel ». Aucun accès réseau."""
         self._index = read_index(self._root)
         self._shared_index = read_shared_index(self._shared_root)
-        self._dock = ResourcesDock(self._iface.mainWindow(), lambda: self.request_sync("refresh"),
-                                   self.run, self.on_action)
-        # QgisApp::addDockWidget affiche le dock : caché APRÈS l'ajout (QGIS
-        # rétablit ensuite l'état mémorisé sous DOCK_OBJECT_NAME), puis seulement
-        # branché sur visibilityChanged (pas de lecture à l'installation).
-        self._iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock)
-        self._dock.hide()
-        self._dock.visibilityChanged.connect(self._on_visibility)
         provider = ConstructelProvider(self._icon)
         self._apply_plan(provider)
         if not _registry().addProvider(provider):
             raise RuntimeError("Processing provider 'constructel' already registered")
         self._provider = provider
-        self._render()
-        action = self._dock.toggleViewAction()
-        icon = None
+        action = self._build_menu()
+        self._update_menu()
+        return action
+
+    def _build_menu(self):
+        parent = None
+        try:
+            parent = self._iface.mainWindow()
+        except Exception:  # noqa: BLE001 -- hors QGIS
+            parent = None
+        menu = QMenu(tr("menu.resources"), parent)
+        self._menu = menu
+        self._menu_actions = {}
+        for key in MENU_KEYS:
+            if key in ("refresh", "new_collection", "log"):
+                menu.addSeparator()
+            text = status_text("res.status_never", {}) if key == "status" else menu_label(key)
+            action = menu.addAction(text)
+            if key == "status":
+                action.setEnabled(False)
+            else:
+                action.triggered.connect(lambda *_args, k=key: self.on_menu(k))
+            self._menu_actions[key] = action
+        menu.aboutToShow.connect(self._update_menu)
+        action = menu.menuAction()
         try:
             icon = QgsApplication.getThemeIcon("/processingAlgorithm.svg")
         except Exception:  # noqa: BLE001 -- hors QGIS
@@ -194,30 +322,79 @@ class ResourcesController:
                 _registry().removeProvider(provider)
             except Exception as exc:  # noqa: BLE001
                 self._log(f"Ressources : fournisseur non retiré ({exc})")
-        dock, self._dock = self._dock, None
-        if dock is not None:
+        menu, self._menu = self._menu, None
+        self._menu_actions = {}
+        if menu is not None:
             try:
-                self._iface.removeDockWidget(dock)
-            except Exception as exc:  # noqa: BLE001
-                self._log(f"Ressources : dock non retiré ({exc})")
-            dock.deleteLater()
+                menu.deleteLater()
+            except Exception:  # noqa: BLE001 -- doublure, QGIS en cours d'arrêt
+                pass
+
+    # -- menu ----------------------------------------------------------------------------
+
+    def _collections_available(self) -> bool:
+        if self._collections is None:
+            return False
+        try:
+            return bool(self._collections.available())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _status(self):
+        shared_index = self._visible_shared_index()
+        offline = self._offline or (self._shared_offline and shared_index is not None)
+        return status(self._index or shared_index, self._syncing, offline)
+
+    def _update_menu(self) -> None:
+        """Libellés et états du sous-menu (à son ouverture et après chaque
+        changement) ; aucune lecture réseau ni base."""
+        actions = self._menu_actions
+        if not actions:
+            return
+        try:
+            key, params = self._status()
+            actions["status"].setText(status_text(key, params))
+            actions["refresh"].setEnabled(not self._syncing)
+            pending = len(self.pending_rows())
+            actions["review"].setText(menu_label("review", pending))
+            actions["review"].setEnabled(pending > 0)
+            available = self._collections_available()
+            for name in ("new_collection", "manage", "publish_file"):
+                actions[name].setEnabled(available)
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
+            self._log(f"Ressources : menu non mis à jour ({exc})")
+
+    def on_menu(self, key: str) -> None:
+        """Entrées du sous-menu « Ressources Constructel »."""
+        try:
+            if key == "refresh":
+                self.request_sync("refresh")
+            elif key == "review":
+                self.review_pending()
+            elif key == "log":
+                self._iface.openMessageLog()
+            elif key in ("new_collection", "manage", "publish_file"):
+                controller = self._collections
+                if controller is None:
+                    self._log(f"Ressources : {key} indisponible (collections absentes)")
+                elif key == "new_collection":
+                    controller.new_collection(None)
+                elif key == "manage":
+                    controller.manage(None)
+                else:
+                    controller.publish_file()
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
+            self._log(f"Ressources : entrée {key} en échec ({exc})")
 
     # -- lecture du catalogue ------------------------------------------------------------
-
-    def _on_visibility(self, visible) -> None:
-        if visible:
-            self.request_sync("shown")
 
     def request_sync(self, reason: str) -> bool:
         if self._unloaded or self._syncing:
             return False
-        started = self._clock()
-        if reason == "shown" and self._sync_started is not None and started - self._sync_started < SHOWN_DEBOUNCE_S:
-            return False
-        self._sync_started = started
+        self._sync_started = self._clock()
         self._syncing = True
         self._sync_collections()
-        self._render()
+        self._update_menu()
         root, previous = self._root, self._index
         now = datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -241,7 +418,7 @@ class ResourcesController:
         return True
 
     def _on_sync_done(self, exception, result) -> None:
-        """Fil de l'interface : fournisseur rafraîchi, puis purge, puis rendu."""
+        """Fil de l'interface : fournisseur rafraîchi, puis purge, puis annonces."""
         if self._unloaded:
             return
         self._syncing = False
@@ -263,7 +440,7 @@ class ResourcesController:
         except Exception as exc:  # noqa: BLE001 -- jamais de boîte
             self._log(f"Ressources : mise à jour du catalogue interrompue ({exc})")
             self._offline = True
-        self._render()
+        self._changed(announce=True)
 
     # -- 2.4 : collections et ressources partagées ---------------------------------------
 
@@ -278,7 +455,7 @@ class ResourcesController:
         if controller is not None:
             controller.add_listener(lambda c=controller: self._on_collections_changed(c))
         self._reload_provider()
-        self._render()
+        self._changed()
 
     def _current_login(self) -> str:
         try:
@@ -287,7 +464,7 @@ class ResourcesController:
             return ""
 
     def _visible_shared_index(self):
-        """Index partagé montré : jamais celui d'un autre login (profil QGIS
+        """Index partagé utilisé : jamais celui d'un autre login (profil QGIS
         partagé) ; hors connexion (login inconnu), le dernier index."""
         index = self._shared_index
         if index is None:
@@ -319,13 +496,13 @@ class ResourcesController:
 
     def _on_collections_changed(self, controller) -> None:
         """Auditeur du contrôleur des collections (relecture réussie, après une
-        écriture notamment) : le dock suit l'instantané, sans relire."""
+        écriture notamment) : la copie locale suit l'instantané, sans relire."""
         if self._unloaded or controller is not self._collections:
             return
         snapshot = getattr(controller, "snapshot", None)
         if snapshot is not None:
             self._apply_snapshot(snapshot)
-            self._render()
+            self._changed(announce=not self._syncing)
 
     def _fetch_content(self, resource_id: str):
         fetch = self._fetch
@@ -358,14 +535,7 @@ class ResourcesController:
             return None
         return str(value) if value else None
 
-    def set_opened_qgis_project(self, name: Optional[str]) -> None:
-        """Projet QGIS ouvert (sa collection rattachée remonte) : rendu seul."""
-        if name == self._opened_qgis_project:
-            return
-        self._opened_qgis_project = name
-        self._render()
-
-    # -- identité, fournisseur, rendu ----------------------------------------------------
+    # -- identité, fournisseur -----------------------------------------------------------
 
     def set_identity(self, projet_codes) -> None:
         """Projets métier de la session (None : sans identité, tout est
@@ -374,7 +544,7 @@ class ResourcesController:
             projet_codes = frozenset(projet_codes)
         self._identity = projet_codes
         self._reload_provider()
-        self._render()
+        self._changed()
 
     def catalogue_algorithm_names(self) -> frozenset:
         """2.4 : noms des algorithmes du catalogue chargés (``constructel:<name>``) :
@@ -387,14 +557,37 @@ class ResourcesController:
                 names.add(str(algorithm_id).split(":", 1)[-1])
         return frozenset(names)
 
+    def _linked_path(self, resource_id: str) -> Optional[str]:
+        """Source liée sur ce poste (``links.json``, relu à chaque plan : le
+        contrôleur des collections l'écrit à chaque publication)."""
+        return LinkStore(self._links_path).path_of(resource_id)
+
+    def _skip_linked(self, index) -> frozenset:
+        """2.4.2 : mes ressources dont la source liée est déjà chargée par
+        Processing (``linked_in_processing``) ; rien écarté en cas d'erreur."""
+        if index is None:
+            return frozenset()
+        try:
+            scripts, models = self._processing_folders()
+            return linked_in_processing(index, self._linked_path, scripts, models)
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Ressources : sources liées illisibles ({exc})")
+            return frozenset()
+
     def _apply_plan(self, provider) -> bool:
         """Plan du fournisseur ; rend vrai s'il diffère du plan chargé."""
         plan, altered = plan_loading(self._index, self._root, self._identity, _qgis_version())
         self._altered = altered
-        shared, pending, shared_altered = plan_shared(self._visible_shared_index(), self._shared_root, self.accepted)
+        shared_index = self._visible_shared_index()
+        skipped = self._skip_linked(shared_index)
+        if skipped != self._skipped and skipped:
+            self._log("Ressources : source liée déjà dans Processing, copie Constructel non chargée : "
+                      + ", ".join(sorted(skipped)))
+        self._skipped = skipped
+        shared, pending, shared_altered = plan_shared(shared_index, self._shared_root, self.accepted, skip=skipped)
         self._pending, self._shared_altered = pending, shared_altered
         key = (tuple((c.entry.id, c.local_sha) for c in plan),
-               tuple((item.entry.row.id, item.entry.local_sha) for item in shared))
+               tuple((item.entry.row.id, item.entry.local_sha, item.group_id, item.group_name) for item in shared))
         changed = key != self._plan_key
         self._plan_key = key
         provider.set_plan(plan)
@@ -402,36 +595,127 @@ class ResourcesController:
         return changed
 
     def _reload_provider(self) -> None:
-        """Recharge le fournisseur seulement si les collections ou leurs
-        versions changent : recharger réexécute chaque script et repeuple la
-        boîte à outils."""
+        """Recharge le fournisseur seulement si les collections, leurs
+        versions ou leur rangement changent : recharger réexécute chaque script
+        et repeuple la boîte à outils."""
         if self._provider is None:
             return
         if self._apply_plan(self._provider):
             self._provider.refreshAlgorithms()
 
-    def _render(self) -> None:
-        if self._dock is None:
-            return
-        loads = self._provider.load_report() if self._provider is not None else {}
-        catalogue = catalogue_rows(self._index, str(self._root), loads, self._altered, _registry_ids(),
-                                   self._identity, _qgis_version())
-        shared_index = self._visible_shared_index()
-        groups = [catalogue] + shared_groups(shared_index, loads, self._pending, self._shared_altered,
-                                             self._opened_qgis_project, str(self._shared_root))
-        offline = self._offline or (self._shared_offline and shared_index is not None)
-        key, params = status(self._index or shared_index, self._syncing, offline)
-        can_create = False
-        if self._collections is not None:
-            try:
-                can_create = bool(self._collections.available())
-            except Exception:  # noqa: BLE001
-                can_create = False
-        view = DockView(tuple(build_groups(groups)), key, params, self._syncing,
-                        _resource_sharing_installed(), can_create)
-        self._dock.render(view)
+    # -- état, annonces, journal ---------------------------------------------------------
 
-    # -- actions des lignes --------------------------------------------------------------
+    def _rows(self) -> list:
+        """Lignes du catalogue puis des ressources partagées (une par
+        ressource, collections confondues)."""
+        loads = self._provider.load_report() if self._provider is not None else {}
+        rows = list(catalogue_rows(self._index, str(self._root), loads, self._altered, _registry_ids(),
+                                   self._identity, _qgis_version()).rows)
+        shared_index = self._visible_shared_index()
+        groups = shared_groups(shared_index, loads, self._pending, self._shared_altered, str(self._shared_root))
+        seen = set()
+        for group in groups:
+            for row in group.rows:
+                if row.resource_id in self._skipped or (row.key, row.collection_id) in seen:
+                    continue
+                seen.add((row.key, row.collection_id))
+                rows.append(row)
+        return rows
+
+    def pending_rows(self) -> list:
+        """Scripts d'autrui à approuver (une ligne par ressource, triées par nom)."""
+        if not self._pending:
+            return []
+        rows, seen = [], set()
+        for row in self._rows():
+            if getattr(row, "trust", "") == "pending" and row.resource_id not in seen:
+                seen.add(row.resource_id)
+                rows.append(row)
+        rows.sort(key=lambda r: (r.name.casefold(), r.resource_id))
+        return rows
+
+    def _changed(self, announce: bool = False) -> None:
+        """Après tout changement : menu ; après une lecture (*announce*) :
+        annonces dans la barre de messages et états au journal."""
+        self._update_menu()
+        if not announce or self._unloaded:
+            return
+        try:
+            rows = self._rows()
+            self._announce(rows)
+            self._log_states(rows)
+        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
+            self._log(f"Ressources : annonces en échec ({exc})")
+
+    def _announce(self, rows) -> None:
+        """Une annonce par NOUVEL état : version à approuver (ressource,
+        empreinte), visibilité élargie (collection, ressource)."""
+        pending = {(r.resource_id, r.sha256) for r in rows if getattr(r, "trust", "") == "pending"}
+        fresh = pending - self._announced_pending
+        self._announced_pending = pending
+        if fresh:
+            count = len({rid for rid, _sha in pending})
+            self._push_with_button(tr("res.pending_notice", count=count), tr("res.review_button"),
+                                   self.review_pending)
+        widened = {(r.collection_id, r.resource_id) for r in rows if getattr(r, "widened", False)}
+        fresh_widened = widened - self._announced_widened
+        self._announced_widened = widened
+        if fresh_widened and self._collections is not None:
+            first = sorted(fresh_widened)[0][0]
+            controller = self._collections
+            self._push_with_button(tr("res.widened_notice", count=len({rid for _c, rid in widened})),
+                                   tr("menu.coll_manage"), lambda: controller.manage(first))
+
+    def _log_states(self, rows) -> None:
+        """États à signaler (version conservée, indisponible, doublon), chacun
+        une seule fois tant qu'il dure."""
+        rs_available = None
+        lines = set()
+        for row in rows:
+            if row.state in ("ok", "pending") and not row.duplicate_of:
+                continue
+            text = f"Ressources : {row.name} : {state_label(row)}"
+            for twin in row.duplicate_of:
+                if rs_available is None:
+                    rs_available = _resource_sharing_installed()
+                text += " — " + duplicate_hint(twin.partition(":")[2], rs_available)
+            lines.add(text)
+        for line in sorted(lines - self._logged_states):
+            self._log(line)
+        self._logged_states = frozenset(lines)
+
+    def _push_with_button(self, text: str, button_text: str, callback: Callable) -> None:
+        """Message non bloquant avec un bouton (barre de messages de QGIS) ;
+        sans ``createMessage`` : message simple."""
+        try:
+            bar = self._iface.messageBar()
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Ressources : message non affiché ({exc}) : {text}")
+            return
+        try:
+            item = bar.createMessage(BAR_TITLE, text)
+            button = QPushButton(button_text)
+
+            def clicked(*_args):
+                try:
+                    bar.popWidget(item)
+                except Exception:  # noqa: BLE001 -- message déjà fermé
+                    pass
+                try:
+                    callback()
+                except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
+                    self._log(f"Ressources : « {button_text} » en échec ({exc})")
+
+            button.clicked.connect(clicked)
+            item.layout().addWidget(button)
+            bar.pushWidget(item, Qgis.MessageLevel.Info, 0)
+        except Exception:  # noqa: BLE001 -- barre sans createMessage (doublure, version)
+            try:
+                bar.pushInfo(BAR_TITLE, text)
+            except Exception as exc:  # noqa: BLE001
+                self._log(f"Ressources : message non affiché ({exc}) : {text}")
+
+    # -- confiance -----------------------------------------------------------------------
 
     def _confirm_trust(self, row) -> Optional[str]:
         """Dialogue de confiance d'une ligne « à approuver » ; rend l'identifiant
@@ -449,79 +733,35 @@ class ResourcesController:
             return None
         entry, _names = self._shared_context(row)
         if entry is None or not entry.local_sha or entry.local_sha != row.sha256:
-            self._iface.messageBar().pushWarning("Constructel Bridge", tr("res.trust_version_changed"))
-            self._render()
+            self._iface.messageBar().pushWarning(BAR_TITLE, tr("res.trust_version_changed"))
             return None
         QgsSettings().setValue(TRUST_PREFIX + row.resource_id, entry.local_sha)
         return row.resource_id
 
-    def run(self, row, algorithm_id: Optional[str]) -> None:
+    def review_pending(self) -> int:
+        """« Ressources à approuver… » : un dialogue de confiance par script
+        d'autrui en attente (« Annuler » passe au suivant) ; fournisseur
+        rechargé ensuite. Rend le nombre de ressources chargées."""
+        rows = self.pending_rows()
         bar = self._iface.messageBar()
-        if getattr(row, "trust", "") == "pending":
-            accepted = self._confirm_trust(row)
-            if accepted is None:
-                return
-            self._reload_provider()
-            self._render()
-            load = self._provider.load_report().get(f"shared:{accepted}") if self._provider is not None else None
-            ids = tuple(getattr(load, "algorithm_ids", ()) or ())
-            if not ids:
-                bar.pushWarning("Constructel Bridge", tr("res.state_load_error"))
-                return
-            algorithm_id = algorithm_id if algorithm_id in ids else ids[0]
-        if not algorithm_id:
-            return
-        registry = _registry()
-        algorithm = registry.algorithmById(algorithm_id)
-        children = []
-        if algorithm is None:
-            children = [algorithm_id]
-        elif isinstance(algorithm, QgsProcessingModelAlgorithm):
-            children = [child.algorithmId() for child in algorithm.childAlgorithms().values()]
-        missing = missing_algorithms(children, _registry_ids())
-        if missing:
-            bar.pushWarning("Constructel Bridge", tr("res.missing_algorithms", ids=", ".join(missing)))
-            return
-        try:
-            import processing
-        except ImportError:
-            bar.pushWarning("Constructel Bridge", tr("res.processing_unavailable"))
-            return
-        processing.execAlgorithmDialog(algorithm_id)
-
-    def on_action(self, key: str, row, group) -> None:
-        """Actions du dock autres que ▶ (clés de ``row_actions`` /
-        ``group_actions``)."""
-        if key in ("view_code", "details") and row is not None:
-            self.details(row)
-            return
-        controller = self._collections
-        if controller is None:
-            self._log(f"Ressources : action {key} indisponible (collections absentes)")
-            return
-        rid = getattr(row, "resource_id", "") if row is not None else ""
-        cid = getattr(group, "collection_id", "") if group is not None else ""
-        try:
-            if key == "update" and rid:
-                controller.update_resource(rid)
-            elif key == "add_to_collection" and rid:
-                controller.add_existing(rid)
-            elif key == "remove_from_collection" and rid and cid:
-                controller.remove_item(cid, rid)
-            elif key == "acknowledge" and rid and cid:
-                controller.acknowledge(cid, rid)
-            elif key == "delete_resource" and rid:
-                controller.delete_resource(rid)
-            elif key == "manage":
-                controller.manage(cid or None)
-            elif key == "new_collection":
-                controller.new_collection(None)
-            elif key == "add_file":
-                controller.publish_file()
-            else:
-                self._log(f"Ressources : action {key} sans cible")
-        except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
-            self._log(f"Ressources : action {key} en échec ({exc})")
+        if not rows:
+            bar.pushInfo(BAR_TITLE, tr("res.review_none"))
+            return 0
+        accepted = [rid for rid in (self._confirm_trust(row) for row in rows) if rid]
+        if not accepted:
+            self._update_menu()
+            return 0
+        self._reload_provider()
+        loads = self._provider.load_report() if self._provider is not None else {}
+        loaded = [rid for rid in accepted
+                  if getattr(loads.get(f"shared:{rid}"), "algorithm_ids", ())]
+        self._announced_pending = {key for key in self._announced_pending if key[0] not in accepted}
+        if loaded:
+            bar.pushSuccess(BAR_TITLE, tr("res.review_done", count=len(loaded)))
+        if len(loaded) < len(accepted):
+            bar.pushWarning(BAR_TITLE, tr("res.state_load_error"))
+        self._update_menu()
+        return len(loaded)
 
     def _shared_context(self, row):
         """(entrée de l'index, noms des collections) d'une ligne partagée."""
@@ -532,17 +772,3 @@ class ResourcesController:
         names = {c.id: c.name for c in index.collections}
         collection_ids = entry.row.collection_ids if entry is not None else ()
         return entry, sorted({names[c] for c in collection_ids if c in names}, key=str.casefold)
-
-    def details(self, row) -> None:
-        """Copie locale en lecture seule (jamais importée) ; pour une ressource
-        partagée, ses collections et l'auteur de la version."""
-        if getattr(row, "origin", "catalogue") == "shared":
-            entry, names = self._shared_context(row)
-            author = ""
-            if entry is not None:
-                author = entry.row.updated_by_display or entry.row.owner_display or entry.row.owner
-            dialog = ResourceDetailsDialog(self._iface.mainWindow(), row, source=", ".join(names) or "—",
-                                           author=author or row.owner_display)
-        else:
-            dialog = ResourceDetailsDialog(self._iface.mainWindow(), row)
-        dialog.exec()

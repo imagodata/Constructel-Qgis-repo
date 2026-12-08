@@ -145,6 +145,22 @@ def test_staging_catalogue_plus_court_que_la_copie(tmp_path, monkeypatch):
     assert len(src) <= len(dst), (src, dst)
 
 
+def test_staging_jamais_plus_long_que_la_copie_meme_identifiant_court(tmp_path):
+    # « .staging/ » + 8 = 17 caractères, « <id>/ » + 16 >= 17 : vrai quel que soit l'identifiant
+    for entry_id in ("a", "reseau", RID):
+        staging = cat.staging_dir(tmp_path)
+        final = cat.copy_dir(tmp_path, entry_id, "f" * 64)
+        assert len(str(staging)) <= len(str(final)), (entry_id, staging, final)
+        assert staging.parent == tmp_path / cat.STAGING and not staging.exists()
+
+
+def test_staging_evite_un_dossier_existant(tmp_path, monkeypatch):
+    names = iter(["a" * 32, "a" * 32, "b" * 32])
+    monkeypatch.setattr(cat.uuid, "uuid4", lambda: type("U", (), {"hex": next(names)})())
+    (tmp_path / cat.STAGING / ("a" * cat.STAGING_NAME_CHARS)).mkdir(parents=True)
+    assert cat.staging_dir(tmp_path).name == "b" * cat.STAGING_NAME_CHARS
+
+
 # -- empreinte (non-régression : profil de Simon, 07/12) ---------------------------------------
 
 def test_empreinte_de_contenu_et_non_sha256_du_fichier(tmp_path):
@@ -195,6 +211,38 @@ def test_script_sans_algorithme_erreur_au_journal(tmp_path, provider):
     report = provider.load_report()
     assert report[f"shared:{RID}"].errors and report["reseau"].errors
     assert provider.algorithms() == []
+
+
+def test_module_d_aide_et_modele_seuls_pas_d_erreur(tmp_path, provider):
+    # un module d'aide sans algorithme à côté d'un modèle : la collection a un
+    # algorithme (le modèle), aucune erreur « aucun algorithme »
+    provider.set_plan(catalogue_plan(tmp_path, {"processing/outils.py": SCRIPT_NONE,
+                                                "models/controle.model3": '{"name": "controle"}'}))
+    provider.refreshAlgorithms()
+    report = provider.load_report()["reseau"]
+    assert report.algorithm_ids == ("constructel:controle",) and report.errors == ()
+
+
+def test_module_d_aide_a_cote_d_un_script_pas_d_erreur(tmp_path, provider):
+    provider.set_plan(catalogue_plan(tmp_path, {"processing/outils.py": SCRIPT_NONE,
+                                                "processing/trace.py": SCRIPT_CLASS}))
+    provider.refreshAlgorithms()
+    report = provider.load_report()["reseau"]
+    assert report.algorithm_ids == ("constructel:trace_amont_mro",) and report.errors == ()
+
+
+def test_classe_qui_ne_s_instancie_pas_signalee_sans_ecarter_les_autres(tmp_path, provider):
+    abstract = SCRIPT_CLASS + b"""
+class Base(QgsProcessingAlgorithm):
+    def __init__(self, obligatoire):
+        super().__init__()
+"""
+    plan, _ = shared_plan(tmp_path, abstract)
+    provider.set_shared_plan(plan)
+    provider.refreshAlgorithms()
+    report = provider.load_report()[f"shared:{RID}"]
+    assert report.algorithm_ids == (f"constructel:r{UUID(RID).hex}_trace_amont_mro",)
+    assert len(report.errors) == 1 and report.errors[0].startswith("script.py : Base : TypeError")
 
 
 # -- rangement par collection ------------------------------------------------------------------

@@ -120,13 +120,35 @@ class QInputDialog:
 
 
 class QMenu(_Widget):
-    def addAction(self, *_args):
-        pass
+    """2.4.2 : ``QMenu(titre, parent)``, ``addAction(texte)`` rend l'action
+    (comme Qt), ``menuAction()`` et ``aboutToShow`` (sous-menu Ressources)."""
+
+    def __init__(self, *args, **_kwargs):
+        super().__init__()
+        self._title = args[0] if args and isinstance(args[0], str) else ""
+        self._menu_action = None
+        self.added = []
+        self.aboutToShow = _Signal()
+
+    def addAction(self, *args):
+        if args and isinstance(args[0], str):
+            action = QAction(None, args[0])
+            self.added.append(action)
+            return action
+        return None
 
     def insertAction(self, *_args):
         pass
 
     def addSeparator(self):
+        pass
+
+    def menuAction(self):
+        if self._menu_action is None:
+            self._menu_action = QAction(None, self._title)
+        return self._menu_action
+
+    def deleteLater(self):
         pass
 
 

@@ -193,7 +193,8 @@ def handlers(th):
             add=kw.get("add", lambda src: calls.append(("add", src))),
             update=kw.get("update", lambda src: calls.append(("update", src))),
             new=kw.get("new", lambda src: calls.append(("new", src))),
-            manage=manage, log=lambda m: calls.append(("log", m)), error=lambda m: calls.append(("error", m)))
+            manage=manage, log=lambda m: calls.append(("log", m)), error=lambda m: calls.append(("error", m)),
+            owned=kw.get("owned"), shared=kw.get("shared"), delete=kw.get("delete"))
 
     make.calls = calls
     th.test_scripts["export_b1"] = "/w/scripts/export_b1.py"
@@ -208,7 +209,7 @@ def test_quatre_actions_libelles_et_compatibilite(fixture, request, handlers, th
     shown = tb.menu_for("script", "export_b1")
     assert shown == [EDIT, th.tr("menu.coll_add"), th.tr("menu.coll_new"), th.tr("menu.coll_manage")]
     assert tb.menu_for("native", "buffer") == []
-    assert len(hooks.actions) == 4
+    assert len(hooks.actions) == 5     # 2.4.2 : + « Supprimer de Bridge… », masquée sans ressource publiée
 
 
 @pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
@@ -244,16 +245,16 @@ def test_installer_deux_fois_quatre_actions(fixture, request, handlers, th):
     hooks.install(handlers())
     hooks.install(handlers())
     if fixture == "toolbox_cpp":
-        assert len(tb.registry.actions_of(th.ACTION_KEY)) == 4
+        assert len(tb.registry.actions_of(th.ACTION_KEY)) == len(th.SPECS) == 5
     else:
-        assert len(tb.python_actions_ours()) == 4
+        assert len(tb.python_actions_ours()) == len(th.SPECS) == 5
 
 
 def test_44_avec_ancienne_classe_python_encore_importable(toolbox_cpp, toolbox_py, handlers, th):
     assert th.mechanism() == "cpp"
     th.ToolboxHooks().install(handlers())
     assert toolbox_py.python_actions_ours() == []
-    assert len(toolbox_cpp.registry.actions_of(th.ACTION_KEY)) == 4
+    assert len(toolbox_cpp.registry.actions_of(th.ACTION_KEY)) == len(th.SPECS)
 
 
 def test_328_mecanisme_python(toolbox_py, th):
@@ -352,3 +353,63 @@ def test_gerer_appelle_le_controleur_sans_lire_la_source(fixture, request, handl
     th.ToolboxHooks().install(handlers(manage=lambda: opened.append("manage")))
     assert tb.execute("script", "export_b1", th.tr("menu.coll_manage"))
     assert opened == ["manage"] and handlers.calls == []
+
+
+# -- 2.4.2 : « Supprimer de Bridge… » et gestion depuis une ressource partagée (dock retiré) ---
+
+SHARED_NAME = "r06290000000040008000000000000601_export_b1"
+SHARED_ID = "06290000-0000-4000-8000-000000000601"
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_supprimer_de_bridge_sur_ma_source_publiee(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    deleted, asked = [], []
+
+    def owned(pid, name, source):
+        asked.append((pid, name, source.path if source is not None else None))
+        return SHARED_ID if pid == "script" and name == "export_b1" else None
+
+    th.ToolboxHooks().install(handlers(choice=lambda src: "update", owned=owned, delete=deleted.append))
+    assert tb.menu_for("script", "export_b1") == [EDIT, th.tr("menu.coll_update"), th.tr("menu.coll_new"),
+                                                  th.tr("menu.coll_delete")]
+    assert asked[0] == ("script", "export_b1", "/w/scripts/export_b1.py")   # source légère, sans lecture
+    assert tb.execute("script", "export_b1", th.tr("menu.coll_delete"))
+    assert deleted == [SHARED_ID]
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_supprimer_et_gerer_sur_une_ressource_partagee(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    deleted, opened = [], []
+    th.ToolboxHooks().install(handlers(
+        manage=lambda: opened.append("manage"), delete=deleted.append,
+        owned=lambda pid, name, source: SHARED_ID if (pid, name, source) == ("constructel", SHARED_NAME, None) else None,
+        shared=lambda name: SHARED_ID if name == SHARED_NAME else None))
+    assert tb.menu_for("constructel", SHARED_NAME) == [th.tr("menu.coll_manage"), th.tr("menu.coll_delete")]
+    assert tb.menu_for("constructel", "layers_to_atlas") == []           # catalogue : rien
+    assert tb.execute("constructel", SHARED_NAME, th.tr("menu.coll_delete"))
+    assert tb.execute("constructel", SHARED_NAME, th.tr("menu.coll_manage"))
+    assert deleted == [SHARED_ID] and opened == ["manage"]
+
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_ressource_d_autrui_ni_suppression_ni_ajout(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    th.ToolboxHooks().install(handlers(manage=lambda: None, delete=lambda rid: None,
+                                       owned=lambda *a: None, shared=lambda name: SHARED_ID))
+    assert tb.menu_for("constructel", SHARED_NAME) == [th.tr("menu.coll_manage")]
+
+
+def test_suppression_sans_gestionnaire_masquee(toolbox_cpp, handlers, th):
+    th.ToolboxHooks().install(handlers(choice=lambda src: "update"))
+    assert th.tr("menu.coll_delete") not in toolbox_cpp.menu_for("script", "export_b1")
+
+
+def test_resolution_en_echec_masque_l_entree_sans_casser_le_menu(toolbox_cpp, handlers, th):
+    def broken(*_args):
+        raise RuntimeError("instantané illisible")
+
+    th.ToolboxHooks().install(handlers(owned=broken, delete=lambda rid: None))
+    assert toolbox_cpp.menu_for("script", "export_b1") == [EDIT, th.tr("menu.coll_add"), th.tr("menu.coll_new")]
+    assert any("instantané illisible" in c[1] for c in handlers.calls if c[0] == "log")

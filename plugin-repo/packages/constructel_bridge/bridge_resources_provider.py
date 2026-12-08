@@ -338,10 +338,6 @@ class ConstructelProvider(QgsProcessingProvider):
                 fail(f"{script.name} : {problem}")
             for alg in found:
                 candidates.append((script.name, alg))
-        if collection.scripts and not candidates and not errors:
-            # un module d'aide (importé par les autres) n'a pas d'algorithme : seule
-            # une collection sans AUCUN algorithme est en erreur
-            fail("aucun algorithme Processing dans processing/*.py (classe QgsProcessingAlgorithm ou @alg)")
         for model in collection.models:
             alg = QgsProcessingModelAlgorithm()
             try:
@@ -353,6 +349,11 @@ class ConstructelProvider(QgsProcessingProvider):
                 candidates.append((model.name, alg))
             elif not errors or not errors[-1].startswith(model.name):
                 fail(f"{model.name} : modèle illisible")
+        if collection.scripts and not candidates and not errors:
+            # un module d'aide (importé par les autres) n'a pas d'algorithme et une
+            # collection peut n'avoir que des modèles à côté : seule une collection
+            # sans AUCUN algorithme (scripts et modèles) est en erreur
+            fail("aucun algorithme Processing dans processing/*.py (classe QgsProcessingAlgorithm ou @alg)")
         for source, alg in candidates:
             try:
                 name, display = alg.name(), alg.displayName()

@@ -238,13 +238,33 @@ class _Action:
     def isEnabled(self):
         return self.enabled
 
+    def setText(self, text):   # 2.4.2 : libellés du sous-menu Ressources
+        self.text = text
+
+    def setIcon(self, *_args):
+        pass
+
 
 class _Menu(_W):
-    """QMenu : actions ajoutees par texte, declenchables par le test."""
+    """QMenu : actions ajoutees par texte, declenchables par le test ;
+    2.4.2 : ``QMenu(titre, parent)``, ``menuAction()``, ``aboutToShow``."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args)
         self.actions = []
+        self.title = args[0] if args and isinstance(args[0], str) else ""
+        self._menu_action = None
+        self.aboutToShow = _Sig()
+        self.deleted = False
+
+    def menuAction(self):
+        if self._menu_action is None:
+            self._menu_action = _Action(self.title)
+            self._menu_action.menu = self
+        return self._menu_action
+
+    def deleteLater(self):
+        self.deleted = True
 
     def addAction(self, text="", *_args):
         action = _Action(text)
