@@ -17,18 +17,41 @@ from constructel_bridge_tests.test_bridge20_load import _quiet_plugin, _spy_init
 from constructel_bridge.bridge_presets import LayerSelection
 
 VIEW = ("osiris", "v_frozen_zones_communs")
+# 2.5.0 (decision Simon du 08/12, Farois PR #1655) : meme patron pour trois
+# couches dont operator_codes revelerait l'emprise des operateurs.
+COMMUNS = {
+    "osiris_frozen": (("osiris", "frozen_zones"), VIEW),
+    "osiris_hypercoord": (("osiris", "hypercoordination_zones"), ("osiris", "v_hypercoordination_zones_communs")),
+    "osiris_deviations": (("osiris", "deviations"), ("osiris", "v_deviations_communs")),
+    "osiris_events": (("osiris", "events"), ("osiris", "v_events_communs")),
+}
+STYLE_FILES = {"osiris_frozen": "osiris_frozen_zones.qml", "osiris_hypercoord": "osiris_hypercoordination.qml",
+               "osiris_deviations": "osiris_deviations.qml", "osiris_events": "osiris_events.qml"}
 
 
 # --- module pur : requete et decision -----------------------------------------------------
 
-def test_fallback_table_is_small_and_names_the_view():
-    assert bo.CATALOG_FALLBACKS == {"osiris_frozen": (("osiris", "frozen_zones"), VIEW)}
+def test_fallback_table_is_small_and_names_the_views():
+    assert bo.CATALOG_FALLBACKS == COMMUNS
 
 
 def test_query_reads_the_catalog_with_to_regclass_and_parameters():
     q = bo.CATALOG_SOURCES_QUERY
     assert "has_table_privilege" in q and "to_regclass" in q and "COALESCE" in q and "%s" in q
-    assert bo.catalog_sources_params() == (["osiris_frozen"], ["osiris.frozen_zones"], ["osiris.v_frozen_zones_communs"])
+    assert bo.catalog_sources_params() == (
+        ["osiris_deviations", "osiris_events", "osiris_frozen", "osiris_hypercoord"],
+        ["osiris.deviations", "osiris.events", "osiris.frozen_zones", "osiris.hypercoordination_zones"],
+        ["osiris.v_deviations_communs", "osiris.v_events_communs", "osiris.v_frozen_zones_communs",
+         "osiris.v_hypercoordination_zones_communs"])
+
+
+@pytest.mark.parametrize("key", sorted(COMMUNS))
+def test_each_fallback_is_decided_on_its_own_row(key):
+    # Base actuelle (vues absentes : to_regclass NULL -> false) : les tables.
+    rows = [(k, True, False) for k in sorted(COMMUNS)]
+    assert bo.parse_catalog_sources(rows) == frozenset()
+    rows = [(k, k != key, k == key) for k in sorted(COMMUNS)]
+    assert bo.parse_catalog_sources(rows) == frozenset({key})
 
 
 @pytest.mark.parametrize("table_ok,view_ok,fallback", [
@@ -49,10 +72,13 @@ def test_unknown_key_in_rows_is_ignored():
 
 # --- catalogue : chargement et « deja chargee » ---------------------------------------------
 
-def test_fallback_entry_matches_the_catalog(pi):  # noqa: F811
-    entry = next(e for e in pi.LAYER_CATALOG if e[0] == "osiris_frozen")
-    assert (entry[2], entry[3]) == bo.CATALOG_FALLBACKS["osiris_frozen"][0]
-    assert pi.catalog_table_ids(entry) == ["osiris.frozen_zones", "osiris.v_frozen_zones_communs"]
+@pytest.mark.parametrize("key", sorted(COMMUNS))
+def test_fallback_entry_matches_the_catalog(pi, key):  # noqa: F811
+    entry = next(e for e in pi.LAYER_CATALOG if e[0] == key)
+    (table, view) = COMMUNS[key]
+    assert (entry[2], entry[3]) == table and (entry[4], entry[5]) == ("geom", "ogc_fid")
+    assert pi.catalog_table_ids(entry) == [".".join(table), ".".join(view)]
+    assert pi.EMBEDDED_STYLES[key] == STYLE_FILES[key]            # style de la cle, quelle que soit la source
 
 
 def test_ordinary_login_loads_the_table(pi, monkeypatch):  # noqa: F811
@@ -61,29 +87,53 @@ def test_ordinary_login_loads_the_table(pi, monkeypatch):  # noqa: F811
     assert project.count_pg("osiris", "frozen_zones") == 1 and project.count_pg(*VIEW) == 0
 
 
-def test_external_login_loads_the_view_with_same_name_key_and_style(pi, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("key", sorted(COMMUNS))
+def test_external_login_loads_the_view_with_same_name_key_and_style(pi, monkeypatch, key):  # noqa: F811
+    (table, view) = COMMUNS[key]
     project = install_fake_project(pi, monkeypatch)
     styled = []
     monkeypatch.setattr(pi, "_apply_embedded_styles", lambda loaded: styled.append(set(loaded)))
-    assert pi.init_project({}, "", {"osiris_frozen"}, operator=None, fallback_keys={"osiris_frozen"}) == 1
-    (layer,) = project.pg_layers(*VIEW)
-    assert project.count_pg("osiris", "frozen_zones") == 0
-    assert layer.name() == "frozen_zones"                       # meme nom que la table (traductions, listes)
+    assert pi.init_project({}, "", {key}, operator=None, fallback_keys={key}) == 1
+    (layer,) = project.pg_layers(*view)
+    assert project.count_pg(*table) == 0
+    assert layer.name() == table[1]                             # meme nom que la table (traductions, listes)
     source = layer.dataProvider().uri()
     assert source.param("key") == "ogc_fid" and source.geometryColumn() == "geom"   # cle de l'URI : une vue n'en declare pas
-    assert styled == [{"osiris_frozen"}]                       # style embarque osiris_frozen_zones.qml
+    assert styled == [{key}]                                   # style embarque de la cle (STYLE_FILES)
     group = project.layerTreeRoot().children()[0]
     assert group.name() == "Commun" and group.children()[0].name() == "OSIRIS"
 
 
-@pytest.mark.parametrize("schema_table", [("osiris", "frozen_zones"), VIEW])
-def test_layer_loaded_from_either_source_is_recognized(pi, monkeypatch, schema_table):  # noqa: F811
+def test_external_login_loads_the_four_views_and_the_other_osiris_tables(pi, monkeypatch):  # noqa: F811
     project = install_fake_project(pi, monkeypatch)
-    project.add_pg(*schema_table)
-    assert "osiris_frozen" in pi._detect_existing_layers(None)
+    osiris = {e[0] for e in pi.LAYER_CATALOG if e[2] == "osiris"}
+    assert pi.init_project({}, "", osiris, operator=None, fallback_keys=frozenset(COMMUNS)) == 7
+    for table, view in COMMUNS.values():
+        assert project.count_pg(*view) == 1 and project.count_pg(*table) == 0
+    for table in ("worksites", "chantiers_autorises", "phases_in_progress"):
+        assert project.count_pg("osiris", table) == 1
+
+
+def test_a_base_without_the_new_views_keeps_the_tables(pi, monkeypatch):  # noqa: F811
+    # Toutes les bases actuelles : seule la vue des zones gelees existe.
+    project = install_fake_project(pi, monkeypatch)
+    keys = frozenset(COMMUNS)
+    fallback = bo.parse_catalog_sources([(k, False, k == "osiris_frozen") for k in sorted(keys)])
+    assert fallback == frozenset({"osiris_frozen"})
+    assert pi.init_project({}, "", keys, operator=None, fallback_keys=fallback) == 4
+    assert project.count_pg(*VIEW) == 1
+    for key in ("osiris_hypercoord", "osiris_deviations", "osiris_events"):
+        assert project.count_pg(*COMMUNS[key][0]) == 1
+
+
+@pytest.mark.parametrize("key,which", [(k, w) for k in sorted(COMMUNS) for w in (0, 1)])
+def test_layer_loaded_from_either_source_is_recognized(pi, monkeypatch, key, which):  # noqa: F811
+    project = install_fake_project(pi, monkeypatch)
+    project.add_pg(*COMMUNS[key][which])
+    assert key in pi._detect_existing_layers(None)
     assert pi.count_loaded_layers(project).common == 1
-    for fallback in (frozenset(), frozenset({"osiris_frozen"})):
-        assert pi.init_project({}, "", {"osiris_frozen"}, operator=None, fallback_keys=fallback) == 0
+    for fallback in (frozenset(), frozenset({key})):
+        assert pi.init_project({}, "", {key}, operator=None, fallback_keys=fallback) == 0
     assert len(project.mapLayers()) == 1
 
 

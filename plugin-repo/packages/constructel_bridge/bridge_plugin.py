@@ -3007,10 +3007,11 @@ class ConstructelBridgePlugin:
             self._log(f"Collections : relecture impossible ({exc})", Qgis.MessageLevel.Warning)
 
     def _load_catalog_sources(self) -> None:
-        """2.1.1 : sources de repli du catalogue (zones gelees : vue
-        osiris.v_frozen_zones_communs si la table n'est pas lisible et la vue
-        l'est). Une requete sur le catalogue PostgreSQL ; en echec, ou base
-        sans la vue : les tables, sans erreur ni boite."""
+        """2.1.1 : sources de repli du catalogue (CATALOG_FALLBACKS : vue
+        osiris.v_frozen_zones_communs et, depuis la 2.5.0, les vues *_communs
+        des hypercoordinations, deviations et evenements) si la table n'est
+        pas lisible et la vue l'est. Une requete sur le catalogue PostgreSQL ;
+        en echec, ou base sans la vue : les tables, sans erreur ni boite."""
         self._catalog_fallbacks = frozenset()
         if not self._conn or getattr(self._conn, "closed", False):
             return

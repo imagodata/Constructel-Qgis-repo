@@ -46,6 +46,12 @@ ORANGE_FP = of.FootprintStatus("ORANGE", "orange", True, 200.0, "2026-12-07 06:0
 F_WYRE = '"operator_codes" && ARRAY[\'WYRE\']::text[]'
 F_BOTH = '"operator_codes" && ARRAY[\'WYRE\',\'ORANGE\']::text[]'
 USER = "\"status\" = 'OPEN'"
+# Vues de repli des logins communs (CATALOG_FALLBACKS) : table -> vue sans
+# operator_codes. frozen_zones depuis la 2.1.1, les trois autres depuis la
+# 2.5.0 (decision Simon du 08/12, Farois PR #1655).
+COMMUNS_VIEWS = {"frozen_zones": "v_frozen_zones_communs",
+                 "hypercoordination_zones": "v_hypercoordination_zones_communs",
+                 "deviations": "v_deviations_communs", "events": "v_events_communs"}
 
 
 class Signal:
@@ -226,8 +232,8 @@ def test_footprint_query_is_ordered():
 
 
 def test_parse_column_tables_keeps_the_seven_tables_only():
-    assert of.parse_column_tables([("worksites",), ("events",), ("v_frozen_zones_communs",), ()]) == {
-        "worksites", "events"}
+    rows = [("worksites",), ("events",), ()] + [(view,) for view in COMMUNS_VIEWS.values()]
+    assert of.parse_column_tables(rows) == {"worksites", "events"}
 
 
 # --- expression, lignes de la vue, plan ---------------------------------------------------
@@ -314,7 +320,8 @@ def test_codes_of_reads_the_bridge_expression():
 def test_osiris_layers_are_recognised_by_their_source_not_their_name():
     assert of.osiris_table_of(osiris("worksites", name="Chantiers OSIRIS")) == "worksites"
     assert of.osiris_table_of(osiris("events")) == "events"
-    assert of.osiris_table_of(osiris("v_frozen_zones_communs")) is None   # repli : jamais filtre
+    for view in COMMUNS_VIEWS.values():
+        assert of.osiris_table_of(osiris(view)) is None                   # repli : jamais filtre
     assert of.osiris_table_of(Layer.pg("wyre", "cables")) is None
     assert of.osiris_table_of(Layer.pg("osiris", "permits")) is None      # hors des sept
     wfs = Layer("typename=urbisvector:Buildings", "Batiments", "WFS")
@@ -643,12 +650,39 @@ def test_layer_without_column_named_in_the_explicit_message_only():
     assert len(c.messages) == count    # passage implicite : journal seulement
 
 
-def test_fallback_view_v_frozen_zones_communs_is_never_touched_nor_named():
-    fallback = osiris("v_frozen_zones_communs", fields=["ogc_fid", "geom"])
+def test_communs_fallback_views_match_the_catalog_fallbacks():
+    from constructel_bridge.bridge_operators import CATALOG_FALLBACKS
+
+    assert {table: view for (_s, table), (_v, view) in CATALOG_FALLBACKS.values()} == COMMUNS_VIEWS
+    assert set(COMMUNS_VIEWS) <= set(of.OSIRIS_FILTER_TABLES)
+
+
+@pytest.mark.parametrize("table,view", sorted(COMMUNS_VIEWS.items()))
+def test_fallback_views_are_never_touched_nor_named(table, view):
+    # Comme le chargement (bridge_project_init) : nom de la TABLE, source = la vue.
+    fallback = osiris(view, name=table, fields=["ogc_fid", "geom"])
     c = Ctl(Project(layers=[fallback, osiris()]), {"wyre": WYRE_FP})
     c.ctrl.on_toggled(True)
     assert fallback.subsetString() == "" and fallback.customProperty(of.LAYER_MARK_PROPERTY) is None
-    assert "v_frozen_zones_communs" not in c.messages[-1][1]
+    assert view not in c.messages[-1][1] and table not in c.messages[-1][1]
+    c.ctrl.sync()
+    c.ctrl.on_layers_added([fallback])
+    c.ctrl.on_toggled(False)
+    assert fallback.subset_calls == [] and fallback.customProperty(of.LAYER_EXCLUDED_PROPERTY) is None
+
+
+def test_communs_login_project_with_the_fallback_views_has_no_usable_toggle():
+    # Login communs (projet seul, sans operateur) : quatre vues + trois tables.
+    views = [osiris(view, name=table, fields=["ogc_fid", "geom"]) for table, view in COMMUNS_VIEWS.items()]
+    tables = [osiris(t) for t in ("worksites", "chantiers_autorises", "phases_in_progress")]
+    project = Project(operators=None, layers=views + tables)
+    project.writeEntry("bridge", "version", "2.5.0")
+    c = Ctl(project, {"wyre": WYRE_FP})
+    assert (c.action.enabled, c.action.checked) == (False, False)
+    assert c.action.text == tr("osiris_filter.action_no_operator")
+    c.ctrl.sync()
+    c.ctrl.on_toggled(True)
+    assert all(ly.subset_calls == [] for ly in views + tables)
 
 
 # --- A : reparation par le controleur ----------------------------------------------------------

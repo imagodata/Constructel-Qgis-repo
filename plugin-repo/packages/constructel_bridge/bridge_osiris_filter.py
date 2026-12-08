@@ -215,8 +215,9 @@ def parse_enabled(raw) -> bool:
 
 def osiris_table_of(layer) -> Optional[str]:
     """Table OSIRIS du catalogue lue par *layer* (fournisseur postgres,
-    source ``osiris.<table>`` d'une des sept), sinon None. Le repli
-    ``v_frozen_zones_communs`` n'en fait pas partie."""
+    source ``osiris.<table>`` d'une des sept), sinon None. Les vues de
+    repli des logins communs (``v_*_communs``, CATALOG_FALLBACKS) n'en font
+    pas partie : elles n'ont pas ``operator_codes``."""
     try:
         if layer.providerType() != "postgres":
             return None

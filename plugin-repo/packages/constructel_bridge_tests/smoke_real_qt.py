@@ -370,19 +370,23 @@ def smoke_211_projet_only() -> None:
     """2.1.1 : login « projet seul » (aucun operateur, scope PROJET, groupe
     ftth_reader_communs) : GoFiber coche avec la tuile OSIRIS ; la couche des
     zones gelees est servie par la vue osiris.v_frozen_zones_communs, puis
-    reconnue « deja chargee » (grisee) par le vrai arbre Qt."""
+    reconnue « deja chargee » (grisee) par le vrai arbre Qt. 2.5.0 : idem pour
+    les hypercoordinations, deviations et evenements (vues *_communs), que
+    le filtre d'emprise OSIRIS ne touche jamais."""
     import dataclasses
 
     from _pytest.monkeypatch import MonkeyPatch
 
+    from constructel_bridge import bridge_osiris_filter as of
     from constructel_bridge import bridge_project_init as bpi
     from constructel_bridge.bridge_home import HomeDialog
+    from constructel_bridge.bridge_operators import CATALOG_FALLBACKS
     from constructel_bridge_tests.fakes19 import install_fake_project
 
     patch = MonkeyPatch()
     try:
         project = install_fake_project(bpi, patch)
-        fallback = frozenset({"osiris_frozen"})          # decision de connexion : table illisible, vue lisible
+        fallback = frozenset(CATALOG_FALLBACKS)       # decision de connexion : tables illisibles, vues lisibles
         loads = []
 
         def load(operators, selection, basemaps, styles, suffix):
@@ -406,20 +410,24 @@ def smoke_211_projet_only() -> None:
         page._projet_buttons["GOFIBER"].click()
         page._selection.toggle_tile("osiris")
         app.processEvents()
-        assert ("osiris_frozen" in page._selection.selection().common), page._selection.selection()
+        assert set(CATALOG_FALLBACKS) <= set(page._selection.selection().common), page._selection.selection()
         page._load_button.click()
         app.processEvents()
         assert loads and loads[0][0] == () and loads[0][1] >= 1, loads
-        assert project.count_pg("osiris", "v_frozen_zones_communs") == 1, "zones gelees non servies par la vue"
-        assert project.count_pg("osiris", "frozen_zones") == 0
+        for key, (table, view) in CATALOG_FALLBACKS.items():
+            assert project.count_pg(*view) == 1, f"{key} non servie par la vue {view}"
+            assert project.count_pg(*table) == 0, key
+            (layer,) = project.pg_layers(*view)
+            assert layer.name() == table[1] and of.osiris_table_of(layer) is None, key
         # Fenetre rouverte : la couche chargee depuis la vue est grisee (T9-c2b).
         home = HomeDialog(dataclasses.replace(actions(), load=load, qgis=qgis_actions()), None)
         home.show()
         home.show_page("load")
         app.processEvents()
-        item = home._pages["load"]._selection._items[(None, "osiris_frozen")]
-        assert item.isDisabled() and item.checkState(0) == QtCore.Qt.CheckState.Unchecked
-        assert "osiris_frozen" not in home._pages["load"]._selection.selection().common
+        for key in CATALOG_FALLBACKS:
+            item = home._pages["load"]._selection._items[(None, key)]
+            assert item.isDisabled() and item.checkState(0) == QtCore.Qt.CheckState.Unchecked, key
+            assert key not in home._pages["load"]._selection.selection().common
         home.reject()
         app.processEvents()
         LOG.append(("projet_only", loads[0][1]))

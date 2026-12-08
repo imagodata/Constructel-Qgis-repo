@@ -36,6 +36,12 @@ Région, une sous-requête spatiale 2,7 à 3,3 s. **Pas de filtre spatial.**
 - Le projet connaît ses opérateurs par schéma (`bridge/operator`) ; le code
   se lit dans la vue (`schema_name` → `operator_code`).
 - `osiris.v_frozen_zones_communs` (repli) n'aura jamais la colonne.
+- Logins communs (`ftth_reader_communs`), décision de Simon du 08/12 (Farois
+  PR #1655) : SELECT retiré sur trois tables, lues à la place par trois vues
+  sans `operator_codes`, sur le patron de `v_frozen_zones_communs` (mêmes
+  clé `ogc_fid` et géométrie `geom`, noms fixés) :
+  `hypercoordination_zones` → `v_hypercoordination_zones_communs`,
+  `deviations` → `v_deviations_communs`, `events` → `v_events_communs`.
 
 ## 4. Comportement
 
@@ -52,7 +58,10 @@ Révisé le 07/12 après la revue de la PR #63 (règles A à F).
   Échec des lectures : rien n'est connu, aucune couche n'est touchée.
   Hors connexion Bridge : idem (aucune réparation possible).
 - **Couche concernée** : fournisseur `postgres`, source `osiris.<une des 7>`,
-  quel que soit son groupe ou son nom. Présence de la colonne : catalogue de
+  quel que soit son groupe ou son nom. Les vues de repli `osiris.v_*_communs`
+  ne sont jamais concernées (`osiris_table_of` rend None) : ni filtrées, ni
+  réparées, ni nommées dans un message, même si la couche porte le nom de la
+  table. Présence de la colonne : catalogue de
   la base connectée si la couche vient de cette base (même hôte Bridge, même
   `dbname`, même port ; port absent = 5432), sinon champs de la couche.
 - **État** : propriété de projet `bridge/osiris_footprint_filter` (`"1"`,
@@ -100,6 +109,15 @@ Révisé le 07/12 après la revue de la PR #63 (règles A à F).
 - **Jamais bloquant** : `refresh_action` et chaque passage sont protégés ;
   toute erreur est journalisée ; projet et couches s'ouvrent comme avant.
 
+- **Repli des logins communs** (`CATALOG_FALLBACKS`, mécanisme de la
+  2.1.1) : à la connexion, une requête catalogue décide couche par couche ;
+  la vue n'est lue que si la session ne peut pas lire la table **et** peut
+  lire la vue. Base sans ces vues (toutes les bases au 08/12) : les tables,
+  comportement inchangé. La couche de repli garde la clé du catalogue, le
+  nom de la table (libellés et traductions), le style embarqué de la clé, le
+  groupe OSIRIS et la détection « déjà chargée ». Un login communs n'a pas
+  d'opérateur : la bascule y est grisée (« projet sans opérateur »).
+
 ## 5. Interface
 
 Action à cocher « Filtrer OSIRIS sur l'emprise du projet » dans le menu
@@ -129,6 +147,11 @@ Ce que les doublures et la fumée Qt ne peuvent pas trancher :
   canonique).
 - **R4** : état « modifié » du projet après une réparation, à l'ouverture et
   à la connexion.
+- **R5** : login communs sur une base où Farois a posé les trois vues :
+  zones de gel, hypercoordinations, déviations et événements chargés par
+  les vues `v_*_communs` (nom, style et groupe d'origine, « déjà
+  chargée » à la réouverture de l'accueil), sans bascule de filtre
+  utilisable ; login ordinaire sur la même base : les tables.
 - Aussi : `editingStopped` réel ; ordre du menu Base de données et
   `deleteLater` au rechargement du plugin ; infobulles ; rôle sans USAGE sur
   `osiris` ; QField / QFieldSync ; performance sur un gros projet.
@@ -150,6 +173,13 @@ Ce que les doublures et la fumée Qt ne peuvent pas trancher :
   garde son `sql=` dans la source des couches ; ouvert en 2.4.1, le filtre
   reste actif sans bascule pour l'enlever (seul recours : vider le filtre à
   la main). Prévoir la mise à jour de **tous** les postes en 2.5.0.
+- **Vues communs** : publier la 2.5.0 aux postes des logins communs **avant**
+  la migration Farois qui retire leur SELECT sur les trois tables. Sinon,
+  un Bridge 2.4.x sur ces postes charge les tables et obtient des couches
+  invalides (droits refusés). Un projet déjà enregistré qui cite
+  `osiris.events` (ou les deux autres) n'est **pas** réécrit vers la vue,
+  comme pour les zones de gel depuis la 2.1.1 : la couche y sera invalide.
+  Il faut la retirer et la recharger depuis l'accueil.
 - **Ne jamais retirer la colonne** en production une fois la 2.5.0 diffusée :
   la réparation (règle A) le rattrape sur une couche connectée au Bridge,
   mais pas un projet ouvert hors connexion ni QField.
