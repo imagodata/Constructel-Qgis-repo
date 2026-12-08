@@ -123,10 +123,10 @@ def test_portuguese_common_only_text_is_accented():
 
 
 def test_metadata_is_250():
-    # 2.5.0 : filtre OSIRIS sur l'emprise ; les entrees historiques restent inchangees.
+    # 2.5.0 : filtre OSIRIS sur l'emprise, par-dessus la 2.4.2 ; les entrees historiques restent inchangees.
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
     assert "\nversion=2.5.0\n" in meta and "\nchangelog=v2.5.0 - " in meta
-    assert (meta.index("\nchangelog=v2.5.0 - ") < meta.index("\n    v2.4.1 - ") < meta.index("\n    v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
+    assert (meta.index("\nchangelog=v2.5.0 - ") < meta.index("\n    v2.4.2 - ") < meta.index("\n    v2.4.1 - ") < meta.index("\n    v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
             < meta.index("\n    v2.2.0 - ") < meta.index("\n    v2.1.4 - ") < meta.index("\n    v2.1.3 - ")
             < meta.index("\n    v2.1.2 - ") < meta.index("\n    v2.1.1 - ") < meta.index("\n    v2.1.0 - ")
             < meta.index("\n    v2.0.4 - ")
@@ -136,11 +136,13 @@ def test_metadata_is_250():
 
 def test_250_changelog_is_ascii_and_names_the_feature():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    entry = meta[meta.index("changelog=v2.5.0 - "):meta.index("\n    v2.4.1 - ")]
+    entry = meta[meta.index("changelog=v2.5.0 - "):meta.index("\n    v2.4.2 - ")]
     assert entry.isascii() and "\n" not in entry
     assert entry.startswith("changelog=v2.5.0 - feat(plugin): bascule Filtrer OSIRIS sur l emprise du projet")
     for word in ("desactivee a la creation", "operator_codes", "sept couches OSIRIS", "grisee",
-                 "jamais modifie", "en cours d edition", "v_operator_footprint_status", "2.4.1"):
+                 "jamais modifie", "en cours d edition", "v_operator_footprint_status", "2.4.2",
+                 "sans la colonne operator_codes est repare", "decochable", "v_events_communs",
+                 "APRES la diffusion du Bridge 2.5.0 sur tous les postes"):
         assert word in entry, word
 
 
