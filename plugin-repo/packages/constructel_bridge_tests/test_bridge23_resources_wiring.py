@@ -107,7 +107,11 @@ def _patch_widgets(monkeypatch):
     monkeypatch.setattr(QtCore, "QTimer", _Timer, raising=False)
     monkeypatch.setattr(QtCore, "QStringListModel", _StringModel, raising=False)
     for name in RESOURCE_MODULES:
-        monkeypatch.delitem(sys.modules, f"constructel_bridge.{name}", raising=False)
+        # setitem PUIS retrait : un module absent avant le test (importé ici avec les
+        # doublures) est retiré à la fin, il ne fuit pas vers les tests suivants
+        key = f"constructel_bridge.{name}"
+        monkeypatch.setitem(sys.modules, key, sys.modules.get(key))
+        sys.modules.pop(key, None)
 
 
 @pytest.fixture
