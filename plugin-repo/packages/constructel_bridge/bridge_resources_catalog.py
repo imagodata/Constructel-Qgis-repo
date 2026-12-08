@@ -298,7 +298,7 @@ def extract_verified(data: bytes, entry: CatalogueEntry, root: Path) -> Path:
     target = copy_dir(root, entry.id, entry.sha256)
     if verified_copy(root, entry.id, entry.sha256) is not None:
         return target
-    staging = root / STAGING / f"{entry.id}-{entry.sha256[:12]}-{uuid.uuid4().hex}"
+    staging = staging_dir(root)
     try:
         for rel, body in contents:
             path = staging.joinpath(*rel.parts)
@@ -316,6 +316,24 @@ def extract_verified(data: bytes, entry: CatalogueEntry, root: Path) -> Path:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
     return target
+
+
+STAGING_NAME_CHARS = 8
+
+
+def staging_dir(root: Path) -> Path:
+    """Dossier d'extraction provisoire, encore absent : ``<root>/.staging/<8
+    hexadécimaux>``. Bridge 2.4.2 : jamais plus long que la copie finale
+    ``<root>/<id>/<sha256[:16]>`` (``.staging`` + 8 = 16 caractères, quel que
+    soit l'identifiant). Avant, ``<id>-<sha[:12]>-<uuid>`` dépassait la copie
+    finale de 50 à 85 caractères : sous Windows (260 caractères par chemin),
+    un joint qui tenait dans la copie finale échouait à l'écriture et la copie
+    locale restait à la version précédente."""
+    base = Path(root) / STAGING
+    while True:
+        candidate = base / uuid.uuid4().hex[:STAGING_NAME_CHARS]
+        if not candidate.exists():
+            return candidate
 
 
 def verified_copy(root: Path, entry_id: str, sha: str):

@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE.parent))
 import qgis  # noqa: E402  (stub)
 import qgis.PyQt  # noqa: E402,F401
 from PyQt5 import QtCore, QtGui, QtNetwork, QtWidgets, QtXml  # noqa: E402
+from PyQt5 import sip  # noqa: E402
 
 # Les modules du plugin importent qgis.PyQt.* : on les branche sur PyQt5.
 for name, module in (("QtCore", QtCore), ("QtGui", QtGui), ("QtWidgets", QtWidgets),
@@ -474,54 +475,12 @@ def _resource_row(source_id, name, state="ok", reason="", algorithm_ids=(), algo
 
 
 def smoke_resources() -> None:
-    """Dock « Ressources Constructel » et dialogue Détails avec de VRAIS
-    widgets : rendu d'un groupe catalogue (une ligne a 1 algorithme, une a 2,
-    une indisponible, une en doublon), recherche, menu ⋯, Détails sur une
-    copie ecrite dans un dossier temporaire, puis lecture en cours et
-    catalogue jamais lu."""
+    """Dialogue Détails avec de VRAIS widgets (2.4.2 : le dock est retiré,
+    le dialogue reste la base du dialogue de confiance) : copie écrite dans
+    un dossier temporaire, code en lecture seule, changement de fichier."""
     import tempfile
 
-    from constructel_bridge import bridge_resources_dock as rd
-    from constructel_bridge import bridge_resources_model as rm
-
-    runs, details = [], []
-    dock = rd.ResourcesDock(None, lambda: LOG.append("res_refresh"),
-                            lambda row, alg: runs.append(alg),
-                            lambda key, row, group: details.append(row.source_id if row is not None else key))
-    one = _resource_row("layers_to_atlas", "Layers to Atlas — Atlas PDF",
-                        algorithm_ids=("constructel:layers_to_atlas",), algorithm_names=("Layers to Atlas",))
-    two = _resource_row("merge", "Fusion GPKG par JMS", algorithm_ids=("constructel:a", "constructel:b"),
-                        algorithm_names=("A", "B"))
-    broken = _resource_row("geo", "Géocodeur As-Built", "unavailable", "altered")
-    dup = _resource_row("dup", "Doublon", "kept_previous", "hash", algorithm_ids=("constructel:dup",),
-                        algorithm_names=("Doublon",), duplicate_of=("script:dup",), kept="1.4.0")
-    group = rm.DockGroup("catalogue", "", (one, two, broken, dup))
-    dock.render(rd.DockView((group,), "res.status_offline", {"date": "01/12 14:32"}, False, True))
-    dock.show()
-    app.processEvents()
-    top = dock._tree.topLevelItem(0)
-    assert dock._tree.topLevelItemCount() == 1 and top.childCount() == 4 and top.isExpanded()
-    assert dock.objectName() == rd.DOCK_OBJECT_NAME and dock.widget().objectName() == "bridgeResources"
-    assert "background: #" not in dock.widget().styleSheet()
-    cell = dock._tree.itemWidget(top.child(0), 3)
-    run, more = cell.findChildren(QtWidgets.QToolButton)
-    run.click()
-    assert runs == ["constructel:layers_to_atlas"], runs
-    assert more.menu() is not None and more.menu().actions()
-    more.menu().actions()[1].trigger()
-    assert details == ["layers_to_atlas"], details
-    run_two = dock._tree.itemWidget(top.child(1), 3).findChildren(QtWidgets.QToolButton)[0]
-    assert len(run_two.menu().actions()) == 2
-    assert not dock._tree.itemWidget(top.child(2), 3).findChildren(QtWidgets.QToolButton)[0].isEnabled()
-    dock._search.setText("fusion")
-    app.processEvents()
-    assert dock._tree.topLevelItem(0).childCount() == 1
-    dock._search.setText("zzz")
-    app.processEvents()
-    assert dock._tree.topLevelItemCount() == 0 and not dock._empty.isHidden()
-    dock._search.setText("")
-    app.processEvents()
-    assert dock._tree.topLevelItem(0).childCount() == 4
+    from constructel_bridge import bridge_resources_trust as rt
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -530,7 +489,7 @@ def smoke_resources() -> None:
         (root / "svg").mkdir()
         (root / "svg" / "constructel.svg").write_text("<svg/>", encoding="utf-8")
         (root / "README.txt").write_text("lisez-moi", encoding="utf-8")
-        dialog = rd.ResourceDetailsDialog(None, _resource_row(
+        dialog = rt.ResourceDetailsDialog(None, _resource_row(
             "layers_to_atlas", "Layers to Atlas", algorithm_ids=("constructel:layers_to_atlas",), path=tmp))
         dialog.show()
         app.processEvents()
@@ -543,85 +502,9 @@ def smoke_resources() -> None:
         dialog.reject()
         app.processEvents()
 
-    dock.render(rd.DockView((group,), "res.status_syncing", {}, True, True))
-    app.processEvents()
-    assert not dock._refresh.isEnabled()
-    dock.render(rd.DockView((), "res.status_never", {}, False, False))
-    app.processEvents()
-    assert dock._tree.topLevelItemCount() == 0 and dock._refresh.isEnabled()
-    dock.close()
-    dock.deleteLater()
-    app.processEvents()
-    LOG.append(("resources", 4, len(runs) + len(details)))
-    smoke_resources_collections()
-    smoke_resources_controller()
-
-
-def smoke_resources_collections() -> None:
-    """2.4 : dock groupé par collection avec de VRAIS widgets — catalogue,
-    collection avec ⚙ (une ligne à approuver, une à visibilité élargie),
-    collection vide au propriétaire, « Mes ressources hors collection »,
-    « + Nouvelle collection » ; menus contextuels d'une ligne et d'un en-tête
-    construits puis fermés sans être exécutés ; largeur 1366×768."""
-    from constructel_bridge import bridge_resources_dock as rd
-    from constructel_bridge import bridge_resources_model as rm
-
-    actions, runs = [], []
-    dock = rd.ResourcesDock(None, lambda: None, lambda row, alg: runs.append(alg),
-                            lambda key, row, group: actions.append(key))
-    catalogue = rm.DockGroup("catalogue", "", (_resource_row("atlas", "Atlas", algorithm_ids=("constructel:atlas",)),))
-
-    def shared(rid, name, **kw):
-        base = dict(key=f"shared:{rid}", kind="script", name=name, detail="v2 · J. Lemaire", state="ok", reason="",
-                    kept_version="", duplicate_of=(), algorithm_ids=(), algorithm_names=(), description="",
-                    source_id=rid, sha256="b" * 64, path="", origin="shared", resource_id=rid, collection_id="c1",
-                    owner_display="J. Lemaire", trust="trusted")
-        base.update(kw)
-        return rm.ResourceRow(**base)
-
-    pending = shared("r1", "Export B1", state="pending", trust="pending")
-    widened = shared("r2", "Contrôle profondeurs", is_mine=True, widened=True,
-                     algorithm_ids=("constructel:r2_x",), algorithm_names=("Contrôle",))
-    gofiber = rm.DockGroup("collection", "Outils GoFiber", (pending, widened), collection_id="c1",
-                           parts=(("coll.vis_projet_all", {"code": "GOFIBER"}), ("coll.vis_readers", {"count": 2})),
-                           role="owner")
-    empty = rm.DockGroup("collection", "Mes brouillons", (), collection_id="c2", parts=(("coll.vis_private", {}),),
-                         role="owner")
-    mine = rm.DockGroup("mine", "", (shared("r3", "Brouillon", is_mine=True, collection_id=""),))
-    dock.render(rd.DockView((catalogue, gofiber, empty, mine), "res.status_read", {"date": "02/12 10:00"}, False,
-                            False, True))
-    dock.resize(380, 700)
-    dock.show()
-    app.processEvents()
-    assert dock._tree.topLevelItemCount() == 4 and not dock._new_collection.isHidden()
-    head = dock._tree.topLevelItem(1)
-    gear = dock._tree.itemWidget(head, 3)
-    assert isinstance(gear, QtWidgets.QToolButton) and head.text(0).startswith("Outils GoFiber · ")
-    gear.click()
-    assert actions == ["manage"], actions
-    assert dock._tree.itemWidget(dock._tree.topLevelItem(2), 3) is not None   # collection vide gardée
-    run_pending = dock._tree.itemWidget(head.child(0), 3).findChildren(QtWidgets.QToolButton)[0]
-    assert run_pending.isEnabled()
-    run_pending.click()
-    assert runs == [None], runs
-    assert rd.tr("res.badge_widened") in head.child(1).text(2)
-    for item in (head.child(1), head, dock._tree.topLevelItem(3)):
-        menu = dock.context_menu_for(item)
-        assert menu is not None and menu.actions()
-        menu.close()
-        menu.deleteLater()
-    assert dock.context_menu_for(dock._tree.topLevelItem(0)) is None
-    dock._new_collection.click()
-    assert actions[-1] == "new_collection"
-    dock._search.setText("export")
-    app.processEvents()
-    assert dock._tree.topLevelItemCount() == 1
-    assert dock.width() <= 1366 and dock.height() <= 768
-    dock.close()
-    dock.deleteLater()
-    app.processEvents()
-    LOG.append(("resources_collections", 4, len(actions)))
+    LOG.append(("resources", 1))
     smoke_trust()
+    smoke_resources_controller()
 
 
 def smoke_trust() -> None:
@@ -630,8 +513,8 @@ def smoke_trust() -> None:
     « Faire confiance » accepte ; borné à 1366×768."""
     import tempfile
 
-    from constructel_bridge import bridge_resources_dock as rd
     from constructel_bridge import bridge_resources_model as rm
+    from constructel_bridge import bridge_resources_trust as rt
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -644,12 +527,12 @@ def smoke_trust() -> None:
                              origin="shared", resource_id="r1", owner_display="J. Lemaire", trust="pending")
         results = []
         for accept in (False, True):
-            dialog = rd.TrustDialog(None, row, "J. Lemaire", "01/12/2026 14:32", ["Outils GoFiber"])
+            dialog = rt.TrustDialog(None, row, "J. Lemaire", "01/12/2026 14:32", ["Outils GoFiber"])
             dialog.show()
             app.processEvents()
             assert dialog._code.isReadOnly() and "jamais importé" in dialog._code.toPlainText()
             assert dialog._files.count() == 2 and dialog._cancel_button.isDefault()
-            assert dialog._warning.text() == rd.tr("res.trust_warning", author="J. Lemaire")
+            assert dialog._warning.text() == rt.tr("res.trust_warning", author="J. Lemaire")
             assert dialog.width() <= 1366 and dialog.height() <= 768
             (dialog._trust_button if accept else dialog._cancel_button).click()
             app.processEvents()
@@ -661,8 +544,12 @@ def smoke_trust() -> None:
 
 
 def smoke_resources_controller() -> None:
-    """Contrôleur réel sur une vraie QMainWindow : install (aucun réseau),
-    dock affiché, lecture ⟳ hors connexion (fetch qui lève), unload."""
+    """2.4.2 : contrôleur réel sur une vraie QMainWindow, SANS dock : install
+    (aucun réseau, aucun QDockWidget), sous-menu Ressources Constructel en
+    VRAI QMenu (ouverture, libellés, entrées grisées), « Actualiser » hors
+    connexion (fetch qui lève), « Ressources à approuver… » sans rien à
+    approuver, annonce non bloquante avec un VRAI QPushButton cliqué dans un
+    message de barre, « Journal des ressources », unload."""
     import tempfile
 
     from constructel_bridge import bridge_diagnostic
@@ -670,24 +557,44 @@ def smoke_resources_controller() -> None:
 
     window = QtWidgets.QMainWindow()
     window.setCentralWidget(QtWidgets.QWidget())
-    messages = []
+    messages, pushed, popped, logs_opened = [], [], [], []
 
     class _Bar:
+        """Forme de QgsMessageBar : createMessage rend un widget à layout."""
+
+        def createMessage(self, title, text):  # noqa: N802
+            item = QtWidgets.QWidget(window)
+            item.setLayout(QtWidgets.QHBoxLayout())
+            item.layout().addWidget(QtWidgets.QLabel(f"{title} : {text}"))
+            return item
+
+        def pushWidget(self, item, level, duration=0):  # noqa: N802
+            pushed.append(item)
+
+        def popWidget(self, item):  # noqa: N802
+            item.objectName()          # message détruit : RuntimeError de sip, comme QgsMessageBar
+            popped.append(item)
+
         def pushWarning(self, title, text):  # noqa: N802
             messages.append(text)
+
+        def pushInfo(self, title, text):  # noqa: N802
+            messages.append(text)
+
+        def pushSuccess(self, title, text):  # noqa: N802
+            messages.append(text)
+
+    bar = _Bar()
 
     class _Iface:
         def mainWindow(self):  # noqa: N802
             return window
 
-        def addDockWidget(self, area, dock):  # noqa: N802
-            window.addDockWidget(area, dock)
-
-        def removeDockWidget(self, dock):  # noqa: N802
-            window.removeDockWidget(dock)
-
         def messageBar(self):  # noqa: N802
-            return _Bar()
+            return bar
+
+        def openMessageLog(self):  # noqa: N802
+            logs_opened.append(1)
 
     fetched = []
 
@@ -702,16 +609,63 @@ def smoke_resources_controller() -> None:
             controller = br.ResourcesController(_Iface(), profile, None, lambda message: None,
                                                 run_task=lambda fn, done: done(None, fn(None)))
             action = controller.install()
-            assert fetched == [] and action.text() == br.tr("menu.resources")
+            menu = controller._menu
+            assert fetched == [] and isinstance(menu, QtWidgets.QMenu) and action is menu.menuAction()
+            assert action.text() == br.tr("menu.resources") and action.menu() is menu
+            assert window.findChildren(QtWidgets.QDockWidget) == []
+            texts = [a.text() for a in menu.actions() if not a.isSeparator()]
+            assert texts == [br.tr("res.status_never"), br.tr("res.menu_refresh"), br.tr("res.menu_review"),
+                             br.tr("menu.coll_new"), br.tr("menu.coll_manage"), br.tr("res.add_file"),
+                             br.tr("res.menu_log")], texts
+            # revue 2.4.2 : changement de langue, sous-menu retraduit (vrai QMenu)
+            from constructel_bridge.i18n import get_language, set_language
+
+            before = get_language()
+            try:
+                set_language("pt")
+                controller.retranslate()
+                assert menu.title() == action.text() == br.tr("menu.resources") == "Recursos Constructel"
+                assert controller._menu_actions["refresh"].text() == br.tr("res.menu_refresh")
+                assert controller._menu_actions["log"].text() == br.tr("res.menu_log")
+            finally:
+                set_language(before)
+            controller.retranslate()
             window.show()
-            controller._dock.show()
+            menu.aboutToShow.emit()
             app.processEvents()
-            assert fetched, "l'ouverture du dock lit le catalogue"
-            assert controller._dock._status.text() == br.tr("res.status_never")
-            controller._dock._refresh.click()
+            actions = controller._menu_actions
+            assert not actions["status"].isEnabled() and not actions["review"].isEnabled()
+            assert not actions["manage"].isEnabled() and actions["refresh"].isEnabled()
+            actions["refresh"].trigger()
             app.processEvents()
-            controller.unload()
+            assert fetched, "« Actualiser les ressources » lit le catalogue"
+            assert actions["status"].text() == br.tr("res.status_never")
+            assert controller.review_pending() == 0 and messages[-1] == br.tr("res.review_none")
+            actions["log"].trigger()
+            assert logs_opened == [1]
+            clicked = []
+            controller._push_with_button("pending", "Ressources partagées en attente : 1.",
+                                         br.tr("res.review_button"), lambda: clicked.append(1))
+            (item,) = pushed
+            (button,) = item.findChildren(QtWidgets.QPushButton)
+            assert button.text() == br.tr("res.review_button")
+            button.click()
             app.processEvents()
+            assert clicked == [1] and popped == [item] and controller._bar_items == {}
+            # revue 2.4.2 : une annonce remplace la précédente de même sorte (pas d'empilement)
+            del pushed[:], popped[:]
+            controller._push_with_button("pending", "A : 1.", br.tr("res.review_button"), lambda: None)
+            controller._push_with_button("pending", "A : 2.", br.tr("res.review_button"), lambda: None)
+            first, second = pushed
+            assert popped == [first]
+            controller._push_with_button("widened", "B : 1.", br.tr("menu.coll_manage"), lambda: None)
+            third = pushed[-1]
+            sip.delete(third)                                  # fermé par l'utilisateur : objet C++ détruit
+            app.processEvents()
+            controller.unload()                                # retire les messages ; le détruit ne lève pas
+            app.processEvents()
+            assert popped == [first, second] and controller._bar_items == {}
+            assert controller._menu is None
     finally:
         bridge_diagnostic.fetch_bytes = real_fetch
     window.close()
@@ -1076,7 +1030,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "resources_collections", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
     return 0
 
 

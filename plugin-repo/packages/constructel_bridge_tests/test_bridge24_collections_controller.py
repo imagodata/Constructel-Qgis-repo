@@ -942,3 +942,75 @@ def test_dock_actions_login_partage_aucune_ecriture(ctl):
                  lambda: ctl.controller.remove_item("c1", "r1"), lambda: ctl.controller.publish_file()):
         call()
     assert ctl.store.writes() == [] and ctl.bar.infos
+
+
+# -- 2.4.2 : résolution pour le clic droit Processing (dock retiré) ------------------------------
+
+R_MINE = "06290000-0000-4000-8000-000000000611"
+R_OTHER = "06290000-0000-4000-8000-000000000612"
+
+
+def _owned_snapshot(ctl):
+    ctl.snapshot_is(
+        collections=[f24.collection_row(id="c1", name="Outils GoFiber")],
+        items=[f24.item_row(collection_id="c1", resource_id=R_MINE, is_mine=True),
+               f24.item_row(collection_id="c1", resource_id=R_OTHER)],
+        resources=[f24.resource_row(id=R_MINE, name="Export B1", is_owner=True, collection_ids=["c1"]),
+                   f24.resource_row(id=R_OTHER, name="Contrôle", is_owner=False, collection_ids=["c1"])])
+    ctl.controller.refresh()
+
+
+def test_ressource_a_moi_resolue_par_sa_copie_partagee_ou_sa_source(ctl):
+    from constructel_bridge.bridge_resources_shared import shared_algorithm_name
+
+    _owned_snapshot(ctl)
+    calls = len(ctl.store.calls)
+    owned = ctl.controller.owned_resource
+    assert owned("constructel", shared_algorithm_name(R_MINE, "export_b1"), None) == R_MINE
+    assert owned("constructel", shared_algorithm_name(R_OTHER, "controle"), None) is None   # d'autrui
+    assert owned("constructel", "layers_to_atlas", None) is None                             # catalogue
+    ctl.links.record(ctl.src.path, R_MINE, [])
+    assert owned("script", "exportb1", ctl.src) == R_MINE                                     # source liée
+    assert owned("script", "autre", PublishSource("script", "Autre", "/x/autre.py", None, "script", "autre")) is None
+    assert len(ctl.store.calls) == calls                                                     # aucune requête
+
+
+def test_ressource_partagee_visible_pour_gerer(ctl):
+    from constructel_bridge.bridge_resources_shared import shared_algorithm_name
+
+    _owned_snapshot(ctl)
+    assert ctl.controller.shared_resource(shared_algorithm_name(R_OTHER, "controle")) == R_OTHER
+    assert ctl.controller.shared_resource("r" + "0" * 32 + "_x") is None
+    assert ctl.controller.shared_resource("export_b1") is None
+
+
+def test_collection_d_une_ressource_partagee_celle_de_son_groupe_processing(ctl):
+    """Revue 2.4.2 : « Gérer les collections Bridge… » depuis un algorithme
+    constructel: présélectionne la collection où il est rangé dans Processing
+    (première par nom, item opérant ou à moi), sans requête."""
+    from constructel_bridge.bridge_resources_shared import shared_algorithm_name
+
+    ctl.snapshot_is(
+        collections=[f24.collection_row(id="c2", name="Zeta"), f24.collection_row(id="c1", name="alpha"),
+                     f24.collection_row(id="c3", name="Aaa")],
+        items=[f24.item_row(collection_id="c2", resource_id=R_OTHER, is_mine=False),
+               f24.item_row(collection_id="c1", resource_id=R_OTHER, is_mine=False),
+               f24.item_row(collection_id="c3", resource_id=R_OTHER, is_mine=False, operant=False)],
+        resources=[f24.resource_row(id=R_OTHER, name="Contrôle", is_owner=False, collection_ids=["c1", "c2", "c3"])])
+    ctl.controller.refresh()
+    calls = len(ctl.store.calls)
+    assert ctl.controller.shared_collection(shared_algorithm_name(R_OTHER, "controle")) == "c1"
+    assert ctl.controller.shared_collection("export_b1") is None
+    assert ctl.controller.shared_collection("r" + "0" * 32 + "_x") is None
+    assert len(ctl.store.calls) == calls
+
+
+def test_resolution_hors_connexion_ou_sans_instantane(ctl):
+    from constructel_bridge.bridge_resources_shared import shared_algorithm_name
+
+    name = shared_algorithm_name(R_MINE, "export_b1")
+    assert ctl.controller.owned_resource("constructel", name, None) is None        # pas encore lu
+    _owned_snapshot(ctl)
+    ctl.session_view = replace(ctl.session_view, connected=False)
+    assert ctl.controller.owned_resource("constructel", name, None) is None
+    assert ctl.controller.shared_resource(name) is None

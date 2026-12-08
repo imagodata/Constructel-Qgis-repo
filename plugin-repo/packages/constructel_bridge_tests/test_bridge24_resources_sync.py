@@ -1,7 +1,8 @@
-"""Bridge 2.4 (collections, PR C, tâche 16) : contrôleur du dock — lecture des
-collections et des ressources partagées avant le catalogue, copie locale
-(seules les versions changées sont récupérées), hors connexion, projet QGIS
-ouvert, actions du dock routées vers le contrôleur des collections."""
+"""Bridge 2.4 (collections, PR C, tâche 16) : contrôleur des ressources —
+lecture des collections et des ressources partagées avant le catalogue, copie
+locale (seules les versions changées sont récupérées), hors connexion.
+2.4.2 : plus de dock ; entrées du sous-menu routées vers le contrôleur des
+collections, ressources rangées par collection dans Processing."""
 from __future__ import annotations
 
 import pytest
@@ -11,7 +12,14 @@ from constructel_bridge import bridge_diagnostic as diag
 from constructel_bridge import bridge_resources_publish as pub
 from constructel_bridge import bridge_resources_shared as sh
 from constructel_bridge_tests import fakes24 as f24
-from constructel_bridge_tests.test_bridge23_resources_wiring import Clock, Iface, boom, res, sync_run  # noqa: F401
+from constructel_bridge_tests.test_bridge23_resources_wiring import (  # noqa: F401
+    Clock,
+    Iface,
+    boom,
+    res,
+    status_of,
+    sync_run,
+)
 
 R1 = "06290000-0000-4000-8000-000000000601"
 R2 = "06290000-0000-4000-8000-000000000602"
@@ -121,8 +129,8 @@ def shared_root(tmp_path):
 
 
 def group_titles(ctl):
-    tree = ctl._dock._tree
-    return [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())]
+    """Groupes Processing des ressources partagées (une collection = un groupe)."""
+    return sorted({a.group() for a in ctl._provider.algorithms()})
 
 
 def provider_names(ctl):
@@ -149,7 +157,7 @@ def test_login_partage_ou_base_628_catalogue_seul_sans_erreur(ctl, res):
     ctl.request_sync("connect")
     assert ctl.fetched == [] and group_titles(ctl) == []
     assert ctl._iface.bar.warnings == []
-    assert not ctl._dock._new_collection.isVisible()
+    assert not ctl._menu_actions["new_collection"].isEnabled()
 
 
 def test_sans_controleur_de_collections_comme_en_2_3(res, tmp_path, monkeypatch):  # noqa: F811
@@ -174,7 +182,7 @@ def test_hors_connexion_index_precedent(res, tmp_path, monkeypatch):  # noqa: F8
         again.login_value = "moi"
         again.request_sync("refresh")          # refresh() -> None alors que la base 629 est là
         assert again.fetched == [] and any(t.startswith("Outils GoFiber") for t in group_titles(again))
-        assert again._dock._status.text().startswith(res.tr("res.status_offline", date="")[:8])
+        assert status_of(again).startswith(res.tr("res.status_offline", date="")[:8])
     finally:
         again.unload()
 
@@ -209,8 +217,8 @@ def test_script_d_autrui_a_approuver_jamais_charge(ctl):
     ctl.collections.snapshots = [snap(foreign)]
     ctl.request_sync("connect")
     assert provider_names(ctl) == []
-    top = ctl._dock._tree.topLevelItem(0)
-    assert top.child(0).text(2) == ctl_tr("res.state_pending")
+    assert [r.resource_id for r in ctl.pending_rows()] == [R2]
+    assert ctl._menu_actions["review"].text == ctl_tr("res.menu_review_count", count=1)
 
 
 def ctl_tr(key, **kw):
@@ -219,38 +227,33 @@ def ctl_tr(key, **kw):
     return tr(key, **kw)
 
 
-def test_projet_qgis_ouvert_rend_sans_requete(ctl):
-    other = f24.collection_row(id="c0", name="Aaa", my_role="owner")
-    ctl.collections.snapshots = [snap(R1_V1, collections=(C1, other))]
-    ctl.request_sync("connect")
-    assert group_titles(ctl)[0].startswith("Aaa")
-    calls = list(ctl.order)
-    ctl.set_opened_qgis_project("Tracé Ixelles")
-    assert ctl.order == calls and group_titles(ctl)[0].startswith("Outils GoFiber")
-    ctl.set_opened_qgis_project(None)
-    assert group_titles(ctl)[0].startswith("Aaa")
-
-
-def test_actions_du_dock_routees_vers_le_controleur(ctl):
+def test_entrees_du_sous_menu_routees_vers_le_controleur(ctl):
     ctl.collections.snapshots = [snap(R1_V1)]
     ctl.request_sync("connect")
-    top = ctl._dock._tree.topLevelItem(0)
-    row, group = ctl._dock._payloads[top.child(0).data(0, 0)]
-    for key in ("update", "add_to_collection", "remove_from_collection", "acknowledge", "delete_resource"):
-        ctl.on_action(key, row, group)
-    ctl.on_action("manage", None, group)
-    ctl.on_action("new_collection", None, None)
-    ctl.on_action("add_file", None, None)
-    assert ctl.collections.calls == [
-        ("update_resource", R1), ("add_existing", R1), ("remove_item", "c1", R1), ("acknowledge", "c1", R1),
-        ("delete_resource", R1), ("manage", "c1"), ("new_collection", None), ("publish_file",)]
+    for key in ("new_collection", "manage", "publish_file"):
+        ctl._menu_actions[key].triggered.emit(False)
+    assert ctl.collections.calls == [("new_collection", None), ("manage", None), ("publish_file",)]
+
+
+def test_sans_controleur_de_collections_entrees_sans_effet(res, tmp_path, monkeypatch):  # noqa: F811
+    controller = make_ctl(res, tmp_path, monkeypatch)
+    logs = []
+    controller._log = logs.append
+    try:
+        controller.set_collections(None, None, None)
+        controller._menu.aboutToShow.emit()
+        assert not controller._menu_actions["manage"].isEnabled()
+        controller.on_menu("manage")
+        assert any("indisponible" in line for line in logs)
+    finally:
+        controller.unload()
 
 
 def test_ecriture_relance_la_lecture(ctl):
     ctl.collections.snapshots = [snap(R1_V1)]
     ctl.request_sync("connect")
     assert provider_names(ctl) == [sh.shared_algorithm_name(R1, "export_b1")]
-    # une écriture du contrôleur des collections relit : le dock suit sans relire lui-même
+    # une écriture du contrôleur des collections relit : la copie suit sans relire elle-même
     ctl.collections.snapshots = [snap(R1_V1, R2_V1)]
     before = list(ctl.order)
     ctl.collections.refresh()
@@ -259,10 +262,14 @@ def test_ecriture_relance_la_lecture(ctl):
                                           sh.shared_algorithm_name(R2, "controle")])
 
 
-def test_bouton_nouvelle_collection_selon_disponibilite(ctl):
+def test_entrees_de_collection_selon_disponibilite(ctl):
     ctl.collections.snapshots = [snap(R1_V1)]
     ctl.request_sync("connect")
-    assert ctl._dock._new_collection.isVisible()
+    ctl._menu.aboutToShow.emit()
+    assert all(ctl._menu_actions[k].isEnabled() for k in ("new_collection", "manage", "publish_file"))
+    ctl.collections.available_flag = False
+    ctl._menu.aboutToShow.emit()
+    assert not any(ctl._menu_actions[k].isEnabled() for k in ("new_collection", "manage", "publish_file"))
 
 
 def test_echec_sql_du_fetch_garde_la_copie_verifiee_et_le_fournisseur(ctl, tmp_path):

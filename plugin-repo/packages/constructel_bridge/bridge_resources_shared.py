@@ -36,6 +36,7 @@ from .bridge_resources_catalog import (
     copy_dir,
     remove_tree,
     safe_member_path,
+    staging_dir,
     tree_content_sha256,
     verified_copy,
 )
@@ -43,7 +44,8 @@ from .bridge_resources_catalog import (
 __all__ = [
     "INDEX_NAME", "TRUST_PREFIX", "SharedEntry", "SharedIndex", "SharedSyncResult", "LoadableShared",
     "shared_root", "main_name", "write_copy", "read_shared_index", "write_shared_index", "sync_shared",
-    "purge_shared", "trust_state", "shared_algorithm_name", "plan_shared",
+    "purge_shared", "trust_state", "shared_algorithm_name", "shared_resource_id", "plan_shared",
+    "linked_in_processing", "MINE_GROUP_ID",
 ]
 
 INDEX_NAME = "index.json"
@@ -57,6 +59,8 @@ REASONS = ("", "hash", "unsafe", "vanished", "altered", "offline_missing")
 
 _MAIN = {"script": "script.py", "model": "model.model3"}
 _SLUG_RE = re.compile(r"[^a-z0-9_]")
+_SHARED_NAME_RE = re.compile(r"r([0-9a-f]{32})_")
+MINE_GROUP_ID = "bridge_mine"
 
 
 def shared_root(profile_dir) -> Path:
@@ -106,7 +110,7 @@ def write_copy(root: Path, resource_id: str, fetched) -> Path:
     if existing is not None:
         return existing
     target = copy_dir(root, resource_id, sha)
-    staging = root / STAGING / f"{resource_id}-{sha[:12]}-{uuid.uuid4().hex}"
+    staging = staging_dir(root)
     try:
         staging.mkdir(parents=True, exist_ok=True)
         for rel, data in files:
@@ -343,22 +347,90 @@ def shared_algorithm_name(resource_id: str, name: str) -> str:
     return "r" + uuid.UUID(str(resource_id)).hex + "_" + slug
 
 
+def shared_resource_id(algorithm_name: str) -> Optional[str]:
+    """Identifiant de la ressource d'un algorithme partagé
+    (``r<uuid>_<slug>``, cf. ``shared_algorithm_name``), ou None."""
+    match = _SHARED_NAME_RE.match(algorithm_name or "")
+    return str(uuid.UUID(match.group(1))) if match else None
+
+
 @dataclass(frozen=True)
 class LoadableShared:
     entry: SharedEntry
     path: Path
     kind: str
+    group_id: str = MINE_GROUP_ID   # groupe Processing : « bridge_<collection> » ou « bridge_mine »
+    group_name: str = ""            # nom de la collection ("" : mes ressources hors collection)
 
 
-def plan_shared(index: Optional[SharedIndex], root: Path, accepted: Callable[[str], Optional[str]]):
+def _group_of(index: SharedIndex, resource_id: str) -> tuple:
+    """(groupId, nom) Processing d'une ressource : la première de ses
+    collections visibles par nom (casse ignorée, puis id) où elle est montrée
+    (item opérant ou à moi), sinon « mes ressources hors collection »."""
+    shown = {i.collection_id for i in index.items
+             if i.resource_id == resource_id and (i.operant or i.is_mine)}
+    names = sorted(((c.name or "").casefold(), c.id, c.name or "") for c in index.collections if c.id in shown)
+    if not names:
+        return MINE_GROUP_ID, ""
+    _key, collection_id, name = names[0]
+    return "bridge_" + collection_id.replace("-", ""), name
+
+
+def _norm_path(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _inside(path: str, folders) -> bool:
+    target = _norm_path(path)
+    for folder in folders or ():
+        if not folder:
+            continue
+        base = _norm_path(folder)
+        try:
+            if os.path.commonpath([target, base]) == base:
+                return True
+        except ValueError:     # autre lecteur (Windows)
+            continue
+    return False
+
+
+def linked_in_processing(index: Optional[SharedIndex], linked_path: Callable[[str], Optional[str]],
+                         script_folders, model_folders) -> frozenset:
+    """Ressources dont JE suis l'auteur et dont la source liée sur ce poste
+    (``links.json``) existe dans un dossier de scripts (ou de modèles)
+    Processing : Processing la charge déjà (``script:`` / ``model:``), la
+    copie Constructel ferait doublon (décision du 07/12). Une source hors de
+    ces dossiers, disparue, ou une ressource d'autrui n'est jamais écartée."""
+    if index is None:
+        return frozenset()
+    skipped = set()
+    for entry in index.entries:
+        row = entry.row
+        if not row.is_owner:
+            continue
+        try:
+            path = linked_path(row.id)
+        except Exception:  # noqa: BLE001 -- lien illisible : rien d'écarté
+            path = None
+        if not path or not os.path.isfile(path):
+            continue
+        folders = model_folders if row.kind == "model" else script_folders
+        if _inside(path, folders):
+            skipped.add(row.id)
+    return frozenset(skipped)
+
+
+def plan_shared(index: Optional[SharedIndex], root: Path, accepted: Callable[[str], Optional[str]],
+                skip: frozenset = frozenset()):
     """(chargeables, identifiants à approuver, ``{id: "altered"}``) : modèles et
     scripts de confiance dont la copie vérifie encore ; un script en attente
-    d'accord n'est jamais chargeable."""
+    d'accord n'est jamais chargeable. *skip* : ressources dont la source est
+    déjà chargée par Processing (``linked_in_processing``), jamais chargées."""
     loadable, pending, altered = [], set(), {}
     if index is None:
         return loadable, frozenset(), altered
     for entry in index.entries:
-        if entry.state != STATE_OK or not entry.local_sha:
+        if entry.state != STATE_OK or not entry.local_sha or entry.row.id in skip:
             continue
         path = verified_copy(root, entry.row.id, entry.local_sha)
         if path is None:
@@ -371,5 +443,6 @@ def plan_shared(index: Optional[SharedIndex], root: Path, accepted: Callable[[st
         if trust_state(entry, accepted_sha) != "trusted":
             pending.add(entry.row.id)
             continue
-        loadable.append(LoadableShared(entry, path, entry.row.kind))
+        group_id, group_name = _group_of(index, entry.row.id)
+        loadable.append(LoadableShared(entry, path, entry.row.kind, group_id, group_name))
     return loadable, frozenset(pending), altered

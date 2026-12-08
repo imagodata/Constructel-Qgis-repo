@@ -1009,8 +1009,9 @@ def _ping_session(conn) -> bool:
 class ConstructelBridgePlugin:
     """Plugin QGIS — point d'entree."""
 
-    # 2.4 : le projet QGIS ouvert est transmis au dock Ressources (sa collection
-    # rattachee remonte en tete) a chaque changement, ou qu'il soit fait.
+    # 2.4 : projet QGIS ouvert (None tant qu'aucun n'a ete ouvert, meme sans
+    # passer par __init__). 2.4.2 : plus transmis au panneau Ressources, le
+    # dock qui rangeait sa collection en tete est retire.
     @property
     def _opened_qgis_project(self):
         return self.__dict__.get("_opened_qgis_project_value")
@@ -1018,12 +1019,6 @@ class ConstructelBridgePlugin:
     @_opened_qgis_project.setter
     def _opened_qgis_project(self, value):
         self.__dict__["_opened_qgis_project_value"] = value
-        resources = self.__dict__.get("_resources")
-        if resources is not None:
-            try:
-                resources.set_opened_qgis_project(getattr(value, "name", None) if value is not None else None)
-            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
-                self._log(f"Panneau Ressources : projet QGIS ouvert non transmis ({exc})", Qgis.MessageLevel.Warning)
 
     def __init__(self, iface: QgisInterface):
         self.iface = iface
@@ -1101,7 +1096,7 @@ class ConstructelBridgePlugin:
         self._wizard_new_user = False   # premier setup : assistant pour un nouvel utilisateur
         self._home_dialog = None        # fenetre d'accueil ouverte (une seule a la fois)
         self._identity_refresh_pending = False   # assistant avec profil pas encore relu
-        # 2.3 : panneau Ressources (dock + fournisseur Processing « Constructel ») ;
+        # 2.3 : fournisseur Processing « Constructel » et sous-menu Ressources (2.4.2 : sans dock) ;
         # None si son installation a echoue (le Bridge demarre quand meme).
         self._resources = None
         self._resources_action = None
@@ -1318,9 +1313,10 @@ class ConstructelBridgePlugin:
         self._schedule_startup_connection()
 
     def _install_resources(self, plugin_icon, before_action) -> None:
-        """Dock « Ressources Constructel » et fournisseur Processing
-        « Constructel » (lot 2). Une erreur est journalisee : le Bridge
-        demarre sans le panneau."""
+        """Fournisseur Processing « Constructel » (lot 2) et sous-menu
+        « Ressources Constructel » (2.4.2 : plus de dock ni de bouton de barre
+        d'outils ; menu Base de donnees > Constructel Bridge et menu deroulant
+        du Bridge). Une erreur est journalisee : le Bridge demarre sans."""
         self._resources = None
         self._resources_action = None
         controller = None
@@ -1343,7 +1339,6 @@ class ConstructelBridgePlugin:
         try:
             self.iface.addPluginToDatabaseMenu("Constructel Bridge", action)
             self._toolbar_menu.insertAction(before_action, action)
-            self.iface.addToolBarIcon(action)
         except Exception as exc:  # noqa: BLE001
             self._log(f"Panneau Ressources : entree de menu non posee ({exc})", Qgis.MessageLevel.Warning)
 
@@ -1351,12 +1346,10 @@ class ConstructelBridgePlugin:
         controller, self._resources = self._resources, None
         action, self._resources_action = self._resources_action, None
         if action is not None:
-            for remove in (lambda: self.iface.removeToolBarIcon(action),
-                           lambda: self.iface.removePluginDatabaseMenu("Constructel Bridge", action)):
-                try:
-                    remove()
-                except Exception:  # noqa: BLE001
-                    pass
+            try:
+                self.iface.removePluginDatabaseMenu("Constructel Bridge", action)
+            except Exception:  # noqa: BLE001
+                pass
         if controller is not None:
             try:
                 controller.unload()
@@ -1392,7 +1385,7 @@ class ConstructelBridgePlugin:
         self._attach_collections_to_resources(self._collections)
 
     def _attach_collections_to_resources(self, controller) -> None:
-        """2.4 : le dock Ressources lit les collections et recupere les
+        """2.4 : les ressources suivent les collections et recuperent les
         contenus partages (versions changees seulement) par ``_db_read``."""
         resources = self._resources
         if resources is None:
@@ -1427,7 +1420,9 @@ class ConstructelBridgePlugin:
             eligible=ctl.eligible, choice=ctl.choice, add=ctl.publish, update=ctl.publish,
             new=ctl.new_collection, manage=ctl.manage,
             log=lambda message: self._log(message, Qgis.MessageLevel.Warning),
-            error=self._collections_error)
+            error=self._collections_error,
+            owned=ctl.owned_resource, shared=ctl.shared_resource, delete=ctl.delete_resource,
+            add_existing=ctl.add_existing, shared_collection=ctl.shared_collection)
 
     def _collections_error(self, message: str) -> None:
         try:
@@ -2405,6 +2400,13 @@ class ConstructelBridgePlugin:
         ]
         for action, key in zip(self._actions, keys):
             action.setText(tr(key))
+        # 2.4.2 : sous-menu « Ressources Constructel » (titre et entrees)
+        resources = getattr(self, "_resources", None)
+        if resources is not None:
+            try:
+                resources.retranslate()
+            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+                self._log(f"Panneau Ressources : libelles non traduits ({exc})", Qgis.MessageLevel.Warning)
         self._update_mode_indicator()
         # M14 : le bandeau de repli suit la langue (il est re-poste).
         self._show_banner()
@@ -2938,7 +2940,7 @@ class ConstructelBridgePlugin:
         if self._resources is not None:
             try:
                 self._resources.set_identity(self._resources_identity())
-                # 2.4 : la lecture du dock relit d'abord les collections
+                # 2.4 : la lecture des ressources relit d'abord les collections
                 synced = bool(self._resources.request_sync("connect")) and self._collections is not None
             except Exception as exc:  # noqa: BLE001 -- jamais bloquant
                 self._log(f"Panneau Ressources : identite non appliquee ({exc})", Qgis.MessageLevel.Warning)

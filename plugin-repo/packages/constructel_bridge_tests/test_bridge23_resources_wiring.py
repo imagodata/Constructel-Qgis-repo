@@ -1,6 +1,7 @@
-"""Bridge 2.3 (panneau Ressources, lot 2) : contrôleur du dock (QgsTask de
-synchronisation, fournisseur, purge, identité) et câblage dans bridge_plugin
-(menu, barre d'outils, connexion, unload)."""
+"""Bridge 2.3 (panneau Ressources, lot 2) : contrôleur des ressources (QgsTask
+de synchronisation, fournisseur, purge, identité) et câblage dans
+bridge_plugin (menu, connexion, unload). 2.4.2 : le dock est retiré, l'état
+est lu sur le sous-menu « Ressources Constructel » et au journal."""
 from __future__ import annotations
 
 import importlib
@@ -21,7 +22,6 @@ from constructel_bridge_tests.fakes_widgets import (
     _Combo,
     _Completer,
     _Dialog,
-    _Dock,
     _Edit,
     _GroupBox,
     _Item,
@@ -48,7 +48,7 @@ SCRIPT_B = SCRIPT.replace("geocode_asbuilt_depth", "layers_to_atlas")
 FILES_A = {"processing/geocode_asbuilt_depth.py": SCRIPT, "README.txt": "a"}
 FILES_A2 = {"processing/geocode_asbuilt_depth.py": SCRIPT + "\n# 1.6\n", "README.txt": "a"}
 FILES_B = {"processing/layers_to_atlas.py": SCRIPT_B}
-RESOURCE_MODULES = ("bridge_resources", "bridge_resources_dock", "bridge_resources_provider",
+RESOURCE_MODULES = ("bridge_resources", "bridge_resources_trust", "bridge_resources_provider",
                     "bridge_people_picker", "bridge_qgis_dialogs")
 
 
@@ -98,7 +98,7 @@ def _patch_widgets(monkeypatch):
 
     for name, fake in (("QPushButton", _Button), ("QComboBox", _Combo), ("QCompleter", _Completer),
                        ("QGroupBox", _GroupBox), ("QRadioButton", _CheckBox), ("QCheckBox", _CheckBox),
-                       ("QWidget", _W), ("QDockWidget", _Dock), ("QLabel", _Label), ("QToolButton", _ToolButton),
+                       ("QWidget", _W), ("QLabel", _Label), ("QToolButton", _ToolButton),
                        ("QMenu", _Menu), ("QLineEdit", _Edit), ("QTreeWidget", _ItemTree),
                        ("QTreeWidgetItem", _Item), ("QVBoxLayout", _Layout), ("QHBoxLayout", _Layout),
                        ("QFormLayout", _Layout), ("QPlainTextEdit", _PlainText), ("QListWidget", _ListWidget),
@@ -125,28 +125,37 @@ def res(bp18, monkeypatch):
 class MessageBar:
     def __init__(self):
         self.warnings = []
+        self.infos = []
+        self.successes = []
 
     def pushWarning(self, title, text):
         self.warnings.append((title, text))
 
+    def pushInfo(self, title, text):
+        self.infos.append((title, text))
+
+    def pushSuccess(self, title, text):
+        self.successes.append((title, text))
+
 
 class Iface:
     def __init__(self):
-        self.docks = []
-        self.removed_docks = []
         self.bar = MessageBar()
+        self.logs_opened = 0
 
     def mainWindow(self):
         return None
 
-    def addDockWidget(self, area, dock):
-        self.docks.append((area, dock))
-
-    def removeDockWidget(self, dock):
-        self.removed_docks.append(dock)
-
     def messageBar(self):
         return self.bar
+
+    def openMessageLog(self):
+        self.logs_opened += 1
+
+
+def status_of(controller) -> str:
+    """Première ligne (grisée) du sous-menu : état de la lecture."""
+    return controller._menu_actions["status"].text
 
 
 class Clock:
@@ -199,17 +208,20 @@ def prepare_copy(tmp_path, files=FILES_A, entry_id="geo", version="1.5.0", proje
 def test_install_sans_index_ni_reseau_sans_erreur(ctl, res):
     action = ctl.install()
     assert registry().providerById("constructel") is ctl._provider and ctl._provider.algorithms() == []
-    assert ctl._dock._status.text() == res.tr("res.status_never")
-    assert action is ctl._dock.toggleViewAction() and action.text == res.tr("menu.resources")
-    assert ctl.iface.docks and ctl.iface.docks[0][1] is ctl._dock
+    assert status_of(ctl) == res.tr("res.status_never")
+    assert action is ctl._menu.menuAction() and action.text == res.tr("menu.resources")
+    assert [a.text for a in ctl._menu.actions] == [
+        res.tr("res.status_never"), res.tr("res.menu_refresh"), res.tr("res.menu_review"), res.tr("menu.coll_new"),
+        res.tr("menu.coll_manage"), res.tr("res.add_file"), res.tr("res.menu_log")]
+    assert not ctl._menu_actions["status"].isEnabled() and not ctl._menu_actions["review"].isEnabled()
+    assert not ctl._menu_actions["manage"].isEnabled()   # sans collections
 
 
 def test_install_charge_la_copie_locale_hors_connexion(ctl, tmp_path):
     prepare_copy(tmp_path)
     ctl.install()
     assert [a.name() for a in ctl._provider.algorithms()] == ["geocode_asbuilt_depth"]
-    rows = ctl._dock._tree.topLevelItem(0)
-    assert rows.childCount() == 1
+    assert [r.name for r in ctl._rows()] == ["geo"]
 
 
 def test_lecture_puis_rafraichissement_puis_purge(ctl, res, tmp_path, monkeypatch):
@@ -226,7 +238,8 @@ def test_lecture_puis_rafraichissement_puis_purge(ctl, res, tmp_path, monkeypatc
     assert ctl.request_sync("refresh") is True
     assert order == ["refreshAlgorithms", "purge"]
     assert not (root / "geo" / SHA_A[:16]).exists() and (root / "geo" / SHA_A2[:16]).exists()
-    assert ctl._dock._refresh.isEnabled() and ctl._dock._status.text().startswith(res.tr("res.status_read", date="")[:5])
+    assert ctl._menu_actions["refresh"].isEnabled()
+    assert status_of(ctl).startswith(res.tr("res.status_read", date="")[:5])
 
 
 def test_lecture_hors_connexion_rendue_sans_boite(ctl, res, tmp_path, monkeypatch):
@@ -234,7 +247,7 @@ def test_lecture_hors_connexion_rendue_sans_boite(ctl, res, tmp_path, monkeypatc
     ctl.install()
     monkeypatch.setattr(diag, "fetch_bytes", FakeFetch({}))
     assert ctl.request_sync("refresh") is True
-    assert ctl._dock._status.text() == res.tr("res.status_offline", date="01/12 14:32")
+    assert status_of(ctl) == res.tr("res.status_offline", date="01/12 14:32")
     assert [a.name() for a in ctl._provider.algorithms()] == ["geocode_asbuilt_depth"]
     assert ctl.iface.bar.warnings == []
 
@@ -246,30 +259,27 @@ def test_exception_de_la_tache_rendue_hors_connexion(res, tmp_path, monkeypatch)
                                          run_task=lambda fn, done: done(RuntimeError("boum"), None))
     controller.install()
     assert controller.request_sync("connect") is True
-    assert controller._dock._status.text() == res.tr("res.status_offline", date="01/12 14:32")
+    assert status_of(controller) == res.tr("res.status_offline", date="01/12 14:32")
     assert any("boum" in line for line in logs)
     controller.unload()
 
 
-def test_anti_rebond_a_l_ouverture_du_dock(ctl, monkeypatch):
-    monkeypatch.setattr(diag, "fetch_bytes", FakeFetch({}))
-    ctl.install()
-    assert ctl.request_sync("shown") is True
-    ctl.clock.t += 30
-    assert ctl.request_sync("shown") is False
-    assert ctl.request_sync("refresh") is True
-    ctl.clock.t += 61
-    assert ctl.request_sync("shown") is True
-
-
-def test_ouverture_du_dock_declenche_une_lecture(ctl, monkeypatch):
+def test_actualiser_les_ressources_lit_le_catalogue(ctl, monkeypatch):
+    # 2.4.2 : « Actualiser les ressources » remplace ⟳ et l'ouverture du dock ;
+    # ouvrir le sous-menu ne lit rien.
     fetch = FakeFetch({})
     monkeypatch.setattr(diag, "fetch_bytes", fetch)
     ctl.install()
-    ctl._dock.visibilityChanged.emit(False)
+    ctl._menu.aboutToShow.emit()
     assert fetch.urls == []
-    ctl._dock.visibilityChanged.emit(True)
+    ctl._menu_actions["refresh"].triggered.emit(False)
     assert fetch.urls == [BASE + "metadata.ini"]
+
+
+def test_journal_des_ressources_ouvre_le_journal_de_qgis(ctl):
+    ctl.install()
+    ctl._menu_actions["log"].triggered.emit(False)
+    assert ctl.iface.logs_opened == 1
 
 
 def test_une_seule_lecture_a_la_fois(res, tmp_path, monkeypatch):
@@ -295,7 +305,7 @@ def test_une_seule_lecture_a_la_fois(res, tmp_path, monkeypatch):
                                          run_task=never)
     controller.install()
     assert controller.request_sync("refresh") is True
-    assert not controller._dock._refresh.isEnabled()
+    assert not controller._menu_actions["refresh"].isEnabled()
     assert controller.request_sync("refresh") is False and controller.request_sync("connect") is False
     controller.unload()
     assert pending[0][0].cancelled
@@ -307,72 +317,15 @@ def test_set_identity_recharge_fournisseur_sans_reseau(ctl, tmp_path):
     ctl.install()
     assert [a.name() for a in ctl._provider.algorithms()] == ["geocode_asbuilt_depth"]
     ctl.set_identity(frozenset())
-    assert ctl._provider.algorithms() == [] and ctl._dock._tree.topLevelItemCount() == 0
+    assert ctl._provider.algorithms() == [] and ctl._rows() == []
     ctl.set_identity(frozenset({"GOFIBER"}))
     assert [a.name() for a in ctl._provider.algorithms()] == ["geocode_asbuilt_depth"]
     ctl.set_identity(None)
     assert [a.name() for a in ctl._provider.algorithms()] == ["geocode_asbuilt_depth"]
-    assert ctl._dock._tree.topLevelItem(0).childCount() == 1
+    assert len(ctl._rows()) == 1
 
 
-def _model_row(res, alg_id):
-    from constructel_bridge import bridge_resources_model as rm
-
-    return rm.ResourceRow(key="catalogue:m", kind="model", name="M", detail="1", state="ok", reason="",
-                          kept_version="", duplicate_of=(), algorithm_ids=(alg_id,), algorithm_names=("M",),
-                          description="", source_id="m", sha256="a" * 64, path="")
-
-
-def test_modele_avec_algorithme_absent_message_clair(ctl, res, tmp_path, monkeypatch):
-    model = '{"name": "controle", "children": ["constructel:absent", "native:buffer"]}'
-    prepare_copy(tmp_path, files={"models/m.model3": model}, entry_id="m")
-    ctl.install()
-    executed = []
-    fake_processing = type(sys)("processing")
-    fake_processing.execAlgorithmDialog = lambda alg_id, *a: executed.append(alg_id)
-    monkeypatch.setitem(sys.modules, "processing", fake_processing)
-    ctl.run(_model_row(res, "constructel:controle"), "constructel:controle")
-    assert executed == []
-    (title, text), = ctl.iface.bar.warnings
-    assert "constructel:absent" in text and "native:buffer" in text
-
-
-def test_executer_appelle_le_dialogue_processing(ctl, res, tmp_path, monkeypatch):
-    prepare_copy(tmp_path)
-    ctl.install()
-    executed = []
-    fake_processing = type(sys)("processing")
-    fake_processing.execAlgorithmDialog = lambda alg_id, *a: executed.append(alg_id)
-    monkeypatch.setitem(sys.modules, "processing", fake_processing)
-    ctl.run(_model_row(res, "constructel:geocode_asbuilt_depth"), "constructel:geocode_asbuilt_depth")
-    assert executed == ["constructel:geocode_asbuilt_depth"] and ctl.iface.bar.warnings == []
-
-
-def test_processing_absent_message_clair(ctl, res, tmp_path, monkeypatch):
-    prepare_copy(tmp_path)
-    ctl.install()
-    monkeypatch.setitem(sys.modules, "processing", None)   # import processing -> ImportError
-    ctl.run(_model_row(res, "constructel:geocode_asbuilt_depth"), "constructel:geocode_asbuilt_depth")
-    assert ctl.iface.bar.warnings[0][1] == res.tr("res.processing_unavailable")
-
-
-def test_details_ouvre_le_dialogue(ctl, res, monkeypatch):
-    ctl.install()
-    opened = []
-
-    class Dialog:
-        def __init__(self, parent, row):
-            opened.append(row.source_id)
-
-        def exec(self):
-            return 0
-
-    monkeypatch.setattr(res, "ResourceDetailsDialog", Dialog)
-    ctl.details(_model_row(res, "constructel:x"))
-    assert opened == ["m"]
-
-
-def test_doublon_resource_sharing_detecte_dans_le_registre(ctl, tmp_path):
+def test_doublon_resource_sharing_detecte_dans_le_registre(ctl, tmp_path, monkeypatch):
     from qgis.core import QgsProcessingAlgorithm, QgsProcessingProvider
 
     class Script(QgsProcessingAlgorithm):
@@ -388,9 +341,17 @@ def test_doublon_resource_sharing_detecte_dans_le_registre(ctl, tmp_path):
 
     registry().addProvider(Scripts())
     prepare_copy(tmp_path)
+    logs = []
+    ctl._log = logs.append
     ctl.install()
-    item = ctl._dock._tree.topLevelItem(0).child(0)
-    assert "script:geocode_asbuilt_depth" in item.toolTip(0)
+    (row,) = ctl._rows()
+    assert row.duplicate_of == ("script:geocode_asbuilt_depth",)
+    # 2.4.2 : le doublon va au journal après une lecture, une seule fois
+    monkeypatch.setattr(diag, "fetch_bytes", FakeFetch({}))
+    ctl.request_sync("refresh")
+    ctl.request_sync("refresh")
+    hints = [line for line in logs if "script:geocode_asbuilt_depth" in line]
+    assert len(hints) == 1 and hints[0].startswith("Ressources : geo : ")
 
 
 # --- Câblage dans bridge_plugin ----------------------------------------------------------
@@ -409,13 +370,12 @@ def _plugin(bp18, monkeypatch, tmp_path):
     iface.removePluginDatabaseMenu = lambda name, action: removed_menus.append(action)
     iface.addToolBarIcon = lambda action: icons.append(action)
     iface.removeToolBarIcon = lambda action: removed_icons.append(action)
-    docks, removed_docks = [], []
+    docks = []
     iface.addDockWidget = lambda area, dock: docks.append(dock)
-    iface.removeDockWidget = lambda dock: removed_docks.append(dock)
     _install_psycopg2(monkeypatch, [None], _FakeCursor())
     plugin = bp18.ConstructelBridgePlugin(iface)
     plugin.test_log = dict(menus=menus, icons=icons, removed_icons=removed_icons, removed_menus=removed_menus,
-                           docks=docks, removed_docks=removed_docks)
+                           docks=docks)
     return plugin
 
 
@@ -424,19 +384,23 @@ def _text(action):
     return text() if callable(text) else text
 
 
-def test_init_gui_et_unload_cablent_le_dock_et_le_fournisseur(bp18, monkeypatch, tmp_path):
+def test_init_gui_et_unload_cablent_le_sous_menu_et_le_fournisseur(bp18, monkeypatch, tmp_path):
+    # 2.4.2 : sous-menu « Ressources Constructel » dans le menu du Bridge, sans
+    # dock ni bouton de barre d'outils.
     plugin = _plugin(bp18, monkeypatch, tmp_path)
     plugin.initGui()
     log = plugin.test_log
     assert plugin._resources is not None
-    assert bp18.tr("menu.resources") in [_text(a) for a in log["menus"]]
-    assert log["icons"] == [plugin._resources_action]
+    action = plugin._resources_action
+    assert action in log["menus"] and _text(action) == bp18.tr("menu.resources")
+    assert action is plugin._resources._menu.menuAction()
+    assert log["icons"].count(action) == 0 and log["docks"] == []
     assert registry().providerById("constructel") is not None
-    dock = plugin._resources._dock
+    menu = plugin._resources._menu
     plugin.unload()
-    assert registry().providerById("constructel") is None and log["removed_docks"] == [dock]
-    assert plugin._resources is None and log["removed_icons"].count(plugin._resources_action) == 1 or \
-        plugin._resources_action is None
+    assert registry().providerById("constructel") is None and menu.deleted
+    assert plugin._resources is None and plugin._resources_action is None
+    assert log["removed_menus"].count(action) == 1
 
 
 def test_echec_du_lot_ne_bloque_pas_le_demarrage(bp18, monkeypatch, tmp_path):
@@ -550,23 +514,12 @@ def test_collection_hors_plage_qgis_non_chargee(ctl, tmp_path, monkeypatch):
     cat.extract_verified(make_zip(FILES_A), entry, root)
     cat.write_index(root, cat.CatalogueIndex("2026-12-01T14:32:00+01:00", BASE,
                                              (cat.IndexEntry(entry, cat.STATE_OK, "", SHA_A, "1.5.0"),)))
+    logs = []
+    ctl._log = logs.append
     ctl.install()
     assert ctl._provider.algorithms() == []
-    item = ctl._dock._tree.topLevelItem(0).child(0)
-    assert "3.44" in item.text(2)
-
-
-def test_dock_cache_meme_si_qgis_l_affiche_en_l_ajoutant(res, tmp_path, monkeypatch):
-    # Revue finale I4 : QgisApp::addDockWidget appelle show() ; le dock reste caché à l'installation.
-    monkeypatch.setattr(diag, "fetch_bytes", boom)
-
-    class ShowingIface(Iface):
-        def addDockWidget(self, area, dock):
-            super().addDockWidget(area, dock)
-            dock.show()
-
-    controller = res.ResourcesController(ShowingIface(), str(tmp_path), None, lambda m: None, clock=Clock(),
-                                         run_task=sync_run)
-    controller.install()
-    assert controller._dock.hidden is True
-    controller.unload()
+    (row,) = ctl._rows()
+    assert (row.state, row.reason) == ("unavailable", "qgis_version") and "3.44" in row.required_qgis
+    monkeypatch.setattr(diag, "fetch_bytes", FakeFetch({}))
+    ctl.request_sync("refresh")
+    assert any("3.44" in line and line.startswith("Ressources : geo : ") for line in logs)
