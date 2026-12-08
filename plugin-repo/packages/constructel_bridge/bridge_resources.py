@@ -84,6 +84,7 @@ from .i18n import tr
 
 RESOURCE_SHARING_PLUGIN = "qgis_resource_sharing"
 BAR_TITLE = "Constructel Bridge"
+LOG_TAB = "Constructel Bridge"   # onglet du journal des messages (TAG de bridge_plugin)
 MENU_KEYS = ("status", "refresh", "review", "new_collection", "manage", "publish_file", "log")
 
 # Tâches en cours, gardées jusqu'à leur fin (le wrapper Python d'une QgsTask
@@ -393,7 +394,7 @@ class ResourcesController:
             elif key == "review":
                 self.review_pending()
             elif key == "log":
-                self._iface.openMessageLog()
+                self._open_log()
             elif key in ("new_collection", "manage", "publish_file"):
                 controller = self._collections
                 if controller is None:
@@ -406,6 +407,15 @@ class ResourcesController:
                     controller.publish_file()
         except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
             self._log(f"Ressources : entrée {key} en échec ({exc})")
+
+    def _open_log(self) -> None:
+        """Panneau des journaux, sur l'onglet « Constructel Bridge » quand
+        ``openMessageLog`` accepte un nom d'onglet ; sinon sans argument
+        (l'onglet affiché est alors celui que QGIS choisit)."""
+        try:
+            self._iface.openMessageLog(LOG_TAB)
+        except TypeError:   # QGIS sans paramètre tabName (sip : arguments inattendus)
+            self._iface.openMessageLog()
 
     # -- lecture du catalogue ------------------------------------------------------------
 

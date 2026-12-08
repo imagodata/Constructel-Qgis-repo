@@ -193,3 +193,24 @@ def test_annonce_non_affichee_retentee_a_la_lecture_suivante(ctl):
     ctl._iface.bar = good
     sync(ctl, sync_pending)
     assert ctl_tr("res.pending_notice", count=1) in notices(ctl)
+
+
+# -- point 5 : « Journal des ressources » ouvre l'onglet du Bridge si l'API le permet ----------
+
+def test_journal_ouvre_l_onglet_constructel_bridge(ctl):
+    opened = []
+    ctl._iface.openMessageLog = lambda tabName="": opened.append(tabName)   # noqa: N803 -- API QGIS
+    ctl._menu_actions["log"].triggered.emit(False)
+    assert opened == ["Constructel Bridge"]
+
+
+def test_journal_sans_argument_d_onglet_repli(ctl):
+    opened = []
+
+    def old_api():                                       # QGIS sans paramètre tabName : TypeError de sip
+        opened.append("")
+
+    ctl._iface.openMessageLog = old_api
+    ctl.logs.clear()
+    ctl._menu_actions["log"].triggered.emit(False)
+    assert opened == [""] and ctl.logs == []
