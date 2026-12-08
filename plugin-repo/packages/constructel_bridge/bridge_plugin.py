@@ -1422,7 +1422,7 @@ class ConstructelBridgePlugin:
             log=lambda message: self._log(message, Qgis.MessageLevel.Warning),
             error=self._collections_error,
             owned=ctl.owned_resource, shared=ctl.shared_resource, delete=ctl.delete_resource,
-            add_existing=ctl.add_existing)
+            add_existing=ctl.add_existing, shared_collection=ctl.shared_collection)
 
     def _collections_error(self, message: str) -> None:
         try:

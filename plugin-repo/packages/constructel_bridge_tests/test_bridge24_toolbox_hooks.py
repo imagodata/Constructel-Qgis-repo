@@ -195,7 +195,7 @@ def handlers(th):
             new=kw.get("new", lambda src: calls.append(("new", src))),
             manage=manage, log=lambda m: calls.append(("log", m)), error=lambda m: calls.append(("error", m)),
             owned=kw.get("owned"), shared=kw.get("shared"), delete=kw.get("delete"),
-            add_existing=kw.get("add_existing"))
+            add_existing=kw.get("add_existing"), shared_collection=kw.get("shared_collection"))
 
     make.calls = calls
     th.test_scripts["export_b1"] = "/w/scripts/export_b1.py"
@@ -449,3 +449,17 @@ def test_ajouter_a_une_autre_collection_sans_gestionnaire_masquee(toolbox_cpp, h
     th.ToolboxHooks().install(handlers(owned=lambda *a: SHARED_ID, shared=lambda name: SHARED_ID))
     assert th.tr("menu.coll_add_other") not in toolbox_cpp.menu_for("constructel", SHARED_NAME)
 
+
+# -- 2.4.2 (revue) : « Gérer » depuis une ressource partagée présélectionne sa collection -------
+
+@pytest.mark.parametrize("fixture", ["toolbox_py", "toolbox_cpp"])
+def test_gerer_depuis_une_ressource_partagee_preselectionne_sa_collection(fixture, request, handlers, th):
+    tb = request.getfixturevalue(fixture)
+    opened = []
+    th.ToolboxHooks().install(handlers(
+        manage=lambda collection_id=None: opened.append(collection_id),
+        shared=lambda name: SHARED_ID if name == SHARED_NAME else None,
+        shared_collection=lambda name: "c1" if name == SHARED_NAME else None))
+    assert tb.execute("constructel", SHARED_NAME, th.tr("menu.coll_manage"))
+    assert tb.execute("script", "export_b1", th.tr("menu.coll_manage"))
+    assert opened == ["c1", None]

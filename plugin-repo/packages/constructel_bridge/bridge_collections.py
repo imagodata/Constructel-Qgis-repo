@@ -283,6 +283,21 @@ class CollectionsController:
             return None
         return resource_id if any(r.id == resource_id for r in snapshot.resources) else None
 
+    def shared_collection(self, algorithm_name: str) -> Optional[str]:
+        """2.4.2 (revue) : collection où l'algorithme ``constructel:r<uuid>_…``
+        est rangé dans Processing (même règle que son groupe : première par
+        nom, casse ignorée, puis id, parmi celles où l'item est opérant ou à
+        moi), pour présélectionner « Gérer les collections Bridge… ».
+        Instantané en mémoire, aucune requête ; None si inconnue."""
+        resource_id = self.shared_resource(algorithm_name)
+        snapshot = self.snapshot
+        if resource_id is None or snapshot is None:
+            return None
+        shown = {i.collection_id for i in snapshot.items
+                 if i.resource_id == resource_id and (i.operant or i.is_mine)}
+        names = sorted(((c.name or "").casefold(), c.id) for c in snapshot.collections if c.id in shown)
+        return names[0][1] if names else None
+
     def owned_resource(self, provider_id: str, algorithm_name: str,
                        source: Optional[PublishSource]) -> Optional[str]:
         """2.4.2 : identifiant de MA ressource publiée pour un algorithme de la

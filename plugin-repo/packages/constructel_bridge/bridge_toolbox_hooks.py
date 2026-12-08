@@ -20,7 +20,7 @@ le menu de QGIS : l'entrée est masquée et le détail va au journal.
 que j'ai publiée, qu'elle soit vue par sa source (``script:`` / ``model:``)
 ou par sa copie partagée (``constructel:r<uuid>_…``) ; « Gérer les
 collections Bridge… » aussi sur une ressource partagée du fournisseur
-Constructel ; « Ajouter à une autre collection Bridge… » sur MA ressource
+Constructel, sa collection présélectionnée ; « Ajouter à une autre collection Bridge… » sur MA ressource
 partagée (``add_existing`` : aucune nouvelle version, rien à réapprouver ;
 le dock était son seul appelant). Résolution sur l'instantané en mémoire
 (``handlers.owned`` / ``handlers.shared``), sans requête.
@@ -66,6 +66,8 @@ class ToolboxHandlers:
     delete: Optional[Callable[[str], object]] = None
     # 2.4.2 (revue) : ajout de MA ressource partagée à une autre collection, sans republier
     add_existing: Optional[Callable[[str], object]] = None
+    # 2.4.2 (revue) : collection d'un algorithme ``constructel:`` (présélection de « Gérer »)
+    shared_collection: Optional[Callable[[str], Optional[str]]] = None
 
 
 def spec_label(spec: str) -> str:
@@ -231,7 +233,14 @@ class _Logic:
         handlers = self.handlers
         try:
             if self.spec == SPEC_MANAGE:
-                if handlers.manage is not None:
+                if handlers.manage is None:
+                    return
+                collection_id = None
+                if provider_id == SHARED_PROVIDER and handlers.shared_collection is not None:
+                    collection_id = handlers.shared_collection(algorithm_name)
+                if collection_id:
+                    handlers.manage(collection_id)
+                else:
                     handlers.manage()
                 return
             if self.spec == SPEC_DELETE:

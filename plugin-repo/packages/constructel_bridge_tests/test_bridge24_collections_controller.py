@@ -984,6 +984,27 @@ def test_ressource_partagee_visible_pour_gerer(ctl):
     assert ctl.controller.shared_resource("export_b1") is None
 
 
+def test_collection_d_une_ressource_partagee_celle_de_son_groupe_processing(ctl):
+    """Revue 2.4.2 : « Gérer les collections Bridge… » depuis un algorithme
+    constructel: présélectionne la collection où il est rangé dans Processing
+    (première par nom, item opérant ou à moi), sans requête."""
+    from constructel_bridge.bridge_resources_shared import shared_algorithm_name
+
+    ctl.snapshot_is(
+        collections=[f24.collection_row(id="c2", name="Zeta"), f24.collection_row(id="c1", name="alpha"),
+                     f24.collection_row(id="c3", name="Aaa")],
+        items=[f24.item_row(collection_id="c2", resource_id=R_OTHER, is_mine=False),
+               f24.item_row(collection_id="c1", resource_id=R_OTHER, is_mine=False),
+               f24.item_row(collection_id="c3", resource_id=R_OTHER, is_mine=False, operant=False)],
+        resources=[f24.resource_row(id=R_OTHER, name="Contrôle", is_owner=False, collection_ids=["c1", "c2", "c3"])])
+    ctl.controller.refresh()
+    calls = len(ctl.store.calls)
+    assert ctl.controller.shared_collection(shared_algorithm_name(R_OTHER, "controle")) == "c1"
+    assert ctl.controller.shared_collection("export_b1") is None
+    assert ctl.controller.shared_collection("r" + "0" * 32 + "_x") is None
+    assert len(ctl.store.calls) == calls
+
+
 def test_resolution_hors_connexion_ou_sans_instantane(ctl):
     from constructel_bridge.bridge_resources_shared import shared_algorithm_name
 

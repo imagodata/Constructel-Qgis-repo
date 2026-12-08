@@ -328,6 +328,7 @@ def test_menu_contextuel_recoit_suppression_et_resolution(plugin):
     assert handlers.delete == ctl.delete_resource and handlers.owned == ctl.owned_resource
     assert handlers.shared == ctl.shared_resource
     assert handlers.add_existing == ctl.add_existing     # revue 2.4.2 : seul appelant depuis le dock retiré
+    assert handlers.shared_collection == ctl.shared_collection   # revue 2.4.2 : présélection de « Gérer »
 
 
 def test_fetch_du_dock_connexion_indisponible_ne_signifie_pas_disparue(plugin, monkeypatch):
