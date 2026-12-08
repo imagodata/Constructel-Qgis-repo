@@ -675,23 +675,27 @@ class ResourcesController:
         """Une annonce par NOUVEL état : version à approuver (ressource,
         empreinte), visibilité élargie (collection, ressource). Une annonce
         remplace la précédente de même sorte ; un message dont l'objet a
-        disparu est retiré."""
+        disparu est retiré. Un état n'est tenu pour annoncé que si le message
+        a été affiché (barre indisponible, gestion absente : retenté à la
+        lecture suivante)."""
         self._retire_stale(rows)
         pending = {(r.resource_id, r.sha256) for r in rows if getattr(r, "trust", "") == "pending"}
         fresh = pending - self._announced_pending
-        self._announced_pending = pending
+        self._announced_pending &= pending
         if fresh:
             count = len({rid for rid, _sha in pending})
-            self._push_with_button("pending", tr("res.pending_notice", count=count), tr("res.review_button"),
-                                   self.review_pending)
+            if self._push_with_button("pending", tr("res.pending_notice", count=count), tr("res.review_button"),
+                                      self.review_pending):
+                self._announced_pending = pending
         widened = {(r.collection_id, r.resource_id) for r in rows if getattr(r, "widened", False)}
         fresh_widened = widened - self._announced_widened
-        self._announced_widened = widened
+        self._announced_widened &= widened
         if fresh_widened and self._collections is not None:
             first = sorted(fresh_widened)[0][0]
             controller = self._collections
-            self._push_with_button("widened", tr("res.widened_notice", count=len({rid for _c, rid in widened})),
-                                   tr("menu.coll_manage"), lambda: controller.manage(first))
+            if self._push_with_button("widened", tr("res.widened_notice", count=len({rid for _c, rid in widened})),
+                                      tr("menu.coll_manage"), lambda: controller.manage(first)):
+                self._announced_widened = widened
 
     def _log_states(self, rows) -> None:
         """États à signaler (version conservée, indisponible, doublon), chacun

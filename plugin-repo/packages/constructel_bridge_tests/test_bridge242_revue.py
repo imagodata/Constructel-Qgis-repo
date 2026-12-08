@@ -146,3 +146,50 @@ def test_changement_de_langue_du_plugin_retraduit_les_ressources(bp18):
     assert calls == ["resources"]
     fake._resources = None                               # ressources indisponibles : rien
     bp18.ConstructelBridgePlugin._refresh_action_labels(fake)
+
+
+# -- point 4 : état « annoncé » mémorisé seulement si l'annonce a été affichée -----------------
+
+class BrokenBar(WidgetBar):
+    def createMessage(self, title, text):
+        raise RuntimeError("barre indisponible")
+
+    def pushInfo(self, title, text):
+        raise RuntimeError("barre indisponible")
+
+
+def _widened_snapshot(widened=True):
+    c1 = f24.collection_row(id="c1", name="Outils GoFiber", my_role="contributor")
+    return f24.snapshot(collections=[c1], resources=[rrow(R1)], items=[
+        f24.item_row(collection_id="c1", resource_id=R1, is_mine=True, widened=widened)])
+
+
+def test_visibilite_elargie_sans_gestion_annoncee_quand_elle_revient(ctl):
+    controller = ctl.collections
+    ctl._collections = None                              # gestion absente : rien n'est affiché
+    ctl.collections.snapshots = [_widened_snapshot()]
+    ctl._sync_collections = lambda: ctl._apply_snapshot(ctl.collections.snapshots[-1])
+    ctl.request_sync("connect")
+    assert notices(ctl) == []
+    ctl._collections = controller
+    ctl.clock.t += 120
+    ctl.request_sync("refresh")
+    assert notices(ctl) == [ctl_tr("res.widened_notice", count=1)]
+
+
+def test_annonce_non_affichee_retentee_a_la_lecture_suivante(ctl):
+    good = ctl._iface.bar
+    ctl._iface.bar = BrokenBar()
+    ctl.collections.snapshots = [_widened_snapshot()]
+    ctl.request_sync("connect")
+    sync_pending = rrow(R2, mine=False)
+    ctl._iface.bar = good
+    ctl.collections.snapshots = [_widened_snapshot()]
+    ctl.clock.t += 120
+    ctl.request_sync("refresh")
+    assert notices(ctl) == [ctl_tr("res.widened_notice", count=1)]
+    ctl._iface.bar = BrokenBar()
+    sync(ctl, sync_pending)
+    ctl._iface.bar = good
+    sync(ctl, sync_pending)
+    assert ctl_tr("res.pending_notice", count=1) in notices(ctl)
