@@ -80,6 +80,8 @@ Simon a choisi **B** le 01/12.
 10. **Identifiants `script:<nom>` de Resource Sharing** : nouveaux identifiants dans le fournisseur Constructel, avec une aide à la migration des modèles du profil (§ 8.8).
 11. **Filtre `projets=` dans le dock ET dans la boîte à outils** (01/12, lot 2) : une collection dont `projets=` ne croise aucun projet métier de la session n'est ni affichée dans le dock ni chargée dans le fournisseur « Constructel ». Sans identité (pas de session nominative, registre des projets métier illisible) : tout est affiché et chargé. Un modèle qui appelle un algorithme ainsi retiré reçoit le message clair du § 8.5.
 12. **Dossier de la copie locale nommé par les 16 premiers caractères de l'empreinte** (01/12, lot 2) : `…/<id>/<sha256[:16]>/` (limite de 260 caractères des chemins Windows). L'empreinte complète reste dans l'index et est recalculée sur le contenu avant chaque chargement : aucune perte de sécurité.
+13. **Dock retiré** (07/12, Bridge 2.4.2 ; amende le § 8.2 et la décision 11 pour sa partie « dock ») : le dock « Ressources Constructel » fait doublon avec la boîte à outils Processing (mêmes scripts, « Exécuter » des deux côtés) ; Simon choisit « Supprimer le dock ». Processing est le seul endroit où trouver et lancer les ressources, rangées par collection (`group()` du fournisseur « Constructel », « Mes ressources hors collection » pour les autres). Ce que seul le dock offrait passe par : un sous-menu « Ressources Constructel » du Bridge (état de la lecture, Actualiser les ressources, Ressources à approuver…, Nouvelle collection, Gérer les collections, Publier un fichier…, Journal des ressources) ; une annonce non bloquante dans la barre de messages pour les scripts à approuver (bouton « Examiner… », même dialogue de confiance) et pour la visibilité élargie (bouton « Gérer les collections Bridge… ») ; le journal « Constructel Bridge » pour les états (version conservée, indisponible, doublon Resource Sharing), une fois par état ; le clic droit Processing « Supprimer de Bridge… ». « Voir le code » et « Détails » ne sont plus proposés hors du dialogue de confiance.
+14. **Doublon chez l'auteur** (07/12, Bridge 2.4.2) : une ressource dont je suis l'auteur et dont la source liée sur ce poste (`links.json`) est dans un dossier de scripts (ou de modèles) de Processing n'est pas chargée une seconde fois sous « Constructel » : Processing la charge déjà (`script:` / `model:`). Une source hors de ces dossiers, disparue, ou une ressource d'autrui reste chargée.
 
 ## 8. Conception
 
@@ -91,6 +93,8 @@ Simon a choisi **B** le 01/12.
 - Interface : jamais « projet » seul ; toujours « projet métier » ou « projet QGIS » (même règle qu'en 2.1).
 
 ### 8.2 Dock « Ressources Constructel »
+
+> **Retiré en 2.4.2 (décision 13 du 07/12).** Section conservée pour l'historique.
 
 Ouvert par une entrée du menu du Bridge et par un bouton de la barre d'outils ; état (visible, position) mémorisé par QGIS. Esquisse :
 
