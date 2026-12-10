@@ -1205,6 +1205,10 @@ class ConstructelBridgePlugin:
         action_language.triggered.connect(lambda _checked=False: self._on_home("load"))
         self._actions.append(action_language)
 
+        action_performance = QAction(theme("/mActionOptions.svg"), tr("perf.title"), parent)
+        action_performance.triggered.connect(lambda _checked=False: self._on_performance())
+        self._actions.append(action_performance)
+
         # -- Menu Database (sous-menu Constructel Bridge) ---------------------
         for action in self._actions:
             self.iface.addPluginToDatabaseMenu("Constructel Bridge", action)
@@ -1235,6 +1239,7 @@ class ConstructelBridgePlugin:
             self._toolbar_menu.addAction(self._osiris_filter_action)
             self._osiris_filter.bind_menu(self._toolbar_menu)
         self._toolbar_menu.addSeparator()
+        self._toolbar_menu.addAction(action_performance)
         self._toolbar_menu.addAction(action_language)
 
         self._tool_button = QToolButton(parent)
@@ -2441,7 +2446,7 @@ class ConstructelBridgePlugin:
         """Met a jour les labels des actions apres changement de langue."""
         keys = [
             "menu.connect", "menu.retry_nominal", "menu.status", "menu.onboarding",
-            "menu.load_project", "menu.init_project", "menu.language",
+            "menu.load_project", "menu.init_project", "menu.language", "perf.title",
         ]
         for action, key in zip(self._actions, keys):
             action.setText(tr(key))
@@ -4636,7 +4641,19 @@ class ConstructelBridgePlugin:
             # message d'echec lu en direct.
             check_session=self._ensure_live_session,
             connection_error=lambda: self._connection_error if self._connected else "",
+            performance=self._on_performance,
         )
+
+    def _on_performance(self):
+        """Action locale explicite, disponible sans connexion au serveur."""
+        from .bridge_performance_dialog import PerformanceDialog
+
+        dialog = PerformanceDialog(self.iface, operator_schemas=self._operator_schemas(),
+                                   parent=self._home_dialog or self.iface.mainWindow())
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     # -- connexion vivante (2.3 : reconnexion apres veille ou pause) ----------------------
 

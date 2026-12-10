@@ -305,6 +305,11 @@ class HomeDialog(QDialog):
         layout.addLayout(status)
 
         locked = self._wizard_hosted()      # R13 : rien qui redessine pendant l'assistant
+        if self.actions.performance is not None:
+            performance = QPushButton(tr("perf.title"))
+            performance.setEnabled(not locked)
+            performance.clicked.connect(lambda _checked=False: self._on_performance())
+            layout.addWidget(performance)
         self._connect_button = None
         if not snapshot.connected:
             self._connect_button = QPushButton(tr("home.connect"))
@@ -612,6 +617,10 @@ class HomeDialog(QDialog):
             return                          # R13 : boutons inactifs, defense en plus
         self.actions.set_language(code)
         self.render()
+
+    def _on_performance(self) -> None:
+        if not self._wizard_hosted() and self.actions.performance is not None:
+            self.actions.performance()
 
     # -- fermeture -------------------------------------------------------------------------
 

@@ -148,6 +148,7 @@ class HomeActions:
     # (jamais dans un instantane perime). None : doublures anterieures.
     check_session: Optional[Callable[[], bool]] = None
     connection_error: Optional[Callable[[], str]] = None
+    performance: Optional[Callable[[], None]] = None   # réglages locaux, même hors connexion
 
 
 def checkin_badge(state: Optional[CheckinState]) -> int:
