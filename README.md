@@ -200,3 +200,31 @@ correspond plus : le cliquet `test_fichier_hors_liste_autorisee_signale`
 | Variable | Description | Défaut |
 |----------|-------------|--------|
 | `QGIS_REPO_BASE_URL` | URL de base du serveur | `http://192.168.160.31:8080` |
+
+
+### Permissions Farois (migration 667)
+
+Farois > Administration > Plugins QGIS permet de regler, par role, l’acces
+au plugin Farois, la lecture de l’historique, l’annulation de ses propres
+changements et, pour ADMIN seulement, l’annulation des autres utilisateurs.
+Les droits ne donnent aucun scope operateur, MRO ou POP supplementaire.
+
+Le plugin Farois 2.5.2 lit l’identite PostgreSQL verifiee a la connexion.
+Avec 667, un compte commun sans identite nominative ou un role desactive
+ne peut pas connecter le plugin. Sur un ancien serveur sans 667, le
+comportement de connexion precedent est conserve.
+
+Historique 0.3.1 exige le nouveau point d’API /history/permissions pour
+l’annulation administrative. ADMIN doit avoir le droit « autres » ; MANAGER
+ne peut plus annuler les changements des autres. Une absence de droits ou
+une ancienne API ne donne aucun acces administratif. L’annulation propre
+reste en FIELD par connexion PostgreSQL nominative et conserve les scopes,
+la fenetre de sept jours, les conflits et le journal RLS existants.
+Les administrateurs passent par une session humaine API ; la connexion
+PostgreSQL directe ne contourne jamais la policy du journal.
+
+Les changements de droits sont revus par le serveur a chaque annulation ;
+les boutons affiches avant une revocation peuvent devenir caducs et la
+requete sera refusee. Reconnecter Farois ou actualiser l’historique permet
+de mettre a jour l’affichage. Les ZIP doivent etre installes sur les postes ;
+la creation de ces archives ne les publie pas dans le depot QGIS.

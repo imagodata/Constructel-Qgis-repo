@@ -20,7 +20,7 @@ SETTINGS_KEY = "farois_audit_rollback/api_url"
 TIMEOUT_S = 10
 # Connexion automatique (non interactive) : resume + /me n'attendent pas plus.
 RESUME_TIMEOUT_S = 5
-ADMIN_ROLES = frozenset({"ADMIN", "MANAGER"})
+ADMIN_ROLES = frozenset({"ADMIN"})
 REASON_MAX_LENGTH = 500  # contrat API : motif de 1 à 500 caractères après strip()
 
 
@@ -152,6 +152,8 @@ class FaroisApiClient:
         self._token = None
         self._refresh_token = None
         self.profile = None
+        self.permissions = {}
+        self.user_id = None
         # Dernière adresse saisie, en mémoire seulement : pré-remplit la reconnexion.
         self.last_email = ""
 
@@ -161,7 +163,11 @@ class FaroisApiClient:
 
     @property
     def is_admin(self):
-        return self.connected and self.profile.is_admin
+        return bool(
+            self.connected and self.profile.is_admin
+            and self.permissions.get("history_access") is True
+            and self.permissions.get("rollback_others") is True
+        )
 
     def login(self, email, password, remember=False):
         self.logout()
@@ -219,6 +225,8 @@ class FaroisApiClient:
         self._token = None
         self._refresh_token = None
         self.profile = None
+        self.permissions = {}
+        self.user_id = None
 
     def revert_change(self, change_id, mode, reason):
         return self._request(
@@ -235,6 +243,11 @@ class FaroisApiClient:
     def _load_profile(self, fallback_email, timeout=TIMEOUT_S):
         try:
             me, _ = self._send("GET", "/api/v1/auth/me", timeout=timeout)
+            permissions, _ = self._send("GET", "/api/v1/history/permissions", timeout=timeout)
+            if not isinstance(permissions, dict) or permissions.get("role") != me.get("role"):
+                raise FaroisForbidden("Permissions Farois non reconnues : migration 667 requise.")
+            if permissions.get("history_access") is not True:
+                raise FaroisForbidden("Accès au plugin Historique désactivé par l’administrateur.")
         except Exception:
             self.forget()
             raise
@@ -242,6 +255,8 @@ class FaroisApiClient:
         self.profile = FaroisProfile(
             email=str(me.get("email") or fallback_email), role=str(me.get("role") or "")
         )
+        self.permissions = permissions
+        self.user_id = str(me.get("id") or "")
 
     def _refresh(self, refresh_token, timeout=TIMEOUT_S):
         """Nouveau jeton d'accès : cookie refresh_token seul, sans Authorization."""

@@ -1196,3 +1196,19 @@ def test_stale_be_config_keeps_its_own_username_when_migrated(load_bp18, monkeyp
     bp._check_fixed_authcfgs()
     assert _config("07254s7").config("username") == "bureau_etudes"
     assert _config("07254s7").config("password") == "legacy-be-pw"
+
+
+def test_plugin_access_refusal_keeps_existing_session(bp18, monkeypatch, tmp_path):
+    plugin, _calls, _asked, _cursor = _make_plugin(
+        bp18, monkeypatch, tmp_path, [None, None], stored_ad_pw="pw")
+    _start(plugin)
+    old_connection = plugin._conn
+    assert plugin._connected
+
+    def reject(_connection):
+        raise RuntimeError("Accès au plugin Farois refusé par l’administrateur")
+
+    monkeypatch.setattr(bp18, "require_plugin_access", reject)
+    assert not plugin._connect("pw", silent=True, login=LOGIN)
+    assert plugin._conn is old_connection and not old_connection.closed
+    assert plugin._connected and "refusé" in str(plugin._last_connect_error)

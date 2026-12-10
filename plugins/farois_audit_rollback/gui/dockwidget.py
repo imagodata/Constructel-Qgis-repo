@@ -1,6 +1,7 @@
 """Dockable QGIS UI with selectable source layer and automatic refresh."""
 
 import json
+from dataclasses import replace
 
 try:
     from qgis.PyQt.QtWidgets import (
@@ -934,7 +935,14 @@ if QGIS_AVAILABLE:
             return api is not None and api.is_admin
 
         def _entry_view(self, entry):
-            return entry.as_admin() if self._admin_api() else entry
+            if self._admin_api():
+                api = self.api
+                author = (entry.raw or {}).get("undo_author_id") if isinstance(entry.raw, dict) else None
+                if author and str(author) == getattr(api, "user_id", None):
+                    if getattr(api, "permissions", {}).get("rollback_own") is not True:
+                        return replace(entry, can_undo=False, refusal_reason="Annulation de vos changements désactivée par l’administrateur.")
+                return entry.as_admin()
+            return entry
 
         def _render_api_status(self):
             label = getattr(self, "api_label", None)
@@ -986,7 +994,7 @@ if QGIS_AVAILABLE:
                 self._api_notice = f"Farois : connexion automatique impossible — {exc}"
                 outcome = AUTO_FAILED
             else:
-                if profile.is_admin:
+                if api.is_admin:
                     self._api_notice = None
                     self.api_session_changed()
                     return AUTO_CONNECTED
@@ -995,7 +1003,7 @@ if QGIS_AVAILABLE:
                 self._api_notice = (
                     f"Farois : le compte {profile.email} a le rôle {profile.role} — "
                     "connexion automatique annulée (annulation via l'API réservée aux "
-                    "rôles ADMIN et MANAGER)."
+                    "administrateurs autorisés)."
                 )
                 outcome = AUTO_NOT_ADMIN
             self._render_api_status()
@@ -1024,7 +1032,7 @@ if QGIS_AVAILABLE:
                 else:
                     self._render_api_status()
                 return
-            if not profile.is_admin:
+            if not api.is_admin:
                 store = getattr(self, "store", None)
                 if store is not None:
                     store.clear()
@@ -1033,7 +1041,7 @@ if QGIS_AVAILABLE:
                     self,
                     "Farois",
                     f"Le compte {profile.email} a le rôle {profile.role} : "
-                    "l'annulation via l'API est réservée aux rôles ADMIN et MANAGER.",
+                    "l’annulation des autres utilisateurs est réservée aux administrateurs autorisés dans Farois.",
                 )
             self.api_session_changed()
 

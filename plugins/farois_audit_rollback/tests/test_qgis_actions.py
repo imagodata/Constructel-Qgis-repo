@@ -898,7 +898,7 @@ def test_auto_connect_non_admin_account_is_dropped(auto_dock):
     assert auto_dock.store.load() is None
     auto_dock.api.logout.assert_called_once()
     assert "VIEWER" in auto_dock.api_label.text()
-    assert "ADMIN et MANAGER" in auto_dock.api_label.text()
+    assert "administrateurs autorisés" in auto_dock.api_label.text()
 
 
 def test_auto_connect_needs_a_remembered_session_and_a_logged_out_client(auto_dock):
@@ -1232,3 +1232,14 @@ def test_nothing_undone_is_a_message_bar_warning(dock, qt):
 def test_postgres_path_receives_the_automatic_reason(dock):
     dock.undo_selected()
     dock.repository.revert_change.assert_called_once_with("change", AUTO_REASON)
+
+
+def test_admin_own_permission_is_independent_of_cross_user_permission(dock):
+    own = HistoryEntry.from_row({"change_id": "own", "in_engine": True,
+                                "undo_author_id": "admin-user", "operation": "UPDATE"})
+    other = HistoryEntry.from_row({"change_id": "other", "in_engine": True,
+                                  "undo_author_id": "another-user", "operation": "UPDATE"})
+    dock.api = admin_api(user_id="admin-user", permissions={"rollback_own": False})
+    assert not dock._entry_view(own).can_undo
+    assert "désactivée" in dock._entry_view(own).refusal_reason
+    assert dock._entry_view(other).can_undo

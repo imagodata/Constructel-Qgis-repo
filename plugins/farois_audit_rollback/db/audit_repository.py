@@ -104,14 +104,14 @@ class AuditRepository:
         if self.engine_available is None:
             self.refresh_capabilities()
         if not self.engine_available:
-            return "audit.v_operator_changes_scoped"
+            return "(SELECT * FROM audit.v_operator_changes_scoped WHERE COALESCE((audit.current_plugin_permissions() ->> 'history_access')::BOOLEAN, FALSE)) history"
         if self.engine_contract != "legacy_field":
             return "audit.v_undo_candidates"
         # All business data comes from the existing scoped view, including rows
         # not eligible for undo. Eligibility is evaluated with the real server
         # identity; neither a QGIS username nor an actor label grants authority.
         return """(
-            SELECT s.*, u.transaction_id, COALESCE(u.already_undone, FALSE) AS already_undone,
+            SELECT s.*, u.transaction_id, u.author_id AS undo_author_id, COALESCE(u.already_undone, FALSE) AS already_undone,
                    u.change_id IS NOT NULL AS in_engine,
                    GREATEST((SELECT count(*) FROM audit.v_undo_candidates sibling
                               WHERE sibling.transaction_id = u.transaction_id
@@ -125,6 +125,8 @@ class AuditRepository:
                 SELECT CASE
                   WHEN u.change_id IS NULL THEN 'Changement hors périmètre du moteur'
                   WHEN u.already_undone THEN 'Modification déjà annulée'
+                  WHEN NOT COALESCE((audit.current_plugin_permissions() ->> 'rollback_own')::BOOLEAN, FALSE)
+                    THEN 'Annulation de vos changements désactivée par l’administrateur'
                   WHEN NOT caller.is_admin AND caller.caller_id IS NULL
                     THEN 'Identité PostgreSQL non reconnue pour annuler'
                   WHEN NOT caller.is_admin AND u.author_id IS NULL THEN 'Auteur non identifié'
@@ -135,6 +137,7 @@ class AuditRepository:
                   WHEN u.operation <> 'UPDATE' THEN 'Cette version annule uniquement les modifications UPDATE'
                   ELSE '' END AS reason
               ) eligibility
+             WHERE COALESCE((audit.current_plugin_permissions() ->> 'history_access')::BOOLEAN, FALSE)
         ) history"""
 
     def _read_history(self, sql, params):
