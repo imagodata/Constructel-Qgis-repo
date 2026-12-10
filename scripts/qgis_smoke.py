@@ -144,6 +144,21 @@ def check_static(path):
                         fail(f"{where}:{node.lineno}", f"{node.module}.{alias.name} absent")
                     continue
             names[alias.asname or alias.name] = obj
+    # Un nom importé de qgis puis rebondi ailleurs dans le fichier (variable
+    # locale, paramètre, cible de boucle) ne désigne plus le module : en 2.4.2,
+    # `from qgis.processing import alg` (dans une fonction) côtoie des variables
+    # locales `alg` qui sont des algorithmes Processing. On ne peut pas savoir
+    # statiquement lequel est visé : on ne vérifie pas ces noms.
+    shadowed = {
+        n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    } | {
+        a.arg
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+        for a in (*n.args.posonlyargs, *n.args.args, *n.args.kwonlyargs)
+    }
+    for name in shadowed & names.keys():
+        del names[name]
     for node in ast.walk(tree):
         if not isinstance(node, ast.Attribute) or id(node) in guarded or node.attr == "iface":
             continue
