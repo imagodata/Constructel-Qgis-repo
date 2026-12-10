@@ -53,5 +53,5 @@ def test_catalog_query_runs_on_a_real_postgresql():
         rows = cur.fetchall()
     finally:
         conn.close()
-    assert [r[0] for r in rows] == ["osiris_frozen"]
+    assert [r[0] for r in rows] == ["osiris_deviations", "osiris_events", "osiris_frozen", "osiris_hypercoord"]
     assert all(isinstance(r[1], bool) and isinstance(r[2], bool) for r in rows)

@@ -371,19 +371,23 @@ def smoke_211_projet_only() -> None:
     """2.1.1 : login « projet seul » (aucun operateur, scope PROJET, groupe
     ftth_reader_communs) : GoFiber coche avec la tuile OSIRIS ; la couche des
     zones gelees est servie par la vue osiris.v_frozen_zones_communs, puis
-    reconnue « deja chargee » (grisee) par le vrai arbre Qt."""
+    reconnue « deja chargee » (grisee) par le vrai arbre Qt. 2.5.0 : idem pour
+    les hypercoordinations, deviations et evenements (vues *_communs), que
+    le filtre d'emprise OSIRIS ne touche jamais."""
     import dataclasses
 
     from _pytest.monkeypatch import MonkeyPatch
 
+    from constructel_bridge import bridge_osiris_filter as of
     from constructel_bridge import bridge_project_init as bpi
     from constructel_bridge.bridge_home import HomeDialog
+    from constructel_bridge.bridge_operators import CATALOG_FALLBACKS
     from constructel_bridge_tests.fakes19 import install_fake_project
 
     patch = MonkeyPatch()
     try:
         project = install_fake_project(bpi, patch)
-        fallback = frozenset({"osiris_frozen"})          # decision de connexion : table illisible, vue lisible
+        fallback = frozenset(CATALOG_FALLBACKS)       # decision de connexion : tables illisibles, vues lisibles
         loads = []
 
         def load(operators, selection, basemaps, styles, suffix):
@@ -407,20 +411,24 @@ def smoke_211_projet_only() -> None:
         page._projet_buttons["GOFIBER"].click()
         page._selection.toggle_tile("osiris")
         app.processEvents()
-        assert ("osiris_frozen" in page._selection.selection().common), page._selection.selection()
+        assert set(CATALOG_FALLBACKS) <= set(page._selection.selection().common), page._selection.selection()
         page._load_button.click()
         app.processEvents()
         assert loads and loads[0][0] == () and loads[0][1] >= 1, loads
-        assert project.count_pg("osiris", "v_frozen_zones_communs") == 1, "zones gelees non servies par la vue"
-        assert project.count_pg("osiris", "frozen_zones") == 0
+        for key, (table, view) in CATALOG_FALLBACKS.items():
+            assert project.count_pg(*view) == 1, f"{key} non servie par la vue {view}"
+            assert project.count_pg(*table) == 0, key
+            (layer,) = project.pg_layers(*view)
+            assert layer.name() == table[1] and of.osiris_table_of(layer) is None, key
         # Fenetre rouverte : la couche chargee depuis la vue est grisee (T9-c2b).
         home = HomeDialog(dataclasses.replace(actions(), load=load, qgis=qgis_actions()), None)
         home.show()
         home.show_page("load")
         app.processEvents()
-        item = home._pages["load"]._selection._items[(None, "osiris_frozen")]
-        assert item.isDisabled() and item.checkState(0) == QtCore.Qt.CheckState.Unchecked
-        assert "osiris_frozen" not in home._pages["load"]._selection.selection().common
+        for key in CATALOG_FALLBACKS:
+            item = home._pages["load"]._selection._items[(None, key)]
+            assert item.isDisabled() and item.checkState(0) == QtCore.Qt.CheckState.Unchecked, key
+            assert key not in home._pages["load"]._selection.selection().common
         home.reject()
         app.processEvents()
         LOG.append(("projet_only", loads[0][1]))
@@ -980,6 +988,158 @@ def smoke_collection_manage() -> None:
     LOG.append(("collection_manage", 3))
 
 
+def smoke_osiris_filter() -> None:
+    """2.5 : bascule « Filtrer OSIRIS sur l'emprise du projet » avec une VRAIE
+    QAction dans un vrai QMenu de QToolButton : masquee sans la vue, clic
+    (trigger) qui pose puis retire le filtre, couche en edition ajustee a la
+    fin de l'edition (vrai signal pyqtSignal), bascule grisee sans emprise,
+    puis geste de reparation : projet filtre rouvert sur une base sans la
+    colonne -> filtre retire d'office, un message, bascule masquee ensuite."""
+    from constructel_bridge import bridge_osiris_filter as of
+    from constructel_bridge.bridge_osiris_filter_controller import OsirisFilterController, install_toggle_action
+    from constructel_bridge.i18n import tr
+
+    class _Fields:
+        def indexOf(self, name):  # noqa: N802
+            return 2 if name == of.OPERATOR_CODES_COLUMN else -1
+
+    class _Layer(QtCore.QObject):
+        editingStopped = QtCore.pyqtSignal()
+
+        def __init__(self, table, editing=False):
+            super().__init__()
+            self._table, self._subset, self._props, self.editing = table, "", {}, editing
+
+        def id(self):
+            return self._table
+
+        def providerType(self):  # noqa: N802
+            return "postgres"
+
+        def source(self):
+            return f"dbname='farois_ftth' key='ogc_fid' table=\"osiris\".\"{self._table}\" (geom)"
+
+        def name(self):
+            return self._table
+
+        def isValid(self):  # noqa: N802
+            return True
+
+        def fields(self):
+            return _Fields()
+
+        def isEditable(self):  # noqa: N802
+            return self.editing
+
+        def subsetString(self):  # noqa: N802
+            return self._subset
+
+        def setSubsetString(self, subset):  # noqa: N802
+            if self.editing:
+                return False
+            self._subset = subset
+            return True
+
+        def customProperty(self, key, default=None):  # noqa: N802
+            return self._props.get(key, default)
+
+        def setCustomProperty(self, key, value):  # noqa: N802
+            self._props[key] = value
+
+        def removeCustomProperty(self, key):  # noqa: N802
+            self._props.pop(key, None)
+
+    class _Project:
+        def __init__(self, layers):
+            self.entries = {("bridge", "operator"): "wyre,orange",
+                            ("bridge", "operator_labels"): '{"orange": "Orange", "wyre": "Wyre"}'}
+            self.layers = layers
+
+        def readEntry(self, scope, key, default=""):  # noqa: N802
+            return (self.entries[(scope, key)], True) if (scope, key) in self.entries else (default, False)
+
+        def writeEntry(self, scope, key, value):  # noqa: N802
+            self.entries[(scope, key)] = str(value)
+            return True
+
+        def mapLayers(self):  # noqa: N802
+            return {layer.name(): layer for layer in self.layers}
+
+    worksites, events = _Layer("worksites"), _Layer("events", editing=True)
+    project = _Project([worksites, events])
+    state = {"base": None}
+    messages = []
+    window = QtWidgets.QMainWindow()
+    button = QtWidgets.QToolButton(window)
+    menu = QtWidgets.QMenu(window)
+    button.setMenu(menu)
+    controller = OsirisFilterController(lambda: project, lambda: state["base"],
+                                        lambda level, text: messages.append((level, text)), lambda _text: None)
+    action = install_toggle_action(controller, menu, window, QtGui.QIcon())
+    assert action in menu.actions() and action.isCheckable()
+    assert not action.isVisible() and not menu.toolTipsVisible()     # base sans la vue
+    columns = frozenset(of.OSIRIS_FILTER_TABLES)
+    state["base"] = of.BaseInfo({"wyre": of.FootprintStatus("WYRE", "wyre", True, 200.0, "2026-12-07"),
+                                 "orange": of.FootprintStatus("ORANGE", "orange", False)}, columns)
+    controller.sync()
+    assert action.isVisible() and action.isEnabled() and not action.isChecked() and menu.toolTipsVisible()
+    action.trigger()                                                # vrai clic Qt : triggered(bool)
+    app.processEvents()
+    wanted = '"operator_codes" && ARRAY[\'WYRE\']::text[]'
+    assert action.isChecked() and worksites.subsetString() == wanted
+    assert events.subsetString() == "" and messages[-1][0] == "warning"
+    assert tr("osiris_filter.without_footprint", operators="Orange") in messages[-1][1]
+    events.editing = False
+    events.editingStopped.emit()                                    # fin d'edition : filtre ajuste
+    app.processEvents()
+    assert events.subsetString() == wanted
+    action.trigger()
+    app.processEvents()
+    assert not action.isChecked() and worksites.subsetString() == "" and events.subsetString() == ""
+    state["base"] = of.BaseInfo({"wyre": of.FootprintStatus("WYRE", "wyre", False)}, columns)
+    controller.sync()
+    assert action.isVisible() and not action.isEnabled()
+    assert action.text() == tr("osiris_filter.action_no_footprint", operators="Wyre, Orange")
+    menu.popup(QtCore.QPoint(0, 0))
+    app.processEvents()
+    menu.hide()
+
+    # Reparation : projet enregistre filtre, rouvert sur une base sans la colonne ni la vue.
+    worksites.setCustomProperty(of.LAYER_MARK_PROPERTY, wanted)
+    worksites.setSubsetString(wanted)
+    state["base"] = None                                            # avant la connexion : rien
+    controller.sync()
+    assert worksites.subsetString() == wanted and action.isVisible() and action.isChecked() and action.isEnabled()
+    count = len(messages)
+    state["base"] = of.BaseInfo(None, frozenset())                  # connexion : catalogue sans colonne
+    controller.sync()
+    assert worksites.subsetString() == "" and not action.isVisible()
+    assert messages[count:] == [("warning", tr("osiris_filter.repaired", names="worksites"))]
+    controller.unload()
+
+    # Lecture de projet : layersAdded couche par couche, un seul avertissement
+    # (vrai QTimer.singleShot(0) : rien avant le retour a la boucle Qt).
+    added = [_Layer("frozen_zones"), _Layer("deviations")]
+    for layer in added:
+        layer.setCustomProperty(of.LAYER_MARK_PROPERTY, wanted)
+        layer.setSubsetString(wanted)
+    grouped = []
+    reading = _Project([])
+    reader = OsirisFilterController(lambda: reading, lambda: of.BaseInfo(None, frozenset()),
+                                    lambda level, text: grouped.append((level, text)), lambda _text: None,
+                                    defer=lambda fn: QtCore.QTimer.singleShot(0, fn))
+    for layer in added:
+        reading.layers.append(layer)
+        reader.on_layers_added([layer])
+    assert grouped == [] and all(layer.subsetString() == "" for layer in added)
+    app.processEvents()
+    assert grouped == [("warning", tr("osiris_filter.repaired", names="frozen_zones, deviations"))]
+    reader.unload()
+    window.deleteLater()
+    app.processEvents()
+    LOG.append(("osiris_filter", len(messages)))
+
+
 def main() -> int:
     from constructel_bridge.bridge_home import HomeDialog
 
@@ -1022,6 +1182,7 @@ def main() -> int:
     smoke_collections_dialogs()
     smoke_window_reconnect()
     smoke_collection_manage()
+    smoke_osiris_filter()
 
     STATE["snap"] = snapshot(connected=False, operators=())
     dialog.render()
@@ -1030,7 +1191,7 @@ def main() -> int:
     dialog.reject()
     app.processEvents()
     print("SMOKE OK", [entry for entry in LOG if isinstance(entry, tuple)][:6],
-          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage")])
+          [entry for entry in LOG if isinstance(entry, tuple) and entry[0] in ("mode", "projet_only", "disquette", "resources", "trust", "resources_controller", "connection_lost", "collections_dialogs", "window_reconnect", "collection_manage", "osiris_filter")])
     return 0
 
 

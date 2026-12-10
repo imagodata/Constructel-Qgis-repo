@@ -341,10 +341,16 @@ def retarget_layer_source(ds: str, schema: str) -> str:
 # Meme cle, meme libelle, meme groupe, meme cle primaire, meme geometrie, meme
 # style. Farois mig 573 : un login au seul scope PROJET (ftth_reader_communs)
 # n'a aucun droit sur osiris.frozen_zones (colonne zone_mro_id) et lit la vue
-# osiris.v_frozen_zones_communs (sans zone_mro_id).
+# osiris.v_frozen_zones_communs (sans zone_mro_id). 2.5.0 (decision Simon du
+# 08/12, Farois PR #1655) : meme patron pour trois couches dont la colonne
+# operator_codes revelerait l'emprise des operateurs ; vues sans cette
+# colonne, memes cle (ogc_fid) et geometrie (geom), noms fixes.
 # ---------------------------------------------------------------------------
 CATALOG_FALLBACKS = {
     "osiris_frozen": (("osiris", "frozen_zones"), ("osiris", "v_frozen_zones_communs")),
+    "osiris_hypercoord": (("osiris", "hypercoordination_zones"), ("osiris", "v_hypercoordination_zones_communs")),
+    "osiris_deviations": (("osiris", "deviations"), ("osiris", "v_deviations_communs")),
+    "osiris_events": (("osiris", "events"), ("osiris", "v_events_communs")),
 }
 
 # Une ligne par entree : (cle, table lisible, repli lisible). to_regclass rend

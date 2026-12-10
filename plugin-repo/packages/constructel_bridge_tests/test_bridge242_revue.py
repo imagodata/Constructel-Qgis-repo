@@ -141,9 +141,10 @@ def test_changement_de_langue_du_plugin_retraduit_les_ressources(bp18):
     calls = []
     fake = SimpleNamespace(_actions=[], _update_mode_indicator=lambda: None, _show_banner=lambda: None,
                            _show_blocking_error=lambda: None,
+                           _osiris_filter=SimpleNamespace(refresh_action=lambda: calls.append("osiris")),
                            _resources=SimpleNamespace(retranslate=lambda: calls.append("resources")))
     bp18.ConstructelBridgePlugin._refresh_action_labels(fake)
-    assert calls == ["resources"]
+    assert calls == ["osiris", "resources"]                # 2.5.0 : bascule OSIRIS et sous-menu Ressources
     fake._resources = None                               # ressources indisponibles : rien
     bp18.ConstructelBridgePlugin._refresh_action_labels(fake)
 

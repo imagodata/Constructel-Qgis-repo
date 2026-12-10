@@ -241,8 +241,21 @@ class FakeLayer(_Properties):
         return self._subset
 
     def setSubsetString(self, subset):
+        # Comme QGIS : couche invalide -> refus (False), filtre inchange.
+        if not self.valid:
+            return False
         self._subset = subset
         return True
+
+    def setDataSource(self, source, name, provider, _options=None, *_args):
+        """QgsMapLayer.setDataSource : nouvelle source ; la couche redevient
+        valide si ``revalidate`` le dit (par defaut : inchangee)."""
+        self._source = source
+        self._name = name
+        self._provider_name = provider
+        self.data_sources = getattr(self, "data_sources", []) + [source]
+        if getattr(self, "revalidate", None) is not None:
+            self.valid = bool(self.revalidate(source))
 
     # -- edition et styles ------------------------------------------------------
     def readOnly(self):

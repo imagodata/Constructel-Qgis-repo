@@ -207,10 +207,10 @@ def test_libelles_fr_des_collections_et_de_la_confiance():
     assert fr["res.trust_accept"] == "Faire confiance à cette version" and fr["res.trust_cancel"] == "Annuler"
 
 
-def test_metadata_242_et_changelog_240_complet():
+def test_metadata_250_et_changelog_240_complet():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.4.2\n" in meta
-    assert "\nchangelog=v2.4.2 - " in meta and "\n    v2.4.1 - " in meta
+    assert "\nversion=2.5.0\n" in meta
+    assert "\nchangelog=v2.5.0 - " in meta and "\n    v2.4.2 - " in meta and "\n    v2.4.1 - " in meta
     assert "\nhasProcessingProvider=yes\n" in meta
     entry = meta[meta.index("    v2.4.0 - "):meta.index("\n    v2.3.1 - ")]
     assert entry.isascii() and "\n" not in entry
@@ -278,7 +278,8 @@ def test_modules_24_commencent_par_future_annotations(name):
 
 def test_242_changelog_ascii_une_ligne_et_nomme_les_changements():
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    entry = meta[meta.index("\nchangelog=v2.4.2 - ") + len("\nchangelog="):meta.index("\n    v2.4.1 - ")]
+    # 2.5.0 : l'entrée 2.4.2 devient une ligne de continuation, texte inchangé
+    entry = meta[meta.index("\n    v2.4.2 - ") + len("\n    "):meta.index("\n    v2.4.1 - ")]
     assert entry.isascii() and "\n" not in entry
     assert entry.startswith("v2.4.2 - fix(plugin): panneau Ressources Constructel sans dock")
     for word in ("dock Ressources Constructel est retire", "decision du 07/12", "rangees par collection",

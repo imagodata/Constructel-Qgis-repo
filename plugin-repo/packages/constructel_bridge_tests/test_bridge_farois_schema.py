@@ -158,3 +158,10 @@ def test_fallback_relation_has_the_catalog_geometry_and_key(key):
 def test_frozen_zones_view_hides_zone_mro_id():
     assert "zone_mro_id" in SNAPSHOT_RELATIONS[("osiris", "frozen_zones")]
     assert "zone_mro_id" not in SNAPSHOT_RELATIONS[("osiris", "v_frozen_zones_communs")]
+
+
+def test_communs_views_hide_operator_codes():
+    # 2.5.0 : les vues de repli n'exposent jamais l'emprise des operateurs.
+    for view in ("v_frozen_zones_communs", "v_hypercoordination_zones_communs", "v_deviations_communs",
+                 "v_events_communs"):
+        assert "operator_codes" not in SNAPSHOT_RELATIONS[("osiris", view)]

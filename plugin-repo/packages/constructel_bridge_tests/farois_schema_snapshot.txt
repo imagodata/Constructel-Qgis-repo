@@ -8,7 +8,7 @@
 #
 # Rafraichir apres une migration Farois qui touche ces relations, depuis un
 # checkout de Farois a jour (a la racine du depot Farois) :
-#   grep -E '^col (chantier\.(interventions|incidents|permis_voirie|facade_planning|complaints|worksite_interventions|synergies)|osiris\.(frozen_zones|v_frozen_zones_communs|worksites|chantiers_autorises|phases_in_progress|hypercoordination_zones|deviations|events)|docs\.v_element_documents_list|ref\.v_form_lists)\.' \
+#   grep -E '^col (chantier\.(interventions|incidents|permis_voirie|facade_planning|complaints|worksite_interventions|synergies)|osiris\.(frozen_zones|v_frozen_zones_communs|worksites|chantiers_autorises|phases_in_progress|hypercoordination_zones|deviations|events|v_hypercoordination_zones_communs|v_deviations_communs|v_events_communs)|docs\.v_element_documents_list|ref\.v_form_lists)\.' \
 #     sql/schema_inventory/golden.txt > /tmp/rows.txt
 #   puis recopier ces lignes sous cet en-tete (les lignes commencant par # sont ignorees).
 # Si le test echoue apres un rafraichissement, le catalogue du plugin (table,
@@ -536,3 +536,15 @@ col ref.v_form_lists.label_pt character varying(100)
 col ref.v_form_lists.rid bigint
 col ref.v_form_lists.sort_order integer
 col ref.v_form_lists.sub_type text
+#
+# --- Contrat annonce, PAS encore dans golden.txt (Bridge 2.5.0) ---
+# Vues de repli des logins communs, decision Simon du 08/12 (Farois PR #1655) :
+# memes cle (ogc_fid) et geometrie (geom) que les tables, sans operator_codes.
+# Seules ces deux colonnes sont fixees par le contrat ; remplacer ce bloc par
+# les lignes du golden.txt de Farois au prochain rafraichissement.
+col osiris.v_deviations_communs.geom public.geometry(MultiLineString,31370)
+col osiris.v_deviations_communs.ogc_fid integer
+col osiris.v_events_communs.geom public.geometry(MultiPolygon,31370)
+col osiris.v_events_communs.ogc_fid integer
+col osiris.v_hypercoordination_zones_communs.geom public.geometry(MultiPolygon,31370)
+col osiris.v_hypercoordination_zones_communs.ogc_fid integer

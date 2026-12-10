@@ -65,6 +65,22 @@ from .bridge_collections_sql import NO_COLLECTION_CAPS
 from .bridge_db_session import TCP_KEEPALIVE_KWARGS, connection_closed, is_connection_lost
 from .bridge_projets import NO_CAPABILITIES, projet_layer_schemas
 from .bridge_relocate import relocate_project_layers
+from .bridge_osiris_filter import (
+    COLUMN_TABLES_QUERY,
+    FOOTPRINT_DETECT_QUERY,
+    FOOTPRINT_QUERY,
+    BaseInfo as OsirisBaseInfo,
+    column_tables_params,
+    parse_column_tables,
+    parse_footprint_rows,
+    source_without_sql,
+)
+from .bridge_osiris_filter_controller import (
+    LEVEL_SUCCESS as OSIRIS_LEVEL_SUCCESS,
+    LEVEL_WARNING as OSIRIS_LEVEL_WARNING,
+    OsirisFilterController,
+    create_toggle_action as create_osiris_toggle,
+)
 from .bridge_project_archive import write_project_archive
 from .bridge_db_save import (
     bridge_uri,
@@ -1107,6 +1123,19 @@ class ConstructelBridgePlugin:
         self._collections = None
         self._toolbox_hooks = None
         self._browser_hooks = None
+        # 2.5 : filtre OSIRIS sur l'emprise du projet, lu a la connexion.
+        # _osiris_footprints : statuts de osiris.v_operator_footprint_status
+        # (None : vue absente ou illisible) ; _osiris_column_tables : tables
+        # OSIRIS qui portent operator_codes (catalogue ; None : base pas lue,
+        # aucune reparation possible).
+        self._osiris_footprints = None
+        self._osiris_column_tables = None
+        self._osiris_filter = OsirisFilterController(
+            QgsProject.instance, self._osiris_base, self._push_osiris_message, self._log,
+            reload_base=self._reload_osiris_base, same_base=self._osiris_same_base,
+            remove_source_sql=self._osiris_remove_source_sql,
+            defer=lambda fn: QTimer.singleShot(0, fn))
+        self._osiris_filter_action = None
 
     # =====================================================================
     # QGIS Plugin lifecycle
@@ -1179,6 +1208,9 @@ class ConstructelBridgePlugin:
         # -- Menu Database (sous-menu Constructel Bridge) ---------------------
         for action in self._actions:
             self.iface.addPluginToDatabaseMenu("Constructel Bridge", action)
+            if action is action_init_project:
+                # 2.5 : bascule du filtre OSIRIS juste apres (spec § 5).
+                self._install_osiris_filter_action(parent)
 
         # Appliquer l'icone Constructel sur l'entree du sous-menu
         # dans le menu Database parent (c'est le menuAction() qui porte
@@ -1199,6 +1231,9 @@ class ConstructelBridgePlugin:
         self._toolbar_menu.addAction(action_onboarding)
         self._toolbar_menu.addAction(action_load_project)
         self._toolbar_menu.addAction(action_init_project)
+        if self._osiris_filter_action is not None:
+            self._toolbar_menu.addAction(self._osiris_filter_action)
+            self._osiris_filter.bind_menu(self._toolbar_menu)
         self._toolbar_menu.addSeparator()
         self._toolbar_menu.addAction(action_language)
 
@@ -1290,6 +1325,8 @@ class ConstructelBridgePlugin:
         # Revue 29/10 (M8) : toute couche ajoutee au projet courant (Bridge
         # ou non, navigateur compris) suit le perimetre de la session.
         QgsProject.instance().layersAdded.connect(self._on_layers_added_scope)
+        # 2.5 : couche OSIRIS ajoutee apres coup -> filtre pose si actif.
+        QgsProject.instance().layersAdded.connect(self._on_layers_added_osiris)
 
         # D-TLS-2 : les projets 1.7.x et ceux enregistres en mode partage
         # portent sslmode=require avec authcfg=9i19s56. Quand cette config
@@ -1538,6 +1575,11 @@ class ConstructelBridgePlugin:
             QgsProject.instance().layersAdded.disconnect(self._on_layers_added_scope)
         except TypeError:
             pass
+        try:
+            QgsProject.instance().layersAdded.disconnect(self._on_layers_added_osiris)
+        except TypeError:
+            pass
+        self._unload_osiris_filter_action()
         # I8 : deconnexion -> plus aucun verrou pose par le plugin.
         self._release_scope_locks()
         if getattr(self, "_path_preprocessor_id", None):
@@ -1633,6 +1675,9 @@ class ConstructelBridgePlugin:
             self._apply_scope_to_layers()
         except Exception as exc:
             self._log(f"Scope lock failed: {exc}", Qgis.MessageLevel.Warning)
+        # 2.5 : filtre OSIRIS realigne sur l'etat du projet (hors connexion :
+        # bascule masquee, couches intactes).
+        self._osiris_filter.sync()
 
         if not self._connected:
             return
@@ -2400,6 +2445,7 @@ class ConstructelBridgePlugin:
         ]
         for action, key in zip(self._actions, keys):
             action.setText(tr(key))
+        self._osiris_filter.refresh_action()
         # 2.4.2 : sous-menu « Ressources Constructel » (titre et entrees)
         resources = getattr(self, "_resources", None)
         if resources is not None:
@@ -2668,6 +2714,8 @@ class ConstructelBridgePlugin:
             self._apply_scope_to_layers()
         except Exception as exc:  # noqa: BLE001 -- jamais bloquant
             self._log(f"Scope lock failed: {exc}", Qgis.MessageLevel.Warning)
+        # 2.5 : emprises relues -> filtre OSIRIS realigne, bascule a jour.
+        self._osiris_filter.sync()
 
         if self._reconnecting:
             # 2.3 : reconnexion silencieuse -- ni message de succes, ni
@@ -2900,6 +2948,8 @@ class ConstructelBridgePlugin:
         self._projets = ()
         self._projets_unreadable = False
         self._catalog_fallbacks = frozenset()
+        self._osiris_footprints = None
+        self._osiris_column_tables = None
         if notify_resources and self._resources is not None:
             self._resources.set_identity(None)
 
@@ -2932,6 +2982,7 @@ class ConstructelBridgePlugin:
                 self._projets_unreadable = True
             self._log("Projets metier visibles : " + (", ".join(p.code for p in self._projets) or "aucun"))
             self._load_catalog_sources()
+            self._load_osiris_footprints()
         finally:
             self._notify_resources_connected()
 
@@ -2958,10 +3009,11 @@ class ConstructelBridgePlugin:
             self._log(f"Collections : relecture impossible ({exc})", Qgis.MessageLevel.Warning)
 
     def _load_catalog_sources(self) -> None:
-        """2.1.1 : sources de repli du catalogue (zones gelees : vue
-        osiris.v_frozen_zones_communs si la table n'est pas lisible et la vue
-        l'est). Une requete sur le catalogue PostgreSQL ; en echec, ou base
-        sans la vue : les tables, sans erreur ni boite."""
+        """2.1.1 : sources de repli du catalogue (CATALOG_FALLBACKS : vue
+        osiris.v_frozen_zones_communs et, depuis la 2.5.0, les vues *_communs
+        des hypercoordinations, deviations et evenements) si la table n'est
+        pas lisible et la vue l'est. Une requete sur le catalogue PostgreSQL ;
+        en echec, ou base sans la vue : les tables, sans erreur ni boite."""
         self._catalog_fallbacks = frozenset()
         if not self._conn or getattr(self._conn, "closed", False):
             return
@@ -2981,6 +3033,138 @@ class ConstructelBridgePlugin:
         for key in sorted(self._catalog_fallbacks):
             schema, relation = CATALOG_FALLBACKS[key][1]
             self._log(f"Couche {key} lue depuis {schema}.{relation} (table non lisible par la session)")
+
+    def _read_osiris_base(self, conn):
+        """2.5 : (statuts d'emprise ou None, tables OSIRIS portant
+        operator_codes) lus sur *conn*. Requetes sur le seul catalogue
+        d'abord : jamais d'erreur faute de droits ; la vue n'est lue que si
+        elle existe et est lisible. Une erreur remonte a l'appelant."""
+        cur = conn.cursor()
+        try:
+            cur.execute(COLUMN_TABLES_QUERY, column_tables_params())
+            columns = parse_column_tables(cur.fetchall())
+            cur.execute(FOOTPRINT_DETECT_QUERY)
+            row = cur.fetchone()
+            statuses = None
+            if row and row[0] is True:
+                cur.execute(FOOTPRINT_QUERY)
+                statuses = parse_footprint_rows(cur.fetchall(), log=self._log)
+            return statuses, columns
+        finally:
+            try:
+                cur.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _set_osiris_base(self, statuses, columns) -> None:
+        self._osiris_footprints = statuses
+        self._osiris_column_tables = columns
+        if statuses is None:
+            self._log("Emprises OSIRIS : vue absente ou illisible (filtre OSIRIS indisponible) ; "
+                      f"colonne operator_codes sur {len(columns)} table(s) OSIRIS")
+            return
+        self._log("Emprises OSIRIS : " + (", ".join(
+            f"{st.operator_code}={'oui' if st.has_footprint else 'non'}"
+            + (f" ({st.buffer_m:g} m, {st.computed_at})" if st.has_footprint and st.buffer_m is not None else "")
+            for st in statuses.values()) or "aucun operateur")
+            + f" ; colonne operator_codes sur {len(columns)} table(s) OSIRIS")
+
+    def _load_osiris_footprints(self) -> None:
+        """2.5 : a la connexion. Echec : rien de connu (ni pose ni reparation),
+        journal seulement, jamais bloquant."""
+        self._osiris_footprints = None
+        self._osiris_column_tables = None
+        if not self._conn or getattr(self._conn, "closed", False):
+            return
+        try:
+            statuses, columns = self._read_osiris_base(self._conn)
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._log(f"Emprises OSIRIS illisibles : {exc}", Qgis.MessageLevel.Warning)
+            return
+        self._set_osiris_base(statuses, columns)
+
+    def _reload_osiris_base(self) -> None:
+        """2.5 : relecture avant un clic d'activation (emprise apparue depuis
+        la connexion). Echec ou hors connexion : l'etat de la connexion est
+        garde."""
+        if not self._connected:
+            return
+        result = self._db_read(self._read_osiris_base, default=None)
+        if result is not None:
+            self._set_osiris_base(*result)
+
+    def _osiris_base(self):
+        """BaseInfo de la base connectee ; None hors connexion Bridge ou si
+        son catalogue n'a pas ete lu (aucune reparation : une base injoignable
+        ne se distingue pas d'une base sans colonne)."""
+        if not self._connected or self._osiris_column_tables is None:
+            return None
+        return OsirisBaseInfo(self._osiris_footprints, self._osiris_column_tables)
+
+    def _osiris_same_base(self, layer) -> bool:
+        """La couche lit la base de la session (hote et port connus, meme
+        base) : seule une telle couche peut etre reparee d'apres le catalogue
+        lu. Port absent de la source : 5432 (defaut libpq)."""
+        source = layer.source() or ""
+        host = datasource_param(source, "host") or ""
+        port = (datasource_param(source, "port") or "5432").strip()
+        dbname = datasource_param(source, "dbname") or ""
+        servers = {(h, str(p)) for h, p in ((DEFAULT_HOST, DEFAULT_PORT), (BE_HOST, BE_PORT)) if h}
+        return bool(host) and (host, port) in servers and dbname == DEFAULT_DBNAME
+
+    def _osiris_remove_source_sql(self, layer) -> bool:
+        """Couche invalide (QGIS y refuse setSubsetString) : source reconstruite
+        sans son ``sql=`` final, le reste a l'octet pres (meme decoupage que
+        QgsDataSourceUri, sans le reecrire). True si la source n'a plus de filtre."""
+        source = layer.source() or ""
+        cleaned = source_without_sql(source)
+        if cleaned == source:
+            return True
+        layer.setDataSource(cleaned, layer.name(), layer.providerType(), QgsDataProvider.ProviderOptions())
+        return source_without_sql(layer.source() or "") == (layer.source() or "")
+
+    def _install_osiris_filter_action(self, parent) -> None:
+        """2.5 : bascule « Filtrer OSIRIS sur l'emprise du projet », juste apres
+        « Accueil · charger les couches » dans Base de donnees > Constructel
+        Bridge et dans le menu deroulant du bouton. Hors de ``self._actions``
+        (libelles relus par position). Jamais bloquant."""
+        try:
+            icon = QgsApplication.getThemeIcon("/mActionFilter2.svg")
+            action = create_osiris_toggle(self._osiris_filter, parent, icon)
+            self._osiris_filter_action = action
+            self.iface.addPluginToDatabaseMenu("Constructel Bridge", action)
+        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+            self._osiris_filter_action = None
+            self._log(f"Bascule du filtre OSIRIS non installee : {exc}", Qgis.MessageLevel.Warning)
+
+    def _unload_osiris_filter_action(self) -> None:
+        action = self._osiris_filter_action
+        self._osiris_filter.unload()
+        self._osiris_filter_action = None
+        if action is None:
+            return
+        try:
+            self.iface.removePluginDatabaseMenu("Constructel Bridge", action)
+        except Exception:  # noqa: BLE001
+            pass
+        delete_later = getattr(action, "deleteLater", None)
+        if callable(delete_later):
+            try:
+                delete_later()
+            except Exception:  # noqa: BLE001 -- deja detruite
+                pass
+
+    def _on_layers_added_osiris(self, layers) -> None:
+        self._osiris_filter.on_layers_added(layers)
+
+    def _push_osiris_message(self, level: str, text: str) -> None:
+        bar = self.iface.messageBar()
+        if level == OSIRIS_LEVEL_WARNING:
+            bar.pushWarning("Constructel Bridge", text)
+        elif level == OSIRIS_LEVEL_SUCCESS:
+            bar.pushSuccess("Constructel Bridge", text)
+        else:
+            bar.pushMessage("Constructel Bridge", text, level=Qgis.MessageLevel.Info, duration=10)
 
     def _scope_name_schemas(self) -> tuple[str, ...]:
         """Schemas ou resoudre les noms MRO/POP du perimetre : operateurs
@@ -4517,7 +4701,7 @@ class ConstructelBridgePlugin:
     # Etat relu par _connect : restaure si la reconnexion se revele degradee.
     _SESSION_STATE = (
         "_operators", "_operator_registry", "_operators_unavailable", "_projet_caps", "_collection_caps", "_projets",
-        "_projets_unreadable", "_catalog_fallbacks", "_scope", "_scope_names",
+        "_projets_unreadable", "_catalog_fallbacks", "_osiris_footprints", "_osiris_column_tables", "_scope", "_scope_names",
         "_bridge_user", "_bridge_user_id", "_bridge_user_email",
     )
 
@@ -4596,6 +4780,7 @@ class ConstructelBridgePlugin:
             self._apply_scope_to_layers()
         except Exception as exc:  # noqa: BLE001 -- jamais bloquant
             self._log(f"Scope lock failed: {exc}", Qgis.MessageLevel.Warning)
+        self._osiris_filter.refresh_action()
         self._notify_resources_connected()
 
     def _report_connection_lost(self, error) -> None:
@@ -4872,6 +5057,9 @@ class ConstructelBridgePlugin:
             # Installer les hooks d'edition
             self._hook_layers()
             self._apply_scope_to_layers()
+            # 2.5 : operateurs du projet peut-etre changes -> filtre OSIRIS
+            # realigne (union des operateurs avec emprise).
+            self._osiris_filter.sync()
 
             if count:
                 message, level = tr("init.success", count=count), Qgis.MessageLevel.Success
@@ -4951,6 +5139,10 @@ class ConstructelBridgePlugin:
     def _on_project_cleared(self) -> None:
         """QgsProject.cleared : le projet QGIS ouvert n'est plus celui-ci."""
         self._opened_qgis_project = None
+        # 2.5 : nouveau projet -> bascule decochee (decision 1) ; les attentes
+        # de fin d'edition portaient sur les couches de l'ancien projet.
+        self._osiris_filter.forget_watched()
+        self._osiris_filter.refresh_action()
 
     def _open_qgis_project(self, row) -> bool:
         """Ouvre un projet QGIS de `projet.qgis_projects` (``QgisProjectActions.open``)
