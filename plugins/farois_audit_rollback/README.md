@@ -1,5 +1,15 @@
 # Farois — Historique et rollback
 
+Version 0.3.4 : correction du rechargement en boucle dès l’ouverture.
+L’option **Actualiser toutes les 5 s** est désactivée par défaut ; sa minuterie
+ne démarre que si vous cochez cette option et s’arrête au décochage. La liste
+chargée reste donc consultable sans être vidée puis rechargée périodiquement.
+Le chargement initial, les changements de couche ou de sélection en mode objet,
+la recherche, **Charger davantage** et **Actualiser l’historique** dans le menu
+contextuel restent disponibles. Si vous activez l’option périodique, elle est
+suspendue pendant une lecture, lorsque le panneau est masqué et après le
+chargement de plusieurs pages, pour conserver votre progression.
+
 Version 0.3.3 : les listes « Changements récents de la couche » et « Tous les
 changements visibles » permettent d’annuler la ligne d’historique choisie sans
 sélectionner son objet sur la carte. Le menu indique l’objet et sa table ; la
@@ -26,7 +36,7 @@ Les trois choix définissent seulement le périmètre : **Couche source — réc
 pour la table de la couche, **Objet sélectionné** pour son seul objet, et
 **Tous les changements visibles** pour toutes les tables autorisées par la
 connexion. « Visibles » désigne les droits d’accès, pas l’emprise de la carte.
-Archive installable : `farois_audit_rollback.0.3.3.zip`.
+Archive installable : `farois_audit_rollback.0.3.4.zip`.
 
 Version 0.3.2 : correction du crash `StopIteration` avec une sélection QGIS comptée
 mais dont le fournisseur ne renvoie plus l’objet. Une sélection vide, devenue invalide
@@ -162,8 +172,11 @@ le rafraîchissement et les dialogues Qt.
 
 Le panneau permet de choisir soit la couche active, soit une couche PostgreSQL
 du projet QGIS. La sélection de l’objet source est réévaluée lorsque la couche
-ou sa sélection change. L’historique peut être actualisé automatiquement toutes
-les cinq secondes, ou manuellement via le menu contextuel de la table.
+ou sa sélection change. L’option **Actualiser toutes les 5 s**, désactivée par
+défaut, permet une actualisation périodique de la première page. Elle est
+suspendue pendant un chargement, lorsque le panneau est masqué et après le
+chargement de plusieurs pages. Le menu contextuel de la table permet toujours
+d’actualiser manuellement l’historique.
 
 Le fichier mockup.svg documente l’ergonomie cible. Le menu Farois et le clic
 droit du panneau présentent deux actions distinctes : Annuler la modification et

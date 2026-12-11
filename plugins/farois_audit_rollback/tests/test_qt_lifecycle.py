@@ -980,6 +980,80 @@ def page_repository():
     )
 
 
+def test_native_default_refresh_keeps_loaded_history_on_repeated_timer_events(native_qt):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.iface.window.show()
+    q.panel.show()
+    q.app.processEvents()
+    q.panel.load_history(silent=True)
+    requests[0].finished(None, {"items": [page_row(1)], "next_cursor": None}, page_repository())
+    q.panel.table.selectRow(0)
+    label = q.panel.connection_label.text()
+    # Also ignore a timeout already queued before the option was disabled.
+    for _ in range(5):
+        q.panel.refresh_timer.timeout.emit()
+        q.app.processEvents()
+    assert len(requests) == 1
+    assert q.panel.table.rowCount() == 1
+    assert q.panel._entry_for_current_row().change_id == page_row(1)["change_id"]
+    assert q.panel.connection_label.text() == label
+    assert not q.panel.auto_refresh.isChecked()
+    assert not q.panel.refresh_timer.isActive()
+    assert q.panel.auto_refresh.text() == "Actualiser toutes les 5 s"
+    assert q.panel.refresh_timer.interval() == 5000
+
+
+def test_native_periodic_refresh_is_explicit_and_stops_when_unchecked(native_qt):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.iface.window.show()
+    q.panel.show()
+    q.app.processEvents()
+    q.panel.load_history(silent=True)
+    requests[0].finished(None, {"items": [page_row(1)], "next_cursor": None}, page_repository())
+    q.panel.auto_refresh.setChecked(True)
+    assert q.panel.refresh_timer.isActive()
+    assert len(requests) == 1  # enabling the timer does not reset results immediately
+    q.panel.refresh_timer.timeout.emit()
+    assert len(requests) == 2 and q.panel._loading
+    for _ in range(3):
+        q.panel.refresh_timer.timeout.emit()
+    assert len(requests) == 2  # an in-flight page is never canceled by the timer
+    requests[1].finished(None, {"items": [page_row(2)], "next_cursor": None}, page_repository())
+    q.panel.auto_refresh.setChecked(False)
+    assert not q.panel.refresh_timer.isActive()
+    q.panel.refresh_timer.timeout.emit()
+    assert len(requests) == 2 and q.panel.table.rowCount() == 1
+    assert q.panel.model.entries[0].change_id == page_row(2)["change_id"]
+
+
+def test_native_periodic_refresh_preserves_multiple_pages_and_hidden_or_closed_panel(native_qt):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.iface.window.show()
+    q.panel.show()
+    q.app.processEvents()
+    q.panel.load_history(silent=True)
+    cursor = ("2026-12-11 08:00:00", page_row(1)["change_id"])
+    requests[0].finished(None, {"items": [page_row(1)], "next_cursor": cursor}, page_repository())
+    q.panel.load_more_history()
+    requests[1].finished(None, {"items": [page_row(2)], "next_cursor": None}, page_repository())
+    q.panel.auto_refresh.setChecked(True)
+    for _ in range(3):
+        q.panel.refresh_timer.timeout.emit()
+    assert len(requests) == 2 and q.panel.table.rowCount() == 2
+    # Hidden docks also suspend the timer callback when only one page is loaded.
+    q.panel._pages_loaded = 1
+    q.panel.hide()
+    q.panel.refresh_timer.timeout.emit()
+    assert len(requests) == 2 and q.panel.table.rowCount() == 2
+    q.panel.dispose()
+    assert not q.panel.refresh_timer.isActive()
+    q.panel.refresh_timer.timeout.emit()
+    assert len(requests) == 2
+
+
 def test_native_pages_append_evict_and_ignore_reentrant_scroll(native_qt, monkeypatch):
     q = native_qt
     requests, _ = paged_native_panel(q)

@@ -4,7 +4,7 @@ qgisMinimumVersion=3.28
 qgisMaximumVersion=4.99
 supportsQt6=True
 description=Historique et rollback sécurisé des changements Farois FTTH
-version=0.3.3
+version=0.3.4
 icon=farois-logo.png
 author=Farois
 experimental=False
@@ -14,6 +14,7 @@ tags=PostgreSQL, audit, rollback, FTTH
 about=Plugin autonome pour consulter et annuler des changements via le moteur PostgreSQL Farois ; les administrateurs autorisés dans Farois peuvent annuler les changements des autres via une session API humaine.
 hasProcessingProvider=False
 
-changelog=v0.3.3 - Chargement progressif en arriere-plan et recherche serveur, notamment par utilisateur, dans tout l historique autorise. Pages stables, fenetre memoire bornee et protection des reponses obsoletes. Annulation depuis Changements recents et Tous les changements visibles sans selection cartographique ; cible, connexion et droits revalides.
+changelog=v0.3.4 - Correction du rechargement en boucle a l ouverture : actualisation periodique desactivee par defaut, minuterie demarree uniquement par l option explicite Actualiser toutes les 5 s et arretee au decochage. Chargement initial, recherche, pages et protections de connexion conserves.
+    v0.3.3 - Chargement progressif en arriere-plan et recherche serveur, notamment par utilisateur, dans tout l historique autorise. Pages stables, fenetre memoire bornee et protection des reponses obsoletes. Annulation depuis Changements recents et Tous les changements visibles sans selection cartographique ; cible, connexion et droits revalides.
     v0.3.2 - Une selection QGIS dont le fournisseur ne retourne plus aucun objet ne provoque plus StopIteration dans le panneau ou les actions. Message explicite, annulation desactivee, selection revalidee avant confirmation.
     v0.3.1 - RBAC par role dans Farois Administration > Plugins QGIS (migration 667). Annulation des autres reservee aux ADMIN autorises ; MANAGER ne peut plus annuler les autres. API permissions obligatoire pour annulation administrative.

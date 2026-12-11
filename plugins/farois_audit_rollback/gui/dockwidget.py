@@ -188,8 +188,12 @@ if QGIS_AVAILABLE:
             )
             self.navigation_label.setWordWrap(True)
             main.addWidget(self.navigation_label)
-            self.auto_refresh = QCheckBox("Actualisation automatique")
-            self.auto_refresh.setChecked(True)
+            self.auto_refresh = QCheckBox("Actualiser toutes les 5 s")
+            self.auto_refresh.setChecked(False)
+            self.auto_refresh.setToolTip(
+                "Recharge la première page toutes les cinq secondes si vous activez cette option. "
+                "Suspendu pendant un chargement et après le chargement de plusieurs pages."
+            )
             main.addWidget(self.auto_refresh)
             self.connection_label = QLabel(
                 "Connexion : en attente de la couche source."
@@ -213,7 +217,9 @@ if QGIS_AVAILABLE:
             self._signals.connect(
                 self.refresh_timer.timeout, self._auto_refresh, self.refresh_timer
             )
-            self.refresh_timer.start()
+            self._signals.connect(
+                self.auto_refresh.toggled, self._periodic_refresh_changed, self.auto_refresh
+            )
             self._connect_project_signals()
             self._populate_layers()
             self._update_actions()
@@ -428,6 +434,13 @@ if QGIS_AVAILABLE:
             self.repository = repository_for_layer(layer)
             self._signals.replace_database(self.repository)
             self._repository_key = key
+
+        @live_ui
+        def _periodic_refresh_changed(self, enabled):
+            if enabled:
+                self.refresh_timer.start()
+            else:
+                self.refresh_timer.stop()
 
         @live_ui
         def _auto_refresh(self):
