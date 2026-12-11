@@ -1,6 +1,8 @@
 """Dockable QGIS UI with selectable source layer and automatic refresh."""
 
 import json
+from dataclasses import replace
+from weakref import ref
 
 try:
     from qgis.PyQt.QtWidgets import (
@@ -9,6 +11,7 @@ try:
         QVBoxLayout,
         QHBoxLayout,
         QLineEdit,
+        QPushButton,
         QCheckBox,
         QTableWidget,
         QTableWidgetItem,
@@ -38,7 +41,11 @@ from ..api.farois_client import (
     FaroisNotAuthenticated,
     undo_had_effect,
 )
-from ..db.qgis_connection import repository_for_layer, selected_context, layer_context
+from ..db.qgis_connection import (
+    repository_for_layer, selected_context, layer_context, capture_connection_context,
+    bind_repository_session,
+)
+from .history_loader import submit_history_page
 from .lifecycle import SignalScope, live_ui
 from .feature_navigation import (
     find_history_feature,
@@ -88,11 +95,26 @@ if QGIS_AVAILABLE:
             self.destroyed.connect(self._signals.dispose)
             self._source_layer = None
             self._last_context = None
+            self._loaded_source_key = None
+            self._loaded_history_scope = None
+            self._loaded_repository = None
+            self._loaded_auth_key = None
             self._loading = False
             self._undo_in_progress = False
             self._navigation_in_progress = False
             self._context_menu_open = False
             self._repository_key = None
+            self._history_generation = 0
+            self._page_request_serial = 0
+            self._history_task = None
+            self._active_history_request = None
+            self._history_query = None
+            self._next_cursor = None
+            self._pages_loaded = 0
+            self._history_rows_seen = 0
+            self._server_filtered = False
+            self._history_read_error = None
+            self._cache_rows = self._history_cache_rows()
             root = QWidget()
             main = QVBoxLayout(root)
             self.api_label = QLabel()
@@ -133,7 +155,7 @@ if QGIS_AVAILABLE:
                 QLineEdit(),
                 QLineEdit(),
             )
-            self.user.setPlaceholderText("Utilisateur")
+            self.user.setPlaceholderText("Rechercher un utilisateur / e-mail dans tout l’historique")
             self.provenance.setPlaceholderText("Provenance")
             self.column.setPlaceholderText("Colonne")
             self.cancelable = QCheckBox("Annulables uniquement")
@@ -155,6 +177,11 @@ if QGIS_AVAILABLE:
             self.table.itemSelectionChanged.connect(self._update_actions)
             self.table.cellDoubleClicked.connect(self.identify_history_object)
             main.addWidget(self.table, 1)
+            self.more_history = QPushButton("Charger davantage")
+            self.more_history.setEnabled(False)
+            self.more_history.clicked.connect(self.load_more_history)
+            main.addWidget(self.more_history)
+            self.table.verticalScrollBar().valueChanged.connect(self._history_scroll_changed)
 
             self.navigation_label = QLabel(
                 "Clic droit sur l’historique : identifier, zoomer, sélectionner."
@@ -173,8 +200,12 @@ if QGIS_AVAILABLE:
             self.setMinimumWidth(320)
 
             self.history_scope.currentIndexChanged.connect(self._history_scope_changed)
+            self.search_timer = QTimer(self)
+            self.search_timer.setSingleShot(True)
+            self.search_timer.setInterval(350)
+            self._signals.connect(self.search_timer.timeout, self._filters_changed, self.search_timer)
             for edit in (self.user, self.provenance, self.column):
-                edit.editingFinished.connect(self._filters_changed)
+                edit.textChanged.connect(self._schedule_filters_changed)
             self.cancelable.stateChanged.connect(self._filters_changed)
 
             self.refresh_timer = QTimer(self)
@@ -272,7 +303,8 @@ if QGIS_AVAILABLE:
 
         @live_ui
         def _on_selection_changed(self, *args):
-            self.refresh_context(auto=True)
+            # Recent/visible history is independent of the map selection.
+            self.refresh_context(auto=self._history_mode() == "object")
 
         @live_ui
         def refresh_context(self, auto=False):
@@ -301,7 +333,13 @@ if QGIS_AVAILABLE:
                 f"sélection : {len(selected)} objet(s)"
             )
             if auto and (mode != "object" or len(selected) == 1):
-                self.load_history(silent=True)
+                same_paged_source = (
+                    self._pages_loaded > 1
+                    and self._loaded_source_key == self._source_key(layer)
+                    and self._loaded_history_scope == mode
+                )
+                if not same_paged_source:
+                    self.load_history(silent=True)
             self._update_actions()
 
         def _selected_context(self):
@@ -333,8 +371,54 @@ if QGIS_AVAILABLE:
             self._clear_history()
             self.load_history()
 
+        def _history_mode(self):
+            scope = getattr(self, "history_scope", None)
+            return scope.currentData() if scope is not None else "object"
+
+        @staticmethod
+        def _source_key(layer):
+            if layer is None or sip.isdeleted(layer):
+                raise ValueError("La couche source n'est plus disponible. Actualisez l'historique.")
+            if layer.type() != 0 or layer.providerType() != "postgres":
+                raise ValueError("Choisissez une couche source PostgreSQL.")
+            # Keep only an in-memory fingerprint, never expose authentication data.
+            return layer.id(), hash(layer.source())
+
+        @staticmethod
+        def _connection_context_key(spec):
+            if spec is None:
+                return None
+            parameters = getattr(spec, "bridge_parameters", None) or {}
+            return hash((
+                spec.connection_info, tuple(sorted(spec.tls.items())),
+                tuple(sorted(parameters.items())), getattr(spec, "bridge_token", None),
+            ))
+
+        def _loaded_history_source(self, check_auth=False):
+            layer = self._resolve_source_layer()
+            key = self._source_key(layer)
+            if (
+                self._last_context is None
+                or key != self._loaded_source_key
+                or self._history_mode() != self._loaded_history_scope
+                or self.repository is None
+                or self.repository is not self._loaded_repository
+            ):
+                raise ValueError(
+                    "La couche source, sa connexion ou l'historique a changé. Actualisez l'historique."
+                )
+            if getattr(self, "_history_query", None) is not None and self._query_api_context(
+                self._history_query
+            ) != self._api_history_context():
+                raise ValueError("La session Farois a changé. Actualisez l'historique.")
+            if check_auth and self._connection_context_key(
+                self._capture_history_source(layer)
+            ) != self._loaded_auth_key:
+                raise ValueError("L'identité ou la connexion QGIS a changé. Actualisez l'historique.")
+            return layer
+
         def _ensure_repository(self, layer):
-            key = (layer.id(), hash(layer.source()))
+            key = self._source_key(layer)
             if self.repository is not None and self._repository_key == key:
                 return
             if self.repository is not None:
@@ -352,89 +436,316 @@ if QGIS_AVAILABLE:
                 and self.auto_refresh.isChecked()
                 and not self._undo_in_progress
                 and not self._navigation_in_progress
+                and not self._loading
+                and self._pages_loaded <= 1
+                and not self.search_timer.isActive()
             ):
                 self.refresh_context(auto=True)
 
         @live_ui
+        def _schedule_filters_changed(self, *args):
+            self._invalidate_history_request()
+            self._loaded_source_key = None
+            self._loaded_repository = None
+            self._next_cursor = None
+            self.connection_label.setText("Recherche dans tout l’historique autorisé…")
+            self._update_paging_button()
+            self._update_actions()
+            self.search_timer.start()
+
+        @live_ui
         def _filters_changed(self, *args):
-            self._clear_history()
-            self.load_history()
+            self.search_timer.stop()
+            self.load_history(silent=True)
+
+        @staticmethod
+        def _history_cache_rows():
+            try:
+                from qgis.core import QgsSettings
+                value = int(QgsSettings().value("farois_audit_rollback/history_cache_rows", 2000))
+            except (ImportError, ValueError, TypeError):
+                value = 2000
+            return max(200, min(value, 10000))
+
+        def _capture_history_source(self, layer):
+            return capture_connection_context(layer)
+
+        def _submit_history_page(self, spec, parameters, finished):
+            return submit_history_page(spec, parameters, finished)
+
+        def _invalidate_history_request(self):
+            self._history_generation += 1
+            self._active_history_request = None
+            task, self._history_task = self._history_task, None
+            if task is not None:
+                task.cancel()
+            self._loading = False
+
+        def _api_history_context(self):
+            api = getattr(self, "api", None)
+            admin = self._admin_api()
+            return (
+                admin, getattr(api, "user_id", None) if admin else None,
+                getattr(api, "permissions", {}).get("rollback_own", True) if admin else True,
+            )
+
+        @staticmethod
+        def _query_api_context(signature):
+            parameters = dict(signature[2])
+            return parameters["admin_view"], parameters["admin_user_id"], parameters["admin_rollback_own"]
+
+        def _history_parameters(self, schema, table, record_id):
+            api = getattr(self, "api", None)
+            admin = self._admin_api()
+            return dict(
+                schema_name=schema, table_name=table, record_id=record_id,
+                user=self.user.text().strip(), provenance=self.provenance.text().strip(),
+                column=self.column.text().strip(), cancelable_only=self.cancelable.isChecked(),
+                limit=200, admin_view=admin,
+                admin_user_id=getattr(api, "user_id", None) if admin else None,
+                admin_rollback_own=getattr(api, "permissions", {}).get("rollback_own", True) if admin else True,
+            )
 
         @live_ui
         def load_history(self, *args, silent=False):
-            if (
-                self._undo_in_progress
-                or self._navigation_in_progress
-                or self._context_menu_open
-            ):
+            if self._undo_in_progress or self._navigation_in_progress or self._context_menu_open:
                 return
-            if self._loading:
+            self.search_timer.stop()
+            selected_ids = [entry.change_id for entry in self._selected_history_entries()]
+            self._clear_history()
+            self._start_history_page(False, silent, selected_ids)
+
+        @live_ui
+        def load_more_history(self, *args):
+            if self._loading or self._next_cursor is None or self._undo_in_progress:
                 return
-            self._loading = True
+            self._start_history_page(True, True)
+
+        @live_ui
+        def _history_scroll_changed(self, value):
+            scroll = self.table.verticalScrollBar()
+            if value > 0 and value >= scroll.maximum() - 2:
+                self.load_more_history()
+
+        def _start_history_page(self, append, silent, selected_ids=None):
             try:
                 layer, schema, table, record_id = self._history_context()
-                self._ensure_repository(layer)
-                mode = self.history_scope.currentData()
-                if mode == "object":
-                    rows = self.repository.history(schema, table, record_id)
-                    self.context_label.setText(
-                        f"Objet : {schema}.{table} — UUID : {record_id}"
+                source_key = self._source_key(layer)
+                mode = self._history_mode()
+                parameters = self._history_parameters(schema, table, record_id)
+                spec = self._capture_history_source(layer)
+                # Auth expansion is only inspected here on GUI, never in the worker.
+                auth_key = self._connection_context_key(spec)
+                signature = (source_key, mode, tuple(parameters.items()), auth_key)
+                if append and signature != self._history_query:
+                    raise ValueError("La source ou les filtres ont changé. Actualisez l'historique.")
+                if not append:
+                    self._history_query = signature
+                parameters["before"] = self._next_cursor if append else None
+                self._page_request_serial += 1
+                token = self._history_generation, self._page_request_serial, signature
+                self._active_history_request = token
+                self._loading = True
+                self.connection_label.setText(
+                    "Chargement de l’historique… La recherche porte sur tout le périmètre autorisé."
+                )
+                self._update_paging_button()
+                self._update_actions()
+                owner = ref(self)
+
+                def finished(exception, page, repository):
+                    panel = owner()
+                    if panel is None or not panel.is_usable():
+                        if repository is not None:
+                            repository.close()
+                        return
+                    panel._finish_history_page(
+                        token, source_key, mode, record_id, append, silent,
+                        selected_ids, exception, page, repository,
                     )
-                elif mode == "layer":
-                    rows = self.repository.layer_history(schema, table)
-                    self.context_label.setText(
-                        f"Couche : {schema}.{table} — 200 derniers changements visibles"
+
+                task = self._submit_history_page(spec, parameters, finished)
+                if self._active_history_request == token:
+                    self._history_task = task
+            except Exception as exc:
+                self._loading = False
+                if not append:
+                    self._clear_history()
+                    self._history_read_error = str(exc)
+                self.connection_label.setText(f"Lecture impossible : {exc}")
+                self._update_paging_button()
+                self._update_actions()
+                if not silent:
+                    QMessageBox.critical(self, "Farois", str(exc))
+
+        def _finish_history_page(
+            self, token, source_key, mode, record_id, append, silent,
+            selected_ids, exception, page, repository,
+        ):
+            if token != self._active_history_request:
+                if repository is not None and repository is not self.repository:
+                    repository.close()
+                return
+            self._history_task = None
+            try:
+                if (
+                    self._source_key(self._resolve_source_layer()) != source_key
+                    or self._history_mode() != mode
+                    or self._connection_context_key(
+                        self._capture_history_source(self._resolve_source_layer())
+                    ) != token[2][3]
+                    or self._query_api_context(token[2]) != self._api_history_context()
+                ):
+                    raise ValueError(
+                        "La couche source ou sa connexion a changé pendant la lecture. Actualisez l'historique."
                     )
-                else:
-                    rows = self.repository.visible_history()
-                    self.context_label.setText(
-                        "Tous les changements autorisés par PostgreSQL — 200 derniers"
-                    )
+                if exception is not None:
+                    raise exception
+                if page is None:
+                    self.connection_label.setText("Chargement de l’historique annulé.")
+                    return
+                if repository is None:
+                    raise ValueError("La connexion de lecture n'est plus disponible.")
+                if not append:
+                    spec = self._capture_history_source(self._resolve_source_layer())
+                    if spec is not None:
+                        bind_repository_session(
+                            repository, self._resolve_source_layer(), getattr(spec, "bridge_token", None)
+                        )
+                    self._signals.replace_database(repository)
+                    self.repository = repository
+                    self._repository_key = source_key
+                elif self.repository is not self._loaded_repository:
+                    raise ValueError("La connexion du panneau a changé. Actualisez l'historique.")
+                self._server_filtered = True
+                rows = page["items"]
+                entries = [self._entry_view(HistoryEntry.from_row(row)) for row in rows]
+                self._next_cursor = page["next_cursor"]
+                self._history_rows_seen += len(rows)
+                self._pages_loaded += 1
+                self._last_context = source_key[0], record_id
+                self._loaded_source_key = source_key
+                self._loaded_history_scope = mode
+                self._loaded_repository = self.repository
+                self._loaded_auth_key = token[2][3]
                 if not self.repository.engine_available:
                     self.cancelable.blockSignals(True)
                     self.cancelable.setChecked(False)
                     self.cancelable.blockSignals(False)
+                    key, loaded_mode, filters, auth = self._history_query
+                    filters = dict(filters)
+                    filters["cancelable_only"] = False
+                    self._history_query = key, loaded_mode, tuple(filters.items()), auth
+                if append:
+                    selected = [entry.change_id for entry in self._selected_history_entries()]
+                    added, evicted = self.model.append_entries(entries, self._cache_rows)
+                    self._append_history_rows(added, evicted, selected)
+                else:
+                    self.model.set_entries(entries)
+                    self._render(selected_ids)
                 self.cancelable.setEnabled(bool(self.repository.engine_available))
-                self.cancelable.setToolTip(
-                    "Ce filtre nécessite le moteur d’annulation."
-                )
-                selected_ids = [e.change_id for e in self._selected_history_entries()]
-                same_context = self._last_context == (layer.id(), record_id)
-                self.model.set_entries(
-                    self._entry_view(HistoryEntry.from_row(row)) for row in rows
-                )
-                self._last_context = (layer.id(), record_id)
-                self._render(selected_ids if same_context else None)
-                shown = len(self._filtered_entries())
-                summary = f"{len(rows)} entrée(s) chargée(s), {shown} affichée(s). "
-                if not rows:
-                    summary += "Aucun changement visible pour ce périmètre. Essayez « Tous les changements visibles ». "
-                elif not shown:
+                self.cancelable.setToolTip("Filtrer les résultats sur tout l’historique autorisé.")
+                scope_label = {
+                    "object": f"Objet : {record_id}", "layer": "Changements récents de la couche source",
+                    "visible": "Tous les changements visibles par cette connexion",
+                }[mode]
+                self.context_label.setText(scope_label)
+                cached = len(self.model.entries)
+                summary = f"{cached} entrée(s) chargée(s), {cached} affichée(s). "
+                if not cached:
+                    summary += "Aucun changement visible ne correspond à la recherche. "
+                elif self._history_rows_seen > cached:
                     summary += (
-                        "Les filtres masquent toutes les entrées ; réinitialisez-les. "
+                        f"{self._history_rows_seen} parcourues ; seules les {self._cache_rows} "
+                        "dernières chargées restent en mémoire. "
                     )
-                self.connection_label.setText(
-                    "Connexion PostgreSQL de la couche : OK. "
-                    + summary
-                    + (
-                        (
-                            "Moteur d'annulation FIELD disponible ; auteur et identité vérifiés par PostgreSQL."
-                            if getattr(self.repository, "engine_contract", None)
-                            == "legacy_field"
-                            else "Moteur d'annulation disponible."
-                        )
-                        if self.repository.engine_available
-                        else "Le moteur d’annulation Farois est indisponible pour cette connexion (installation, contrat ou droits PostgreSQL)."
-                    )
-                )
+                if self._next_cursor is None:
+                    summary += "Fin des résultats. "
+                summary += "La recherche couvre tout l’historique autorisé."
+                self.connection_label.setText(summary)
             except Exception as exc:
-                self._clear_history()
+                if not append:
+                    self._clear_history()
+                    self._history_read_error = str(exc)
                 self.connection_label.setText(f"Lecture impossible : {exc}")
                 if not silent:
                     QMessageBox.critical(self, "Farois", str(exc))
             finally:
+                if repository is not None and repository is not self.repository:
+                    repository.close()
+                if self._active_history_request == token:
+                    self._active_history_request = None
                 self._loading = False
+                self._update_paging_button()
                 self._update_actions()
+
+        def _update_paging_button(self):
+            button = getattr(self, "more_history", None)
+            if button is None:
+                return
+            button.setEnabled(not self._loading and self._next_cursor is not None)
+            button.setText(
+                "Chargement…" if self._loading
+                else "Charger davantage" if self._next_cursor is not None
+                else "Fin des résultats"
+            )
+
+        def _append_history_rows(self, added, evicted, selected_ids):
+            self.table.blockSignals(True)
+            self.table.setUpdatesEnabled(False)
+            try:
+                for _ in range(evicted):
+                    self.table.removeRow(0)
+                start = self.table.rowCount()
+                self.table.setRowCount(start + len(added))
+                for index, entry in enumerate(added, start):
+                    self._set_history_row(index, entry)
+                self.table.clearSelection()
+                self.table.setCurrentCell(-1, -1)
+                wanted = {str(value) for value in selected_ids}
+                for index, entry in enumerate(self.model.entries):
+                    if str(entry.change_id) in wanted:
+                        model_index = self.table.model().index(index, 0)
+                        self.table.selectionModel().select(
+                            model_index,
+                            QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+                        )
+                        self.table.selectionModel().setCurrentIndex(
+                            model_index, QItemSelectionModel.SelectionFlag.NoUpdate
+                        )
+            finally:
+                self.table.setUpdatesEnabled(True)
+                self.table.blockSignals(False)
+
+        def _set_history_row(self, r, e):
+            values = [
+                e.changed_at,
+                e.username,
+                e.table_name,
+                e.record_id,
+                e.label,
+                e.operation,
+                columns_label(e),
+                summary_text(e),
+                e.provenance,
+                e.status_message,
+                e.transaction_id,
+            ]
+            tooltip = json.dumps(
+                {"Utilisateur": e.username, "Libellé": e.label, "Provenance": e.provenance,
+                 "Colonnes": e.changed_columns, "Annulation": e.status_message},
+                ensure_ascii=False, default=str,
+            )
+            for c, value in enumerate(values):
+                item = QTableWidgetItem(str(value or ""))
+                if not e.can_undo:
+                    item.setForeground(Qt.GlobalColor.gray)
+                item.setToolTip(tooltip)
+                if c == self.HEADERS.index("Avant → après"):
+                    full = summary_text(e, full=True)
+                    if full:
+                        item.setToolTip(full if len(full) <= 5000 else full[:5000] + "… (Voir les valeurs avant/après)")
+                self.table.setItem(r, c, item)
 
         @live_ui
         def _render(self, selected_id=None):
@@ -451,44 +762,7 @@ if QGIS_AVAILABLE:
             self.table.setCurrentCell(-1, -1)
             self.table.setRowCount(len(entries))
             for r, e in enumerate(entries):
-                values = [
-                    e.changed_at,
-                    e.username,
-                    e.table_name,
-                    e.record_id,
-                    e.label,
-                    e.operation,
-                    columns_label(e),
-                    summary_text(e),
-                    e.provenance,
-                    e.status_message,
-                    e.transaction_id,
-                ]
-                for c, value in enumerate(values):
-                    item = QTableWidgetItem(str(value or ""))
-                    if not e.can_undo:
-                        item.setForeground(Qt.GlobalColor.gray)
-                    item.setToolTip(
-                        json.dumps(
-                            {
-                                "Utilisateur": e.username,
-                                "Libellé": e.label,
-                                "Provenance": e.provenance,
-                                "Colonnes": e.changed_columns,
-                                "Avant": e.before,
-                                "Après": e.after,
-                                "Annulation": e.status_message,
-                            },
-                            ensure_ascii=False,
-                            indent=2,
-                            default=str,
-                        )
-                    )
-                    if c == self.HEADERS.index("Avant → après"):
-                        full = summary_text(e, full=True)
-                        if full:
-                            item.setToolTip(full)
-                    self.table.setItem(r, c, item)
+                self._set_history_row(r, e)
                 if str(e.change_id) in selected_ids:
                     index = self.table.model().index(r, 0)
                     self.table.selectionModel().select(
@@ -503,9 +777,20 @@ if QGIS_AVAILABLE:
 
         @live_ui
         def _clear_history(self):
+            self._invalidate_history_request()
+            self._history_query = None
+            self._history_read_error = None
+            self._next_cursor = None
+            self._pages_loaded = 0
+            self._history_rows_seen = 0
             self._last_context = None
+            self._loaded_source_key = None
+            self._loaded_history_scope = None
+            self._loaded_repository = None
+            self._loaded_auth_key = None
             self.model.set_entries([])
             self.table.setRowCount(0)
+            self._update_paging_button()
             self._update_actions()
 
         def _pending_edit_reason(self, entry):
@@ -531,26 +816,44 @@ if QGIS_AVAILABLE:
         def action_states(self):
             if not self.is_usable():
                 return (False, "Panneau fermé."), (False, "Panneau fermé.")
+            if getattr(self, "_loading", False):
+                reason = "Chargement de l'historique en cours."
+                return (False, reason), (False, reason)
+            if getattr(self, "_history_read_error", None) and self._last_context is None:
+                reason = self._history_read_error
+                return (False, reason), (False, reason)
             if len(self._selected_history_entries()) > 1:
                 reason = "Sélectionnez une seule modification pour une annulation."
                 return (False, reason), (False, reason)
-            if self._admin_api():
-                # L'API annule par change_id : ni mode objet ni sélection carte
-                # (un objet supprimé n'est plus sélectionnable). « Courant » =
-                # historique chargé.
-                current = self._last_context is not None
-            else:
-                scope = getattr(self, "history_scope", None)
-                if scope is not None and scope.currentData() != "object":
-                    reason = "Pour annuler, passez en mode Objet sélectionné et sélectionnez cet objet."
-                    return (False, reason), (False, reason)
-                try:
+            entry = self._entry_for_current_row()
+            try:
+                self._loaded_history_source()
+                if self._history_mode() == "object" and not self._admin_api():
                     layer, _, _, record_id = self._selected_context()
                     current = self._last_context == (layer.id(), record_id)
-                except (ValueError, RuntimeError, AttributeError):
-                    current = False
+                else:
+                    # Layer/visible history targets the chosen audit row. No map
+                    # selection is needed, and SQL still checks its author/scope.
+                    current = True
+                    if entry is not None:
+                        if entry.already_undone:
+                            raise ValueError("Modification déjà annulée")
+                        if not entry.can_undo:
+                            raise ValueError(entry.status_message)
+                        if not entry.in_engine and getattr(
+                            self.repository, "engine_contract", None
+                        ) != "reason":
+                            raise ValueError("Changement hors périmètre du moteur d'annulation.")
+                        if self._history_mode() != "object":
+                            navigation_target(entry)
+            except (ValueError, RuntimeError, AttributeError) as exc:
+                reason = str(exc) or "La source n'est plus disponible. Actualisez l'historique."
+                return (False, reason), (False, reason)
             if self.repository is not None and not self.repository.engine_available:
-                reason = "Le moteur d’annulation Farois est indisponible pour cette connexion (installation, contrat ou droits PostgreSQL)."
+                reason = (
+                    "Le moteur d’annulation Farois est indisponible pour cette connexion "
+                    "(installation, contrat ou droits PostgreSQL)."
+                )
                 return (False, reason), (False, reason)
             blocked = self._pending_edit_reason(self._entry_for_current_row())
             if blocked:
@@ -800,6 +1103,8 @@ if QGIS_AVAILABLE:
             return [entries[row] for row in rows if 0 <= row < len(entries)]
 
         def _filtered_entries(self):
+            if getattr(self, "_server_filtered", False):
+                return self.model.entries
             return self.model.filtered(
                 user=self.user.text(),
                 provenance=self.provenance.text(),
@@ -821,27 +1126,38 @@ if QGIS_AVAILABLE:
                 QMessageBox.warning(self, "Farois", refusal)
                 return
             admin = self._admin_api()
-            if not admin:
-                layer, _, _, record_id = self._selected_context()
-                context = (layer.id(), record_id)
-                selected_ids = layer.selectedFeatureIds()
+            object_selection = self._history_mode() == "object" and not admin
+            try:
+                layer = self._loaded_history_source(check_auth=True)
+                source_key = self._loaded_source_key
+                history_scope = self._loaded_history_scope
+                if object_selection:
+                    layer, _, _, record_id = self._selected_context()
+                    context = (layer.id(), record_id)
+                    selected_ids = layer.selectedFeatureIds()
+            except (ValueError, RuntimeError, AttributeError) as exc:
+                QMessageBox.warning(self, "Farois", str(exc))
+                self._update_actions()
+                return
             repository = self.repository
             target_id = transaction_uuid(entry) if transaction else entry.change_id
             self._undo_in_progress = True
             self._update_actions()
             try:
+                label = entry.label or entry.record_id
+                table = f"{entry.schema_name}.{entry.table_name}" if entry.schema_name else entry.table_name
                 if transaction:
                     title = "Confirmer l'annulation de la transaction"
                     message = (
                         f"Annuler toute la transaction {str(target_id)[:8]} "
+                        f"à partir de « {label} » ({table}) "
                         "(y compris les autres objets et cascades) ?"
                     )
                 else:
                     title = "Confirmer l'annulation de la modification"
-                    label = entry.label or entry.record_id
                     message = (
                         f"Annuler la modification de « {label} » "
-                        f"({entry.table_name}) ?"
+                        f"({table}) ?"
                     )
                 if (
                     QMessageBox.question(
@@ -857,19 +1173,21 @@ if QGIS_AVAILABLE:
                 reason = AUTO_REASON
                 if not self.is_usable():
                     return
-                if admin:
-                    if self.repository is not repository or not any(
-                        item.change_id == entry.change_id for item in self.model.entries
-                    ):
-                        raise ValueError(
-                            "L'historique a changé pendant la confirmation. Actualisez l'historique."
-                        )
-                else:
+                self._loaded_history_source(check_auth=True)
+                if (
+                    self.repository is not repository
+                    or self._loaded_source_key != source_key
+                    or self._loaded_history_scope != history_scope
+                    or self._admin_api() != admin
+                    or self._entry_for_current_row() is not entry
+                    or not any(item is entry for item in self.model.entries)
+                ):
+                    raise ValueError(
+                        "La source ou la ligne d'historique a changé pendant la confirmation. Actualisez l'historique."
+                    )
+                if object_selection:
                     current_layer, _, _, current_id = self._selected_context()
-                    if (
-                        current_layer.id(),
-                        current_id,
-                    ) != context or self.repository is not repository:
+                    if (current_layer.id(), current_id) != context:
                         raise ValueError(
                             "La couche source ou la sélection a changé. Actualisez l'historique."
                         )
@@ -893,7 +1211,7 @@ if QGIS_AVAILABLE:
                         json.dumps(undo_id, ensure_ascii=False, default=str),
                     )
                     return
-                if admin:
+                if admin or not object_selection:
                     self._reload_entry_layers(entry)
                 else:
                     layer.reload()
@@ -934,7 +1252,17 @@ if QGIS_AVAILABLE:
             return api is not None and api.is_admin
 
         def _entry_view(self, entry):
-            return entry.as_admin() if self._admin_api() else entry
+            if self._admin_api():
+                api = self.api
+                author = (entry.raw or {}).get("undo_author_id") if isinstance(entry.raw, dict) else None
+                if author and str(author) == getattr(api, "user_id", None):
+                    if getattr(api, "permissions", {}).get("rollback_own") is not True:
+                        return replace(
+                            entry, can_undo=False,
+                            refusal_reason="Annulation de vos changements désactivée par l’administrateur.",
+                        )
+                return entry.as_admin()
+            return entry
 
         def _render_api_status(self):
             label = getattr(self, "api_label", None)
@@ -986,7 +1314,7 @@ if QGIS_AVAILABLE:
                 self._api_notice = f"Farois : connexion automatique impossible — {exc}"
                 outcome = AUTO_FAILED
             else:
-                if profile.is_admin:
+                if api.is_admin:
                     self._api_notice = None
                     self.api_session_changed()
                     return AUTO_CONNECTED
@@ -995,7 +1323,7 @@ if QGIS_AVAILABLE:
                 self._api_notice = (
                     f"Farois : le compte {profile.email} a le rôle {profile.role} — "
                     "connexion automatique annulée (annulation via l'API réservée aux "
-                    "rôles ADMIN et MANAGER)."
+                    "administrateurs autorisés)."
                 )
                 outcome = AUTO_NOT_ADMIN
             self._render_api_status()
@@ -1024,7 +1352,7 @@ if QGIS_AVAILABLE:
                 else:
                     self._render_api_status()
                 return
-            if not profile.is_admin:
+            if not api.is_admin:
                 store = getattr(self, "store", None)
                 if store is not None:
                     store.clear()
@@ -1033,7 +1361,7 @@ if QGIS_AVAILABLE:
                     self,
                     "Farois",
                     f"Le compte {profile.email} a le rôle {profile.role} : "
-                    "l'annulation via l'API est réservée aux rôles ADMIN et MANAGER.",
+                    "l’annulation des autres utilisateurs est réservée aux administrateurs autorisés dans Farois.",
                 )
             self.api_session_changed()
 
@@ -1175,6 +1503,10 @@ if QGIS_AVAILABLE:
             )
 
         def dispose(self):
+            self._invalidate_history_request()
+            search_timer = getattr(self, "search_timer", None)
+            if search_timer is not None and not sip.isdeleted(search_timer):
+                search_timer.stop()
             self._signals.dispose()
             timer = getattr(self, "refresh_timer", None)
             if timer is not None and not sip.isdeleted(timer):

@@ -35,11 +35,19 @@ def source(monkeypatch):
         def indexFromName(self, name):
             return names.index(name) if name in names else -1
 
-    feature = {"fid": 123, "id": ID}
+    class Feature(dict):
+        def isValid(self):
+            return True
+
+        def id(self):
+            return 123
+
+    feature = Feature(fid=123, id=ID)
     layer = SimpleNamespace(
         type=lambda: 0,
         providerType=lambda: "postgres",
         selectedFeatureCount=lambda: 1,
+        selectedFeatureIds=lambda: [123],
         source=lambda: "authcfg=fixture",
         dataProvider=lambda: SimpleNamespace(pkAttributeIndexes=lambda: [0]),
         getSelectedFeatures=lambda: iter([feature]),
@@ -129,3 +137,47 @@ def test_explicit_certificate_parameters_are_preserved(source, monkeypatch):
     monkeypatch.setitem(sys.modules, "psycopg2", driver)
     repository_for_layer(layer)
     driver.connect.assert_called_once_with("service=fixture", connect_timeout=5, **tls)
+
+
+def test_counted_selection_with_empty_provider_iterator_is_a_user_error(source):
+    layer, _, _ = source
+    layer.getSelectedFeatures = lambda: iter(())
+    with pytest.raises(ValueError, match="n'est plus disponible"):
+        selected_context(layer)
+
+
+def test_invalid_provider_feature_is_a_user_error(source):
+    layer, _, _ = source
+    layer.getSelectedFeatures = lambda: iter([SimpleNamespace(isValid=lambda: False)])
+    with pytest.raises(ValueError, match="n'est plus disponible"):
+        selected_context(layer)
+
+
+def test_selection_changed_to_another_single_feature_is_refused(source):
+    layer, _, _ = source
+    selections = iter(([123], [124]))
+    layer.selectedFeatureIds = lambda: next(selections)
+    with pytest.raises(ValueError, match="sélection a changé"):
+        selected_context(layer)
+
+
+def test_selection_cleared_during_provider_read_is_refused(source):
+    layer, _, _ = source
+    counts = iter((1, 0))
+    layer.selectedFeatureCount = lambda: next(counts)
+    with pytest.raises(ValueError, match="sélection a changé"):
+        selected_context(layer)
+
+
+def test_feature_outside_the_selected_ids_is_refused(source):
+    layer, _, _ = source
+    layer.selectedFeatureIds = lambda: [456]
+    with pytest.raises(ValueError, match="sélection a changé"):
+        selected_context(layer)
+
+
+def test_removed_uuid_attribute_is_a_user_error(source):
+    layer, feature, _ = source
+    del feature["id"]
+    with pytest.raises(ValueError, match="UUID"):
+        selected_context(layer)

@@ -40,12 +40,24 @@ class Response:
 class Opener:
     """Rejoue des réponses dans l'ordre et garde les requêtes envoyées."""
 
-    def __init__(self, *answers):
+    def __init__(self, *answers, permissions=None):
         self.answers, self.requests = list(answers), []
+        self.permissions = permissions
 
     def open(self, request, timeout):
         self.requests.append((request, timeout))
-        answer = self.answers.pop(0)
+        if request.full_url.endswith("/api/v1/history/permissions"):
+            answer = self.permissions
+            if answer is None:
+                role = "VIEWER" if getattr(self, "last_role", "") == "VIEWER" else getattr(self, "last_role", "ADMIN")
+                answer = {
+                    "role": role, "history_access": True,
+                    "rollback_own": role == "ADMIN", "rollback_others": role == "ADMIN",
+                }
+        else:
+            answer = self.answers.pop(0)
+            if isinstance(answer, dict) and "role" in answer:
+                self.last_role = answer["role"]
         if isinstance(answer, BaseException):
             raise answer
         if isinstance(answer, Response):
@@ -200,12 +212,18 @@ class Network(urllib.request.BaseHandler):
 
     handler_order = 100
 
-    def __init__(self, *answers):
+    def __init__(self, *answers, permissions=None):
         self.answers, self.requests = list(answers), []
+        self.permissions = permissions
 
     def http_open(self, request):
         self.requests.append(request)
-        code, body, headers = self.answers.pop(0)
+        if request.full_url.endswith("/api/v1/history/permissions"):
+            code, body, headers = 200, {
+                "role": "ADMIN", "history_access": True, "rollback_own": True, "rollback_others": True,
+            }, {}
+        else:
+            code, body, headers = self.answers.pop(0)
         pairs = headers.items() if isinstance(headers, dict) else headers
         message = email.message_from_string(
             "".join(f"{key}: {value}\n" for key, value in pairs) + "\n"
@@ -246,7 +264,7 @@ def test_redirect_is_refused_and_never_followed(code):
         client.revert_change("c-1", "FIELD", "motif")
     assert not isinstance(err.value, fc.FaroisApiUnavailable)
     assert err.value.status == code
-    assert len(network.requests) == 3  # rien n'a suivi la redirection
+    assert len(network.requests) == 4  # rien n'a suivi la redirection
     assert all(r.host == "api:8080" for r in network.requests)
 
 
@@ -365,7 +383,7 @@ def with_refresh(*answers, store=None, remember=False):
     return client, opener
 
 
-def sent(opener, start=2):
+def sent(opener, start=3):
     """(chemin, Authorization, Cookie) des requêtes envoyées après le login."""
     return [
         (r.full_url.removeprefix("http://api:8080"), r.get_header("Authorization"),
@@ -522,7 +540,7 @@ def test_without_refresh_token_a_401_is_never_refreshed():
     client, opener = logged_in(http_error(401, {"detail": "Session expirée"}))
     with pytest.raises(fc.FaroisNotAuthenticated):
         client.revert_change("c-1", "FIELD", "motif")
-    assert len(opener.requests) == 3  # login, me, revert : aucun /auth/refresh
+    assert len(opener.requests) == 4  # login, me, permissions, revert : aucun /auth/refresh
 
 
 def test_logout_revokes_the_server_session_then_forgets_everything():
@@ -554,7 +572,7 @@ def test_logout_without_session_makes_no_request():
 def test_forget_drops_the_session_without_revoking_it():
     client, opener = with_refresh()
     client.forget()
-    assert len(opener.requests) == 2  # login, me : rien vers /auth/logout
+    assert len(opener.requests) == 3  # login, me, permissions : rien vers /auth/logout
     assert (client._token, client._refresh_token, client.profile) == (None, None, None)
 
 
@@ -570,7 +588,10 @@ def test_default_opener_reads_set_cookie_and_never_replays_cookies():
     client.login(ME["email"], "secret")
     assert client._refresh_token == REFRESH
     client.resume(client._refresh_token)
-    login, me, refresh, me_again = network.requests
+    login, me, refresh, me_again = [
+        request for request in network.requests
+        if not request.full_url.endswith("/api/v1/history/permissions")
+    ]
     # Aucun cookie jar : jamais de cookie access_token à côté du Bearer.
     assert me.get_header("Cookie") is None and me_again.get_header("Cookie") is None
     assert refresh.get_header("Cookie") == f"refresh_token={REFRESH}"
@@ -588,11 +609,50 @@ def test_automatic_resume_uses_the_short_timeout_interactive_calls_keep_theirs()
     client.revert_change("c-1", "FIELD", "motif")
     assert (fc.RESUME_TIMEOUT_S, fc.TIMEOUT_S) == (5, 10)
     # resume + /me : 5 s ; requête, rafraîchissement silencieux et relance : 10 s.
-    assert [timeout for _, timeout in opener.requests] == [5, 5, 10, 10, 10]
+    assert [timeout for _, timeout in opener.requests] == [5, 5, 5, 10, 10, 10]
 
 
 def test_resume_timeout_is_a_client_parameter():
     opener = Opener(refresh_response(), ME)
     client = fc.FaroisApiClient("http://api", opener=opener, resume_timeout=2)
     client.resume(REFRESH)
-    assert [timeout for _, timeout in opener.requests] == [2, 2]
+    assert [timeout for _, timeout in opener.requests] == [2, 2, 2]
+
+
+@pytest.mark.parametrize("role,others,expected", [
+    ("ADMIN", True, True), ("ADMIN", False, False),
+    ("MANAGER", True, False), ("DESIGNER", True, False), ("VIEWER", True, False),
+])
+def test_cross_user_access_requires_server_permission_and_admin_role(role, others, expected):
+    opener = Opener({"access_token": "tok"}, dict(ME, role=role),
+        permissions={"role": role, "history_access": True, "rollback_own": True, "rollback_others": others})
+    client = fc.FaroisApiClient("http://api", opener=opener)
+    client.login(ME["email"], "secret")
+    assert client.is_admin is expected
+    assert opener.requests[-1][0].full_url.endswith("/api/v1/history/permissions")
+
+
+@pytest.mark.parametrize("answer", [
+    {"role": "ADMIN", "history_access": False, "rollback_others": True},
+    {"role": "MANAGER", "history_access": True, "rollback_others": True},
+    {}, http_error(404, {"detail": "Not Found"}),
+])
+def test_missing_or_denied_permissions_forgets_the_session(answer):
+    opener = Opener({"access_token": "tok"}, ME, permissions=answer)
+    client = fc.FaroisApiClient("http://api", opener=opener)
+    with pytest.raises(fc.FaroisApiError):
+        client.login(ME["email"], "secret")
+    assert not client.connected and not client.is_admin
+    assert client.permissions == {} and client.user_id is None
+
+
+def test_old_server_without_permissions_endpoint_never_receives_admin_revert():
+    opener = Opener({"access_token": "tok"}, ME,
+                    permissions=http_error(404, {"detail": "Not Found"}))
+    client = fc.FaroisApiClient("http://api", opener=opener)
+    with pytest.raises(fc.FaroisApiError):
+        client.login(ME["email"], "secret")
+    with pytest.raises(fc.FaroisNotAuthenticated):
+        client.revert_change("other-user-change", "FORCE", "Correction")
+    assert not client.is_admin
+    assert not any(request.full_url.endswith("/revert") for request, _ in opener.requests)

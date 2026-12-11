@@ -160,6 +160,24 @@ class HistoryModel:
     def set_entries(self, entries):
         self.entries = list(entries)
 
+    def append_entries(self, entries, maximum):
+        """Append a page once and retain a bounded window, without replacing rows."""
+        seen = {str(entry.change_id) for entry in self.entries}
+        added = []
+        for entry in entries:
+            key = str(entry.change_id)
+            if key not in seen:
+                seen.add(key)
+                added.append(entry)
+        if maximum < 1:
+            raise ValueError("La fenêtre d'historique doit contenir au moins une ligne.")
+        previous_count = len(self.entries)
+        self.entries.extend(added)
+        evicted = max(0, len(self.entries) - maximum)
+        if evicted:
+            del self.entries[:evicted]
+        return added[max(0, evicted - previous_count):], min(evicted, previous_count)
+
     def filtered(self, user="", provenance="", column="", cancelable_only=False):
         user, provenance, column = user.lower(), provenance.lower(), column.lower()
         return [

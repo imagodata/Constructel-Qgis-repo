@@ -15,6 +15,7 @@ import os
 import sys
 import time
 import zlib
+from .bridge_plugin_permissions import require_plugin_access
 from typing import Optional, Sequence
 from xml.sax.saxutils import escape as xml_escape, unescape as xml_unescape
 
@@ -2621,6 +2622,16 @@ class ConstructelBridgePlugin:
                     "Constructel Bridge",
                     tr("conn.failed", error=f"{DEFAULT_HOST}:{DEFAULT_PORT} — {exc}"),
                 )
+            return False
+
+        try:
+            require_plugin_access(new_conn)
+        except Exception as exc:
+            new_conn.close()
+            self._last_connect_error = exc
+            self._log(str(exc), Qgis.MessageLevel.Critical)
+            if not silent:
+                QMessageBox.critical(self.iface.mainWindow(), "Farois", str(exc))
             return False
 
         if nominal:

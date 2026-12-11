@@ -60,6 +60,9 @@ def native_qt(monkeypatch):
         def name(self):
             return "Fixture source"
 
+        def source(self):
+            return "service=fixture schema=wyre table=zone_drop"
+
         def selectedFeatureIds(self):
             return self.selection
 
@@ -129,7 +132,7 @@ def native_qt(monkeypatch):
     project, iface = Project(), Iface()
     core = ModuleType("qgis.core")
     core.QgsProject = SimpleNamespace(instance=lambda: project)
-    core.QgsDataSourceUri = object
+    core.QgsDataSourceUri = lambda source: SimpleNamespace()
     for name, module in {
         "qgis": ModuleType("qgis"),
         "qgis.PyQt": qt,
@@ -147,6 +150,27 @@ def native_qt(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     panel = module.FaroisAuditDock(iface)
+    panel._capture_history_source = lambda layer: None
+
+    def inline_page(spec, parameters, finished):
+        repository = panel.repository
+        if hasattr(repository, "history_page"):
+            page = repository.history_page(**parameters)
+        else:
+            mode = panel._history_mode()
+            if mode == "object":
+                rows = repository.history(parameters["schema_name"], parameters["table_name"], parameters["record_id"])
+            elif mode == "layer":
+                rows = repository.layer_history(parameters["schema_name"], parameters["table_name"])
+            else:
+                rows = repository.visible_history()
+            user = parameters["user"].lower()
+            rows = [row for row in rows if not user or user in str(row.get("actor", row.get("username", ""))).lower()]
+            page = {"items": rows, "next_cursor": None}
+        finished(None, page, repository)
+        return None
+
+    panel._submit_history_page = inline_page
     iface.window.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, panel)
     yield SimpleNamespace(
         app=app,
@@ -238,6 +262,7 @@ def setup_history_panel(q, rows):
     q.iface.layer = q.Layer()
     q.panel.repository = SimpleNamespace(
         engine_available=False,
+        close=Mock(),
         layer_history=Mock(return_value=rows),
         visible_history=Mock(return_value=rows),
     )
@@ -341,7 +366,7 @@ def test_native_filters_explain_empty_table_and_reset(native_qt):
     q.panel.user.setText("does-not-match-fixture")
     q.panel.load_history()
     assert q.panel.table.rowCount() == 0
-    assert "filtres masquent" in q.panel.connection_label.text()
+    assert "correspond à la recherche" in q.panel.connection_label.text()
     q.panel._reset_filters()
     assert q.panel.table.rowCount() == 1
 
@@ -544,10 +569,12 @@ def test_native_context_zoom_frames_selected_features(native_qt, monkeypatch):
     assert q.iface.layer.selectedFeatureIds() == [42, 43]
 
 
-def test_native_dock_has_no_push_buttons(native_qt):
+def test_native_dock_has_an_accessible_load_more_button(native_qt):
     from qgis.PyQt.QtWidgets import QPushButton
 
-    assert native_qt.panel.findChildren(QPushButton) == []
+    buttons = native_qt.panel.findChildren(QPushButton)
+    assert buttons == [native_qt.panel.more_history]
+    assert not native_qt.panel.more_history.isEnabled()
 
 
 @pytest.mark.parametrize(
@@ -735,6 +762,7 @@ def test_native_admin_undo_actions_are_enabled_in_layer_scope(native_qt, monkeyp
         table_name="zone_drop",
         operation="DELETE",
         in_engine=True,
+        record_id="00000000-0000-4000-8000-000000000020",
     )
     setup_history_panel(q, [row])
     q.panel.repository.engine_available = True
@@ -759,9 +787,9 @@ def test_native_admin_undo_actions_are_enabled_in_layer_scope(native_qt, monkeyp
     )
     assert seen["Annuler la modification"][0], seen["Annuler la modification"][1]
     assert seen["Annuler la transaction"][0], seen["Annuler la transaction"][1]
-    q.panel.api = None  # sans session admin : mode objet toujours exigé
+    q.panel.api = None  # A loaded admin view cannot silently become a direct SQL view.
     assert not q.panel.action_states()[0][0]
-    assert "mode Objet sélectionné" in q.panel.action_states()[0][1]
+    assert "session Farois a changé" in q.panel.action_states()[0][1]
 
 
 def drive_login_dialog(monkeypatch, fill):
@@ -862,3 +890,195 @@ def test_native_context_menu_shows_the_refusal_reason_in_the_disabled_undo_texts
         text, enabled, tip = by_prefix[label]
         assert not enabled and tip == full
         assert text == f"{label} — {short}"
+
+
+@pytest.mark.parametrize("invalid_feature", [False, True])
+def test_native_empty_provider_selection_clears_history_and_updates_plugin_actions(
+    native_qt, monkeypatch, invalid_feature,
+):
+    q = native_qt
+    spec = importlib.util.spec_from_file_location(
+        "plugins.farois_audit_rollback._native_qt_empty_selection_plugin",
+        Path(__file__).parents[1] / "plugin.py",
+    )
+    plugin_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin_module)
+    plugin = plugin_module.FaroisAuditRollback(q.iface)
+    plugin.initGui()
+    plugin.dock = q.panel
+    q.panel.actionsChanged.connect(plugin.sync_actions)
+    layer = q.Layer()
+    layer.selection = [7]
+    layer.getSelectedFeatures = lambda: iter(
+        [SimpleNamespace(isValid=lambda: False)] if invalid_feature else []
+    )
+    q.panel._resolve_source_layer = lambda: layer
+    q.panel.history_scope.blockSignals(True)
+    q.panel.history_scope.setCurrentIndex(q.panel.history_scope.findData("object"))
+    q.panel.history_scope.blockSignals(False)
+    q.panel.repository = SimpleNamespace(engine_available=True, history=Mock())
+    q.panel._ensure_repository = Mock()
+    q.panel._last_context = (layer.id(), "old-uuid")
+    callback_errors = Mock()
+    monkeypatch.setattr(sys, "excepthook", callback_errors)
+
+    q.panel.load_history(silent=True)
+    q.panel.actionsChanged.emit()
+    plugin.sync_actions()
+    q.app.processEvents()
+
+    callback_errors.assert_not_called()
+    assert "n'est plus disponible" in q.panel.connection_label.text()
+    assert q.panel.table.rowCount() == 0 and not q.panel._loading
+    assert not plugin.change_action.isEnabled()
+    assert not plugin.transaction_action.isEnabled()
+    assert "n'est plus disponible" in plugin.change_action.toolTip()
+    q.panel._ensure_repository.assert_not_called()
+    q.panel.repository.history.assert_not_called()
+    plugin.unload()
+
+
+def paged_native_panel(q):
+    """Capture task completion while exercising real Qt widgets and signals."""
+    setup_history_panel(q, [])
+    q.panel._history_context = lambda: (
+        (q.iface.layer, None, None, None)
+        if q.panel._history_mode() == "visible"
+        else (q.iface.layer, "wyre", "zone_drop", None)
+    )
+    q.panel.repository.engine_available = True
+    requests = []
+    auth = [SimpleNamespace(connection_info="service=first", tls={})]
+    q.panel._capture_history_source = lambda layer: auth[0]
+
+    def submit(spec, parameters, finished):
+        task = SimpleNamespace(cancel=Mock())
+        requests.append(SimpleNamespace(spec=spec, parameters=dict(parameters), finished=finished, task=task))
+        return task
+
+    q.panel._submit_history_page = submit
+    return requests, auth
+
+
+def page_row(number, actor=None):
+    return dict(
+        change_id=f"00000000-0000-4000-8000-{number:012d}",
+        record_id=f"10000000-0000-4000-8000-{number:012d}",
+        transaction_id="20000000-0000-4000-8000-000000000001",
+        schema_name="wyre", table_name="zone_drop", record_label=f"Objet {number}",
+        actor=actor or f"User {number}", changed_at="2026-12-11 08:00:00",
+        changed_columns=["label"], before_data={"label": "before"}, after_data={"label": "after"},
+        operation="UPDATE", provenance="MANUAL", origin="DIRECT", can_undo=True, in_engine=True,
+    )
+
+
+def page_repository():
+    return SimpleNamespace(
+        engine_available=True, close=Mock(), validate_session=Mock(),
+        revert_change=Mock(return_value={"reverted": ["label"], "conflicts": []}),
+        revert_transaction=Mock(),
+    )
+
+
+def test_native_pages_append_evict_and_ignore_reentrant_scroll(native_qt, monkeypatch):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.panel._cache_rows = 3
+    q.panel.load_history(silent=True)
+    first_repo = page_repository()
+    cursor = ("2026-12-11 08:00:00", page_row(3)["change_id"])
+    requests[0].finished(None, {"items": [page_row(n) for n in (1, 2, 3)], "next_cursor": cursor}, first_repo)
+    q.panel.table.setCurrentCell(0, 0)
+    q.panel.table.selectRow(0)
+    assert q.panel.more_history.isEnabled()
+    q.panel.more_history.click()
+    assert len(requests) == 2 and requests[1].parameters["before"] == cursor
+    original_append = q.panel._append_history_rows
+
+    def append_with_scroll(*args):
+        assert q.panel._loading
+        original_append(*args)
+        q.panel._history_scroll_changed(10**6)
+
+    monkeypatch.setattr(q.panel, "_append_history_rows", append_with_scroll)
+    monkeypatch.setattr(q.panel, "_render", Mock(side_effect=AssertionError("append must not rebuild all rows")))
+    second_repo = page_repository()
+    requests[1].finished(None, {"items": [page_row(4), page_row(5)], "next_cursor": cursor}, second_repo)
+    assert len(requests) == 2
+    assert q.panel.table.rowCount() == 3
+    assert [entry.change_id for entry in q.panel.model.entries] == [page_row(n)["change_id"] for n in (3, 4, 5)]
+    assert not q.panel._selected_history_entries()
+    assert "5 parcourues" in q.panel.connection_label.text()
+    assert q.panel.repository is first_repo
+    second_repo.close.assert_called_once()
+    first_repo.close.assert_not_called()
+
+
+def test_native_user_search_discards_late_previous_results(native_qt):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.panel.load_history(silent=True)
+    q.panel.user.setText("old.user")
+    q.panel._filters_changed()
+    q.panel.user.setText("late.user@example.test")
+    assert q.panel.search_timer.isActive()
+    q.panel._filters_changed()
+    assert len(requests) == 3
+    assert requests[2].parameters["user"] == "late.user@example.test"
+    assert requests[2].parameters["before"] is None
+    old_repo = page_repository()
+    requests[1].finished(None, {"items": [page_row(1, "old.user")], "next_cursor": None}, old_repo)
+    old_repo.close.assert_called_once()
+    assert q.panel.table.rowCount() == 0
+    current_repo = page_repository()
+    requests[2].finished(None, {"items": [page_row(2, "late.user@example.test")], "next_cursor": None}, current_repo)
+    assert q.panel.table.rowCount() == 1
+    assert q.panel.table.item(0, 1).text() == "late.user@example.test"
+    assert not q.panel.more_history.isEnabled()
+    assert q.panel.more_history.text() == "Fin des résultats"
+
+
+@pytest.mark.parametrize("bridge_changed", [False, True])
+def test_native_page_rejects_changed_expanded_authentication(native_qt, bridge_changed):
+    q = native_qt
+    requests, auth = paged_native_panel(q)
+    q.panel.load_history(silent=True)
+    auth[0] = (
+        SimpleNamespace(connection_info="service=first", tls={}, bridge_token=(1, 2, "nominal", "user_b"))
+        if bridge_changed else SimpleNamespace(connection_info="service=changed-identity", tls={})
+    )
+    repository = page_repository()
+    requests[0].finished(None, {"items": [page_row(1)], "next_cursor": None}, repository)
+    assert q.panel.table.rowCount() == 0
+    assert "connexion a changé" in q.panel.connection_label.text()
+    assert not q.panel._loading
+    repository.close.assert_called_once()
+
+
+@pytest.mark.parametrize("mode,selection", [("layer", []), ("visible", [999])])
+def test_native_list_undo_targets_history_row_not_map_selection(native_qt, monkeypatch, mode, selection):
+    from qgis.PyQt.QtWidgets import QMessageBox
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.panel.history_scope.blockSignals(True)
+    q.panel.history_scope.setCurrentIndex(q.panel.history_scope.findData(mode))
+    q.panel.history_scope.blockSignals(False)
+    q.iface.layer.selection = selection
+    q.panel.load_history(silent=True)
+    repository = page_repository()
+    requests[0].finished(None, {"items": [page_row(42)], "next_cursor": None}, repository)
+    q.panel.table.setCurrentCell(0, 0)
+    q.panel.table.selectRow(0)
+    monkeypatch.setattr(q.panel, "_selected_context", Mock(side_effect=AssertionError("no map context for list undo")))
+    monkeypatch.setattr(q.panel, "_reload_entry_layers", Mock())
+    monkeypatch.setattr(q.panel, "load_history", Mock())
+    confirm = Mock(return_value=QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "question", confirm)
+    monkeypatch.setattr(QMessageBox, "critical", Mock())
+    q.panel.undo_selected()
+    repository.revert_change.assert_called_once_with(
+        page_row(42)["change_id"], "Annulation depuis QGIS (plugin historique)"
+    )
+    assert q.iface.layer.selection == selection
+    assert "Objet 42" in confirm.call_args.args[2] and "wyre.zone_drop" in confirm.call_args.args[2]
+    QMessageBox.critical.assert_not_called()
