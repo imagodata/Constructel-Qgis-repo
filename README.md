@@ -221,11 +221,11 @@ correspond plus : le cliquet `test_fichier_hors_liste_autorisee_signale`
 | `QGIS_REPO_BASE_URL` | URL de base du serveur | `http://192.168.160.31:8080` |
 
 
-### Permissions Farois (migration 667)
+### Permissions Farois (migrations 667 et 668)
 
 Farois > Administration > Plugins QGIS permet de regler, par role, l’acces
 au plugin Farois, la lecture de l’historique, l’annulation de ses propres
-changements et, pour ADMIN seulement, l’annulation des autres utilisateurs.
+changements et l’annulation des autres utilisateurs selon les permissions API.
 Les droits ne donnent aucun scope operateur, MRO ou POP supplementaire.
 
 Le plugin Farois 2.5.3 lit l’identite PostgreSQL verifiee a la connexion.
@@ -233,14 +233,14 @@ Avec 667, un compte commun sans identite nominative ou un role desactive
 ne peut pas connecter le plugin. Sur un ancien serveur sans 667, le
 comportement de connexion precedent est conserve.
 
-Historique 0.3.3 exige le nouveau point d’API /history/permissions pour
-l’annulation administrative. ADMIN doit avoir le droit « autres » ; MANAGER
-ne peut plus annuler les changements des autres. Une absence de droits ou
-une ancienne API ne donne aucun acces administratif. L’annulation propre
-reste en FIELD par connexion PostgreSQL nominative et conserve les scopes,
-la fenetre de sept jours, les conflits et le journal RLS existants.
-Les administrateurs passent par une session humaine API ; la connexion
-PostgreSQL directe ne contourne jamais la policy du journal.
+Historique 0.3.5 synchronise sa session humaine Farois avec la connexion
+nominative Bridge, sans nouvelle saisie et avec identités PostgreSQL/API
+comparées. Les permissions `/history/permissions` autorisent les changements
+des autres ; 668 permet de les déléguer aux rôles humains prévus. Aucun droit
+métier ou scope n’est ajouté ; FORCE reste réservé à ADMIN. Une déconnexion
+ou un changement de compte Bridge invalide l’ancien accès. Sans Bridge,
+la connexion Farois autonome reste disponible. Les annulations propres par
+PostgreSQL conservent leurs contrôles et aucune ancienne API n’est un repli.
 
 Les changements de droits sont revus par le serveur a chaque annulation ;
 les boutons affiches avant une revocation peuvent devenir caducs et la

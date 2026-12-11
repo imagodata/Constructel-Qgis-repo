@@ -436,15 +436,38 @@ def test_expired_session_never_falls_back_to_postgres(dock, qt):
     assert "reconnectez-vous" in qt.QMessageBox.warning.call_args.args[2]
 
 
-def test_viewer_login_is_not_activated(dock, qt):
-    api = admin_api(connected=False, is_admin=False, profile=None,
-                    login=Mock(return_value=FaroisProfile("v@constructel.example.be", "VIEWER")))
+def test_human_login_without_cross_user_permission_stays_connected(dock, qt):
+    api = admin_api(connected=False, is_admin=False, profile=None)
+    def login(*args):
+        api.profile = FaroisProfile("v@constructel.example.be", "VIEWER")
+        api.connected = True
+        api.permissions = {"history_access": True, "rollback_others": False}
+        return api.profile
+    api.login = Mock(side_effect=login)
     dock.api = api
     dock.api_session_changed = Mock()
     dock.connect_farois(credentials=("v@constructel.example.be", "pw"))
-    api.logout.assert_called_once()
-    assert "VIEWER" in qt.QMessageBox.warning.call_args.args[2]
+    api.logout.assert_not_called()
+    assert api.connected and not api.is_admin
+    qt.QMessageBox.warning.assert_not_called()
     dock.api_session_changed.assert_called_once()
+
+
+@pytest.mark.parametrize("role", ["MANAGER", "PROJECT_MANAGER"])
+def test_delegated_cross_user_permission_never_proposes_force(dock, qt, role):
+    dock.api = admin_api(
+        profile=FaroisProfile("delegated@example.test", role),
+        revert_change=Mock(side_effect=FaroisConflict(
+            "Conflit détecté", status=409, detail={"reason": "conflict", "report": {}}
+        )),
+    )
+    dock._confirm_force = Mock(return_value=True)
+    dock.undo_selected()
+    dock._confirm_force.assert_not_called()
+    dock.api.revert_change.assert_called_once()
+    assert dock.api.revert_change.call_args.args[1] == "FIELD"
+    dock.repository.revert_change.assert_not_called()
+    qt.QMessageBox.critical.assert_called_once()
 
 
 def test_login_failure_is_reported_and_session_unchanged(dock, qt):
@@ -857,6 +880,7 @@ def logged_out_api(resume_role=None, **overrides):
     def resume(token):
         api.profile = FaroisProfile(EMAIL, resume_role)
         api.connected, api.is_admin = True, api.profile.is_admin
+        api.permissions = {"history_access": True, "rollback_others": api.profile.is_admin}
         return api.profile
 
     def logout():
@@ -907,13 +931,14 @@ def test_auto_connect_other_api_error_keeps_the_token_and_explains(auto_dock):
     assert "Réponse de renouvellement Farois invalide." in auto_dock.api_label.text()
 
 
-def test_auto_connect_non_admin_account_is_dropped(auto_dock):
+def test_auto_connect_human_without_others_permission_keeps_session(auto_dock):
     auto_dock.api = logged_out_api("VIEWER")
     auto_dock.auto_connect_farois()
-    assert auto_dock.store.load() is None
-    auto_dock.api.logout.assert_called_once()
+    assert auto_dock.store.load() == (EMAIL, "rt-1")
+    auto_dock.api.logout.assert_not_called()
+    assert auto_dock.api.connected and not auto_dock.api.is_admin
     assert "VIEWER" in auto_dock.api_label.text()
-    assert "administrateurs autorisés" in auto_dock.api_label.text()
+    assert "non accordée" in auto_dock.api_label.text()
 
 
 def test_auto_connect_needs_a_remembered_session_and_a_logged_out_client(auto_dock):
@@ -967,7 +992,7 @@ def test_remember_me_choice_decides_what_is_stored(dock, qt, remember):
     qt.QMessageBox.critical.assert_not_called()
 
 
-def test_manual_non_admin_login_is_not_remembered(dock, qt):
+def test_manual_human_login_without_others_permission_can_be_remembered(dock, qt):
     from plugins.farois_audit_rollback.api.farois_client import FaroisApiClient
     from plugins.farois_audit_rollback.api.session_store import MemorySessionStore
     from plugins.farois_audit_rollback.tests.test_farois_client import (
@@ -979,9 +1004,10 @@ def test_manual_non_admin_login_is_not_remembered(dock, qt):
     dock.store = store
     dock.api = FaroisApiClient("http://api:8080", opener=opener, store=store)
     dock.connect_farois(credentials=(ME["email"], "secret", True))
-    assert store.load() is None and not dock.api.connected
-    assert opener.requests[-1][0].full_url.endswith("/api/v1/auth/logout")
-    assert "VIEWER" in qt.QMessageBox.warning.call_args.args[2]
+    assert store.load() is not None and dock.api.connected
+    assert not dock.api.can_rollback_others
+    assert opener.requests[-1][0].full_url.endswith("/api/v1/history/permissions")
+    qt.QMessageBox.warning.assert_not_called()
 
 
 def test_disconnect_revokes_and_forgets_the_remembered_session(auto_dock):
@@ -1104,8 +1130,8 @@ def test_auto_connect_reports_success_non_admin_and_nothing_to_do(auto_dock):
     assert auto_dock.auto_connect_farois() == "connected"
     assert auto_dock.auto_connect_farois() is None  # déjà connecté
     auto_dock.api = logged_out_api("VIEWER")
-    assert auto_dock.auto_connect_farois() == "not_admin"
-    assert auto_dock.auto_connect_farois() is None  # magasin vidé
+    assert auto_dock.auto_connect_farois() == "connected"
+    assert auto_dock.auto_connect_farois() is None  # déjà connecté
 
 
 def test_manual_connect_reuses_the_kept_token_without_asking(auto_dock):

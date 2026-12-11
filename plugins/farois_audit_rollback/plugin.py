@@ -127,6 +127,10 @@ class FaroisAuditRollback:
                 continue
             action.setEnabled(enabled)
             action.setToolTip(reason)
+        disconnect = getattr(self, "disconnect_action", None)
+        if disconnect is not None and not sip.isdeleted(disconnect):
+            sync = getattr(self.dock, "_bridge_sync", None) if self.dock is not None else None
+            disconnect.setEnabled(not (sync is not None and sync.managed))
 
     def undo_change(self):
         if self.dock is not None and self.dock.is_usable():

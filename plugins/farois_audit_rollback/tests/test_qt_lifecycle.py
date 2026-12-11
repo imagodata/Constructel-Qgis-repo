@@ -573,7 +573,7 @@ def test_native_dock_has_an_accessible_load_more_button(native_qt):
     from qgis.PyQt.QtWidgets import QPushButton
 
     buttons = native_qt.panel.findChildren(QPushButton)
-    assert buttons == [native_qt.panel.more_history]
+    assert buttons == [native_qt.panel.api_connect, native_qt.panel.more_history]
     assert not native_qt.panel.more_history.isEnabled()
 
 
@@ -978,6 +978,113 @@ def page_repository():
         revert_change=Mock(return_value={"reverted": ["label"], "conflicts": []}),
         revert_transaction=Mock(),
     )
+
+
+def test_native_identical_pending_refresh_keeps_the_same_task(native_qt):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.panel.load_history(silent=True)
+    q.panel.load_history(silent=True)
+    q.panel.refresh_context(auto=True)
+    assert len(requests) == 1
+    requests[0].task.cancel.assert_not_called()
+
+
+def test_native_same_context_refresh_preserves_rows_selection_and_blocks_undo(native_qt):
+    q = native_qt
+    requests, _ = paged_native_panel(q)
+    q.panel.load_history(silent=True)
+    first_repo = page_repository()
+    requests[0].finished(None, {"items": [page_row(1)], "next_cursor": None}, first_repo)
+    q.panel.table.selectRow(0)
+    q.panel.refresh_context(auto=True)
+    assert len(requests) == 1  # an unchanged source notification does not query again
+    q.panel.load_history(silent=True)  # explicit refresh still requests current data
+    assert len(requests) == 2 and q.panel._loading
+    assert q.panel.table.rowCount() == 1
+    assert q.panel._entry_for_current_row().change_id == page_row(1)["change_id"]
+    assert not q.panel.action_states()[0][0]
+    first_repo.close.assert_not_called()
+    requests[1].finished(None, {"items": [page_row(1), page_row(2)], "next_cursor": None}, page_repository())
+    assert q.panel._entry_for_current_row().change_id == page_row(1)["change_id"]
+    first_repo.close.assert_called_once()
+
+
+def test_native_filter_or_auth_change_clears_previous_results_immediately(native_qt):
+    q = native_qt
+    requests, auth = paged_native_panel(q)
+    q.panel.load_history(silent=True)
+    requests[0].finished(None, {"items": [page_row(1)], "next_cursor": None}, page_repository())
+    q.panel.user.setText("new user")
+    assert q.panel.table.rowCount() == 0 and not q.panel.action_states()[0][0]
+    q.panel.search_timer.timeout.emit()
+    requests[1].finished(None, {"items": [page_row(2)], "next_cursor": None}, page_repository())
+    auth[0] = SimpleNamespace(connection_info="service=another-identity", tls={})
+    q.panel.load_history(silent=True)
+    assert q.panel.table.rowCount() == 0 and q.panel._loading
+
+
+@pytest.mark.parametrize("role,granted", [("ADMIN", True), ("MANAGER", True), ("MANAGER", False)])
+def test_native_bridge_sync_controls_cross_user_actions_without_second_login(native_qt, monkeypatch, role, granted):
+    from plugins.farois_audit_rollback.api import bridge_session as sso
+    from plugins.farois_audit_rollback.api.farois_client import FaroisApiClient, FaroisProfile
+    from plugins.farois_audit_rollback.api.session_store import MemorySessionStore
+
+    q = native_qt
+    requests, auth = paged_native_panel(q)
+    uid = "90000000-0000-4000-8000-000000000001"
+    token = (1, 2, "nominal", "user_b")
+    binding = [(token, "http://db.example:8080")]
+    auth[0].bridge_token = token
+    q.panel.api = FaroisApiClient("http://db.example:8080")
+    q.panel.store = MemorySessionStore()
+    q.panel.store.save("former@example.test", "former-refresh-token")
+    login_requests, released = [], []
+
+    def submit(description, work, finished):
+        task = SimpleNamespace(cancel=Mock())
+        login_requests.append(SimpleNamespace(finished=finished, task=task))
+        return task
+
+    def release(client):
+        released.append(client)
+        client.forget()
+
+    monkeypatch.setattr(sso, "bridge_auth_binding", lambda layer: binding[0])
+    monkeypatch.setattr(sso, "capture_bridge_auth_context",
+                        lambda layer: sso.BridgeAuthContext(binding[0][0], {}, binding[0][1]))
+    monkeypatch.setattr(sso, "_submit", submit)
+    monkeypatch.setattr(sso, "release_client", release)
+    monkeypatch.setitem(q.panel.connect_farois.__func__.__globals__, "ask_credentials",
+                        Mock(side_effect=AssertionError("No second login dialog")))
+    q.panel._render_api_status()
+    q.panel.api_connect.click()
+    assert len(login_requests) == 1 and q.panel._bridge_sync.managed
+    assert q.panel.api_connect.text() == "Synchroniser avec Bridge"
+    assert q.panel.store.load() is None
+    q.panel.auto_connect_farois()  # never resumes the former history refresh token
+    client = FaroisApiClient("http://db.example:8080", opener=Mock())
+    client._token = "synthetic-access-token"
+    client.profile = FaroisProfile("current@example.test", role)
+    client.user_id = uid
+    client.permissions = dict(user_id=uid, role=role, history_access=True, rollback_own=True, rollback_others=granted)
+    login_requests[0].finished(None, client)
+    row = dict(page_row(1), can_undo=False, refusal_reason="Modification effectuée par un autre utilisateur")
+    requests[-1].finished(None, {"items": [row], "next_cursor": None}, page_repository())
+    q.panel.table.selectRow(0)
+    assert q.panel.action_states()[0][0] is granted
+    assert client.connected  # a legitimate human session is kept even without the permission
+    if not granted:
+        assert "non accordée" in q.panel.api_label.text()
+        assert "non accordée" in q.panel.action_states()[0][1]
+        from qgis.PyQt.QtWidgets import QMessageBox
+        monkeypatch.setattr(QMessageBox, "warning", Mock())
+        q.panel.undo_selected()
+        client._opener.open.assert_not_called()  # production 667: no cross-user POST for MANAGER
+    binding[0] = ((1, 3, "nominal", "user_c"), "http://db.example:8080")
+    assert not q.panel.action_states()[0][0]  # refuse before the next watcher tick
+    q.panel._bridge_sync.poll()
+    assert q.panel.table.rowCount() == 0 and not client.connected
 
 
 def test_native_default_refresh_keeps_loaded_history_on_repeated_timer_events(native_qt):
