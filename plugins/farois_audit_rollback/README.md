@@ -1,5 +1,33 @@
 # Farois — Historique et rollback
 
+Version 0.3.3 : les listes « Changements récents de la couche » et « Tous les
+changements visibles » permettent d’annuler la ligne d’historique choisie sans
+sélectionner son objet sur la carte. Le menu indique l’objet et sa table ; la
+confirmation rappelle cette cible. La connexion source doit rester celle du
+chargement et les éditions non enregistrées de la table concernée bloquent
+l’opération. Seuls les changements propres autorisés par PostgreSQL sont
+annulables sans session administrative ; les changements des autres restent
+réservés aux ADMIN explicitement autorisés dans Farois.
+
+L’historique se charge désormais par pages de 200 lignes, en arrière-plan.
+Descendre dans la liste ou utiliser **Charger davantage** poursuit la lecture ;
+le champ utilisateur recherche le nom/compte enregistré ou l’e-mail sur tout
+l’historique autorisé, y compris les lignes qui ne sont pas encore chargées.
+Les filtres provenance et colonne utilisent le même périmètre. Une frappe
+recommence la recherche après une courte pause ; les réponses anciennes ne
+remplacent jamais une recherche plus récente.
+
+La fenêtre en mémoire est bornée à 2 000 lignes par défaut. Le compteur signale
+les lignes parcourues et l’éviction des premières pages ; cela ne borne pas la
+recherche dans les archives. Le réglage QGIS
+`farois_audit_rollback/history_cache_rows` accepte 200 à 10 000 lignes.
+
+Les trois choix définissent seulement le périmètre : **Couche source — récent**
+pour la table de la couche, **Objet sélectionné** pour son seul objet, et
+**Tous les changements visibles** pour toutes les tables autorisées par la
+connexion. « Visibles » désigne les droits d’accès, pas l’emprise de la carte.
+Archive installable : `farois_audit_rollback.0.3.3.zip`.
+
 Version 0.3.2 : correction du crash `StopIteration` avec une sélection QGIS comptée
 mais dont le fournisseur ne renvoie plus l’objet. Une sélection vide, devenue invalide
 ou remplacée pendant la lecture donne un message explicite et désactive l’annulation.
@@ -44,7 +72,7 @@ QGIS), le plugin reprend la session mémorisée sans aucune boîte de dialogue d
 plugin, avec un délai court (5 s) : session expirée ou révoquée → jeton effacé,
 bandeau « session expirée — reconnectez-vous (clic droit) » ; API injoignable →
 jeton gardé, bandeau « API injoignable », nouvel essai à la prochaine ouverture du
-panneau ; compte non ADMIN/MANAGER → session fermée et jeton effacé.
+panneau ; compte non ADMIN autorisé → session fermée et jeton effacé.
 « Se connecter à Farois… » essaie d'abord ce jeton gardé, sans mot de passe, et
 n'ouvre le dialogue que s'il échoue.
 En cours d'utilisation, un jeton d'accès expiré est renouvelé une seule fois en
@@ -75,7 +103,7 @@ annulations restent dans le clic droit de l'historique et le menu Extensions →
 
 Plugin QGIS autonome farois_audit_rollback, indépendant de Constructel Bridge.
 Sans session admin, PostgreSQL est l’autorité pour identité, droits, périmètre, fenêtre,
-conflits et journalisation. En session admin, l’API Farois (compte AD, rôle ADMIN/MANAGER)
+conflits et journalisation. En session admin, l’API Farois (compte AD, rôle ADMIN autorisé)
 et le moteur 442 sont l’autorité : identité, droits, conflits et journal (avec le motif).
 Python n’exécute jamais de SQL fourni par l’utilisateur et ne construit pas d’UPDATE.
 
@@ -87,9 +115,10 @@ Sans session admin, aucun mot de passe n’est demandé. En mode admin, le mot d
 est demandé par « Se connecter à Farois… » et n’est jamais stocké ; avec « Se souvenir
 de moi », seul le jeton de rafraîchissement (30 jours) est conservé, chiffré par QGIS.
 Ouvrir le panneau Farois et choisir la couche source : son historique récent se charge
-même sans objet sélectionné. Sans session admin, une annulation exige le mode Objet
-sélectionné et exactement un objet. En session admin, elle est possible depuis toutes
-les portées (un objet supprimé n’apparaît qu’en portée couche ou « Tous les changements
+même sans objet sélectionné. En mode Objet sélectionné, une annulation propre exige exactement un objet.
+Dans les listes de changements récents ou visibles, la ligne d’historique choisie
+suffit : une sélection cartographique vide ou différente ne change jamais la cible.
+En session admin, l’annulation est possible depuis toutes les portées (un objet supprimé n’apparaît qu’en portée couche ou « Tous les changements
 visibles »). Un motif est obligatoire (500 caractères au maximum en mode admin).
 
 Le mode utilisateur est FIELD. FORCE et RESTORE restent réservés à l’administrateur :
@@ -115,7 +144,7 @@ Sur le VPS, sans QGIS Desktop :
     ruff check plugins/farois_audit_rollback
     python scripts/package_farois_audit_rollback.py
 
-Version QGIS : 3.28–3.99. Cible : PostgreSQL 17 avec PostGIS.
+Version QGIS : 3.28–4.99. Cible : PostgreSQL 17 avec PostGIS.
 La recette graphique doit être faite sur un poste QGIS Desktop avec une base de test :
 couche PostgreSQL, sélection simple/multiple, historique vide, INSERT/DELETE/cascade,
 filtres, prévisualisation, succès, refus et conflit.
@@ -365,7 +394,7 @@ Avec 667, un compte commun sans identite nominative ou un role desactive
 ne peut pas connecter le plugin. Sur un ancien serveur sans 667, le
 comportement de connexion precedent est conserve.
 
-Historique 0.3.2 exige le nouveau point d’API /history/permissions pour
+Historique 0.3.3 exige le nouveau point d’API /history/permissions pour
 l’annulation administrative. ADMIN doit avoir le droit « autres » ; MANAGER
 ne peut plus annuler les changements des autres. Une absence de droits ou
 une ancienne API ne donne aucun acces administratif. L’annulation propre

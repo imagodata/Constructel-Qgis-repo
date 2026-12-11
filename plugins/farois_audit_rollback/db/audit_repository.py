@@ -1,6 +1,7 @@
 """Safe, parameterized access to the Farois audit/undo PostgreSQL contract."""
 
 import re
+from datetime import datetime
 from uuid import UUID
 from .errors import InvalidIdentifierError, UndoEngineUnavailable, UndoRejected
 
@@ -103,7 +104,7 @@ class AuditRepository:
     def _cursor(self):
         return self.connection.cursor()
 
-    def _history_view(self):
+    def _history_view(self, *, include_cascade_count=True):
         if self.engine_available is None:
             self.refresh_capabilities()
         history_allowed = (
@@ -115,6 +116,8 @@ class AuditRepository:
                 return "audit.v_operator_changes_scoped"
             return f"(SELECT * FROM audit.v_operator_changes_scoped WHERE {history_allowed}) history"
         if self.engine_contract != "legacy_field":
+            if self.plugin_permissions_available:
+                return f"(SELECT * FROM audit.v_undo_candidates WHERE {history_allowed}) history"
             return "audit.v_undo_candidates"
         # All business data comes from the existing scoped view, including rows
         # not eligible for undo. Eligibility is evaluated with the real server
@@ -124,12 +127,17 @@ class AuditRepository:
             "THEN 'Annulation de vos changements désactivée par l’administrateur'"
             if self.plugin_permissions_available else ""
         )
+        cascade_projection = (
+            "GREATEST((SELECT count(*) FROM audit.v_undo_candidates sibling "
+            "WHERE sibling.transaction_id = u.transaction_id "
+            "AND NOT sibling.already_undone), 1) - 1 AS cascade_count,"
+            if include_cascade_count else ""
+        )
         return f"""(
-            SELECT s.*, u.transaction_id, u.author_id AS undo_author_id, COALESCE(u.already_undone, FALSE) AS already_undone,
+            SELECT s.*, u.transaction_id, u.author_id AS undo_author_id,
+                   COALESCE(u.already_undone, FALSE) AS already_undone,
                    u.change_id IS NOT NULL AS in_engine,
-                   GREATEST((SELECT count(*) FROM audit.v_undo_candidates sibling
-                              WHERE sibling.transaction_id = u.transaction_id
-                                AND NOT sibling.already_undone), 1) - 1 AS cascade_count,
+                   {cascade_projection}
                    eligibility.reason = '' AS can_undo,
                    eligibility.reason AS refusal_reason
               FROM audit.v_operator_changes_scoped s
@@ -171,6 +179,132 @@ class AuditRepository:
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("La limite doit être un entier entre 1 et 1000.")
         return limit
+
+    @staticmethod
+    def _contains(value):
+        """Un champ de recherche est du texte, jamais un motif SQL fourni par le client."""
+        if not isinstance(value, str) or len(value) > 500:
+            raise ValueError("Un filtre doit être un texte de 500 caractères maximum.")
+        value = value.strip()
+        if not value:
+            return None
+        return "%" + value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+    @staticmethod
+    def _history_cursor(before):
+        if not isinstance(before, (tuple, list)) or len(before) != 2:
+            raise ValueError("Curseur d'historique invalide. Actualisez la recherche.")
+        timestamp, change_id = before
+        if isinstance(timestamp, str):
+            try:
+                timestamp = datetime.fromisoformat(timestamp)
+            except ValueError:
+                raise ValueError("Date du curseur d'historique invalide.") from None
+        if timestamp is not None and not isinstance(timestamp, datetime):
+            raise ValueError("Date du curseur d'historique invalide.")
+        try:
+            change_id = str(UUID(str(change_id)))
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError("Identifiant du curseur d'historique invalide.") from None
+        return timestamp, change_id
+
+    def history_page(
+        self, schema_name=None, table_name=None, record_id=None, *,
+        user="", provenance="", column="", cancelable_only=False,
+        before=None, limit=200, admin_view=False, admin_user_id=None,
+        admin_rollback_own=True,
+    ):
+        """Recherche dans tout le périmètre SQL, puis pagination stable sans OFFSET.
+
+        Les paramètres admin ne changent que le filtre d'affichage : PostgreSQL
+        et l'API revérifient toujours les permissions au moment d'une annulation.
+        Le comptage des cascades est effectué après LIMIT, uniquement pour la page.
+        """
+        limit = self._limit(limit)
+        if (schema_name is None) != (table_name is None):
+            raise ValueError("Le schéma et la table doivent être fournis ensemble.")
+        if schema_name is not None:
+            self.policy.validate(schema_name, table_name)
+        if record_id is not None:
+            if schema_name is None:
+                raise ValueError("Un historique d'objet nécessite une couche source.")
+            try:
+                record_id = str(UUID(str(record_id)))
+            except (ValueError, TypeError, AttributeError):
+                raise ValueError("L'identifiant de l'objet doit être un UUID.") from None
+        if any(type(value) is not bool for value in (cancelable_only, admin_view, admin_rollback_own)):
+            raise ValueError("Les options d'historique doivent être des booléens.")
+        patterns = [self._contains(value) for value in (user, provenance, column)]
+        cursor = self._history_cursor(before) if before is not None else None
+        if self.engine_available is None:
+            self.refresh_capabilities()
+        if cancelable_only and not self.engine_available:
+            return {"items": [], "next_cursor": None}
+        legacy = self.engine_available and self.engine_contract == "legacy_field"
+        where, params = [], []
+        if schema_name is not None:
+            where += ["h.schema_name = %s", "h.table_name = %s"]
+            params += [schema_name, table_name]
+        if record_id is not None:
+            where.append("h.record_id = %s::uuid")
+            params.append(record_id)
+        # Le contrat 442 enrichi et le contrat alternatif reason exposent actor.
+        # Un candidat brut du contrat 442 expose seulement author_id.
+        raw_candidates = self.engine_available and self.engine_contract not in {"legacy_field", "reason"}
+        actor = "h.author_id::text" if raw_candidates else "h.actor"
+        source = "h.change_source::text" if raw_candidates else "h.provenance"
+        for expression, pattern in zip((actor, source), patterns[:2]):
+            if pattern is not None:
+                where.append(f"COALESCE({expression}, '') ILIKE %s ESCAPE '!' ")
+                params.append(pattern)
+        if patterns[2] is not None:
+            where.append("EXISTS (SELECT 1 FROM unnest(h.changed_columns) AS changed_column(name) "
+                         "WHERE changed_column.name ILIKE %s ESCAPE '!')")
+            params.append(patterns[2])
+        if cancelable_only:
+            if admin_view and legacy:
+                where += ["h.in_engine", "NOT h.already_undone", "h.operation IN ('UPDATE', 'INSERT', 'DELETE')"]
+                if not admin_rollback_own:
+                    try:
+                        admin_user_id = str(UUID(str(admin_user_id)))
+                    except (ValueError, TypeError, AttributeError):
+                        raise ValueError("Identité administrateur indisponible pour cette recherche.") from None
+                    where.append("h.undo_author_id IS DISTINCT FROM %s::text")
+                    params.append(admin_user_id)
+            else:
+                where.append("h.can_undo")
+        if cursor is not None:
+            timestamp, change_id = cursor
+            if timestamp is None:
+                where.append("h.changed_at IS NULL AND h.change_id < %s::uuid")
+                params.append(change_id)
+            else:
+                where.append("((h.changed_at, h.change_id) < (%s, %s::uuid) OR h.changed_at IS NULL)")
+                params += [timestamp, change_id]
+        sql = (
+            "SELECT h.* FROM (SELECT * FROM "
+            + self._history_view(include_cascade_count=False) + ") h"
+        )
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY h.changed_at DESC NULLS LAST, h.change_id DESC LIMIT %s"
+        params.append(limit + 1)
+        if legacy:
+            sql = (
+                "WITH history_page_source AS MATERIALIZED (" + sql + ") "
+                "SELECT page.*, GREATEST((SELECT count(*) FROM audit.v_undo_candidates sibling "
+                "WHERE sibling.transaction_id = page.transaction_id AND NOT sibling.already_undone), "
+                "1) - 1 AS cascade_count FROM history_page_source page "
+                "ORDER BY page.changed_at DESC NULLS LAST, page.change_id DESC"
+            )
+        rows = self._read_history(sql, tuple(params))
+        more = len(rows) > limit
+        items = rows[:limit]
+        next_cursor = None
+        if more and items:
+            last = items[-1]
+            next_cursor = self._history_cursor((last.get("changed_at"), last.get("change_id")))
+        return {"items": items, "next_cursor": next_cursor}
 
     def layer_history(self, schema_name, table_name, limit=200):
         self.policy.validate(schema_name, table_name)
@@ -244,7 +378,8 @@ class AuditRepository:
         except Exception as exc:
             if getattr(exc, "pgcode", None) == "42P01" and self.engine_available:
                 raise UndoEngineUnavailable(
-                    "Le moteur d’annulation Farois est indisponible pour cette connexion (installation, contrat ou droits PostgreSQL)."
+                    "Le moteur d’annulation Farois est indisponible pour cette connexion "
+                    "(installation, contrat ou droits PostgreSQL)."
                 ) from exc
             raise
         finally:
@@ -257,7 +392,8 @@ class AuditRepository:
             self.refresh_capabilities()
         if not self.engine_available:
             raise UndoEngineUnavailable(
-                "Le moteur d’annulation Farois est indisponible pour cette connexion (installation, contrat ou droits PostgreSQL)."
+                "Le moteur d’annulation Farois est indisponible pour cette connexion "
+                "(installation, contrat ou droits PostgreSQL)."
             )
         # Reads use autocommit. A legacy FIELD revert may write some fields
         # before reporting conflicts, so its result must be checked in a real

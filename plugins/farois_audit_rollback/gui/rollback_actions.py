@@ -17,7 +17,7 @@ def action_states(entry, connected=True, current=True):
     if not connected:
         reason = "Connexion PostgreSQL du panneau non configurée."
     elif not current:
-        reason = "Actualisez l'historique de l'objet source sélectionné."
+        reason = "Actualisez l'historique pour la couche source."
     elif entry is None:
         reason = "Sélectionnez une modification dans l'historique."
     elif not entry.can_undo:

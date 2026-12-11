@@ -20,7 +20,11 @@ def publication(tmp_path):
     spec.loader.exec_module(module)
     root = tmp_path / "repository"
     root.mkdir()
-    xml = '<?xml version="1.0"?><plugins><pyqgis_plugin name="Existing" version="1"><description><![CDATA[Keep <styles>]]></description><file_name>existing.zip</file_name></pyqgis_plugin></plugins>'
+    xml = (
+        '<?xml version="1.0"?><plugins><pyqgis_plugin name="Existing" version="1">'
+        '<description><![CDATA[Keep <styles>]]></description><file_name>existing.zip</file_name>'
+        '</pyqgis_plugin></plugins>'
+    )
     (root / "plugins.xml").write_text(xml)
     package = tmp_path / "source.zip"
     with zipfile.ZipFile(package, "w") as archive:

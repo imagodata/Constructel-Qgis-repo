@@ -1,5 +1,6 @@
 """Reuse a source layer's QGIS PostgreSQL credentials, including authcfg/service."""
 
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from .audit_repository import AuditRepository, IdentifierPolicy
@@ -73,15 +74,18 @@ def layer_context(layer):
     return layer, uri.schema(), uri.table(), None
 
 
-def repository_for_layer(layer):
+@dataclass(frozen=True)
+class ConnectionContext:
+    connection_info: str = field(repr=False)
+    tls: dict = field(repr=False)
+    schema_name: str
+    table_name: str
+
+
+def capture_connection_context(layer):
+    """GUI thread only: expand QGIS auth in memory, without connecting."""
     from qgis.core import QgsDataSourceUri
 
-    try:
-        import psycopg2
-    except ImportError as exc:
-        raise AuditRepositoryError(
-            "Le Python de QGIS doit disposer de psycopg2 pour réutiliser la connexion PostgreSQL."
-        ) from exc
     uri = QgsDataSourceUri(layer.source())
     # Expansion is performed only in memory by QGIS' authentication manager.
     # Never persist or log this connection string.
@@ -101,7 +105,24 @@ def repository_for_layer(layer):
                 value = uri.param(key)
                 if value:
                     tls[key] = value
-    connection = psycopg2.connect(uri.connectionInfo(True), connect_timeout=5, **tls)
+    return ConnectionContext(
+        uri.connectionInfo(True), tls, uri.schema(), uri.table()
+    )
+
+
+def repository_for_layer(layer):
+    return repository_from_connection_context(capture_connection_context(layer))
+
+
+def repository_from_connection_context(context):
+    """No QGIS object access: safe for a QgsTask worker with its own connection."""
+    try:
+        import psycopg2
+    except ImportError as exc:
+        raise AuditRepositoryError(
+            "Le Python de QGIS doit disposer de psycopg2 pour réutiliser la connexion PostgreSQL."
+        ) from exc
+    connection = psycopg2.connect(context.connection_info, connect_timeout=5, **context.tls)
     connection.autocommit = True
     try:
         cursor = connection.cursor()
@@ -113,7 +134,7 @@ def repository_for_layer(layer):
                 "WHERE n.nspname = %s AND c.relname = %s "
                 "AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
                 "AND a.attnum > 0 AND NOT a.attisdropped",
-                (uri.schema(), uri.table()),
+                (context.schema_name, context.table_name),
             )
             columns = {row[0] for row in cursor.fetchall()}
         finally:
@@ -124,7 +145,7 @@ def repository_for_layer(layer):
             )
         repository = AuditRepository(
             connection,
-            IdentifierPolicy(allowed_tables={uri.table()}, allowed_columns=columns),
+            IdentifierPolicy(allowed_tables={context.table_name}, allowed_columns=columns),
         )
         repository.refresh_capabilities()
         return repository

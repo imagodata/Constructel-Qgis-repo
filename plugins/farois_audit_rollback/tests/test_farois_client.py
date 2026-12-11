@@ -50,7 +50,10 @@ class Opener:
             answer = self.permissions
             if answer is None:
                 role = "VIEWER" if getattr(self, "last_role", "") == "VIEWER" else getattr(self, "last_role", "ADMIN")
-                answer = {"role": role, "history_access": True, "rollback_own": role == "ADMIN", "rollback_others": role == "ADMIN"}
+                answer = {
+                    "role": role, "history_access": True,
+                    "rollback_own": role == "ADMIN", "rollback_others": role == "ADMIN",
+                }
         else:
             answer = self.answers.pop(0)
             if isinstance(answer, dict) and "role" in answer:
@@ -216,7 +219,9 @@ class Network(urllib.request.BaseHandler):
     def http_open(self, request):
         self.requests.append(request)
         if request.full_url.endswith("/api/v1/history/permissions"):
-            code, body, headers = 200, {"role": "ADMIN", "history_access": True, "rollback_own": True, "rollback_others": True}, {}
+            code, body, headers = 200, {
+                "role": "ADMIN", "history_access": True, "rollback_own": True, "rollback_others": True,
+            }, {}
         else:
             code, body, headers = self.answers.pop(0)
         pairs = headers.items() if isinstance(headers, dict) else headers
@@ -583,7 +588,10 @@ def test_default_opener_reads_set_cookie_and_never_replays_cookies():
     client.login(ME["email"], "secret")
     assert client._refresh_token == REFRESH
     client.resume(client._refresh_token)
-    login, me, refresh, me_again = [request for request in network.requests if not request.full_url.endswith("/api/v1/history/permissions")]
+    login, me, refresh, me_again = [
+        request for request in network.requests
+        if not request.full_url.endswith("/api/v1/history/permissions")
+    ]
     # Aucun cookie jar : jamais de cookie access_token à côté du Bearer.
     assert me.get_header("Cookie") is None and me_again.get_header("Cookie") is None
     assert refresh.get_header("Cookie") == f"refresh_token={REFRESH}"

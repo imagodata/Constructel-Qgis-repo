@@ -145,24 +145,23 @@ def dock(qt):
         revert_transaction=Mock(return_value="undo"),
     )
     panel.model = HistoryModel(
-        [HistoryEntry(change_id="change", transaction_id=TX, can_undo=True)]
+        [HistoryEntry(change_id="change", transaction_id=TX, can_undo=True, in_engine=True,
+                      schema_name="wyre", table_name="roads",
+                      record_id="00000000-0000-4000-8000-000000000020", label="Objet historique")]
     )
     panel.table = SimpleNamespace(currentRow=lambda: 0)
     panel.user = panel.provenance = panel.column = SimpleNamespace(text=lambda: "")
     panel.cancelable = SimpleNamespace(isChecked=lambda: False)
-    panel.layer = SimpleNamespace(
-        id=lambda: "layer",
-        selectedFeatureIds=lambda: [7],
-        reload=Mock(),
-        selectByIds=Mock(),
-        triggerRepaint=Mock(),
-    )
+    panel.layer = pg_layer("layer")
     panel._selected_context = lambda: (panel.layer, "wyre", "roads", "uuid-record")
     panel._resolve_source_layer = lambda: panel.layer
     panel._last_context = ("layer", "uuid-record")
     panel._undo_in_progress = False
     panel._update_actions = Mock()
     panel.load_history = Mock()
+    panel._capture_history_source = lambda layer: None
+    panel._loaded_auth_key = None
+    mark_history_loaded(panel)
     return panel
 
 
@@ -383,7 +382,7 @@ def test_admin_session_sends_change_undo_to_api_not_postgres(dock):
 def test_admin_session_restores_a_delete(dock):
     dock.api = admin_api()
     dock.model = HistoryModel(
-        [HistoryEntry(change_id="change", transaction_id=TX, operation="DELETE", can_undo=True)]
+        [HistoryEntry(change_id="change", transaction_id=TX, operation="DELETE", can_undo=True, in_engine=True)]
     )
     dock.undo_selected()
     dock.api.revert_change.assert_called_once_with("change", "RESTORE", AUTO_REASON)
@@ -506,6 +505,13 @@ def test_unavailable_api_reports_uncertain_outcome_without_fallback(dock, qt):
     assert "Résultat incertain" in qt.QMessageBox.warning.call_args.args[2]
 
 
+def mark_history_loaded(panel):
+    panel._loaded_source_key = panel._source_key(panel.layer)
+    panel._loaded_history_scope = panel._history_mode()
+    panel._loaded_repository = panel.repository
+    panel._last_context = (panel.layer.id(), "uuid-record" if panel._history_mode() == "object" else None)
+
+
 def scope(value):
     return SimpleNamespace(currentData=lambda: value)
 
@@ -543,6 +549,9 @@ class FakeUri:
 
 def project_with(dock, monkeypatch, *layers):
     monkeypatch.setattr(sys.modules["qgis.core"], "QgsDataSourceUri", FakeUri, raising=False)
+    if layers:
+        dock._loaded_source_key = dock._source_key(layers[0])
+        dock._last_context = (layers[0].id(), "uuid-record")
     monkeypatch.setitem(
         dock.action_states.__func__.__globals__,
         "QgsProject",
@@ -564,9 +573,12 @@ def test_admin_restores_a_deleted_object_from_layer_or_visible_scope(
     dock._selected_context = Mock(side_effect=ValueError("Sélectionnez exactement un objet."))
     dock.api = admin_api(revert_change=Mock(return_value={"restored": True, "conflicts": []}))
     dock.history_scope = scope(history_scope)
+    mark_history_loaded(dock)
     dock.model = HistoryModel([
-        HistoryEntry(change_id="c", transaction_id=TX, operation="DELETE", in_engine=True,
-                     schema_name="wyre", table_name="roads").as_admin()
+        HistoryEntry(
+            change_id="c", transaction_id=TX, operation="DELETE", in_engine=True,
+            schema_name="wyre", table_name="roads", record_id="00000000-0000-4000-8000-000000000020",
+        ).as_admin()
     ])
     (change_ok, reason), (tx_ok, _) = dock.action_states()
     assert change_ok and tx_ok, reason
@@ -586,6 +598,7 @@ def test_admin_restores_a_deleted_object_from_layer_or_visible_scope(
 def test_admin_transaction_undo_from_visible_scope(dock, qt):
     dock.api = admin_api()
     dock.history_scope = scope("visible")
+    mark_history_loaded(dock)
     dock._selected_context = Mock(side_effect=ValueError("Sélectionnez exactement un objet."))
     dock.undo_transaction_selected()
     dock.api.revert_transaction.assert_called_once_with(TX, "FIELD", AUTO_REASON)
@@ -597,6 +610,7 @@ def test_admin_transaction_undo_from_visible_scope(dock, qt):
 def test_admin_object_scope_keeps_the_map_selection(dock):
     dock.api = admin_api()
     dock.history_scope = scope("object")
+    mark_history_loaded(dock)
     dock.undo_selected()
     dock.layer.reload.assert_called_once()
     dock.layer.selectByIds.assert_called_once_with([7])
@@ -606,6 +620,7 @@ def test_admin_object_scope_keeps_the_map_selection(dock):
 def test_admin_undo_refused_when_history_changed_during_dialog(dock, qt, change):
     dock.api = admin_api()
     dock.history_scope = scope("layer")
+    mark_history_loaded(dock)
 
     def changed(*args):
         if change == "entry":
@@ -624,37 +639,36 @@ def test_admin_undo_refused_when_history_changed_during_dialog(dock, qt, change)
 def test_admin_without_loaded_history_cannot_undo(dock):
     dock.api = admin_api()
     dock.history_scope = scope("layer")
+    mark_history_loaded(dock)
     dock._last_context = None
     assert all(not state[0] for state in dock.action_states())
 
 
 @pytest.mark.parametrize("api", [None, "viewer"])
-def test_layer_scope_without_admin_session_still_requires_object_mode(dock, qt, api):
+def test_list_scope_without_admin_keeps_the_server_refusal(dock, qt, api):
     dock.api = (
         admin_api(is_admin=False, profile=FaroisProfile("v@constructel.example.be", "VIEWER"))
         if api else None
     )
     dock.history_scope = scope("layer")
+    mark_history_loaded(dock)
     dock.model = HistoryModel([
-        HistoryEntry(change_id="c", transaction_id=TX, operation="DELETE", can_undo=True,
-                     in_engine=True)
+        HistoryEntry(change_id="c", transaction_id=TX, operation="DELETE", can_undo=False,
+                     in_engine=True, refusal_reason="Annulation réservée à un administrateur")
     ])
-    assert all(
-        not ok and "passez en mode Objet sélectionné" in reason
-        for ok, reason in dock.action_states()
-    )
+    assert all(not ok and "administrateur" in reason for ok, reason in dock.action_states())
     dock.undo_selected()
     dock.undo_transaction_selected()
-    assert "passez en mode Objet sélectionné" in qt.QMessageBox.warning.call_args.args[2]
+    assert "administrateur" in qt.QMessageBox.warning.call_args.args[2]
     dock.repository.revert_change.assert_not_called()
     dock.repository.revert_transaction.assert_not_called()
-    dock.layer.reload.assert_not_called()
 
 
-def test_admin_flow_never_falls_back_to_postgres_if_session_drops_during_dialog(dock, qt):
+def test_admin_flow_stops_all_writes_if_session_drops_during_dialog(dock, qt):
     dock.api = admin_api(revert_change=Mock(side_effect=FaroisNotAuthenticated(
         "Connectez-vous à Farois.", status=401)))
     dock.history_scope = scope("layer")
+    mark_history_loaded(dock)
     dock._render_api_status = Mock()
 
     def logout(*args):
@@ -663,9 +677,10 @@ def test_admin_flow_never_falls_back_to_postgres_if_session_drops_during_dialog(
 
     qt.QMessageBox.question.side_effect = logout
     dock.undo_selected()
-    dock.api.revert_change.assert_called_once()
+    dock.api.revert_change.assert_not_called()
     dock.repository.revert_change.assert_not_called()
     dock.layer.reload.assert_not_called()
+    assert "changé" in qt.QMessageBox.critical.call_args.args[2]
 
 
 def test_api_server_error_with_json_body_is_shown_as_nothing_undone(dock, qt):
