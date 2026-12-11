@@ -8,9 +8,9 @@ Dépôt privé de plugins QGIS et de ressources partagées, accessible **uniquem
 |---|---|
 | **Serveur** | `192.168.160.31` (wyre) |
 | **Réseau autorisé** | `192.168.160.0/24` |
-| **Port** | `8080` |
-| **URL Plugin Repo** | `http://192.168.160.31:8080/plugin-repo/plugins.xml` |
-| **URL Resource Sharing (HTTP/ZIP)** | `http://192.168.160.31:8080/resource-repo/` |
+| **Port** | `9080` |
+| **URL Plugin Repo** | `http://192.168.160.31:9080/plugin-repo/plugins.xml` |
+| **URL Resource Sharing (HTTP/ZIP)** | `http://192.168.160.31:9080/resource-repo/` |
 | **URL Resource Sharing (git push/pull)** | `http://192.168.160.31:9082/` |
 
 > Si un DNS interne est configuré, remplacez l'IP par `gis-server.constructel.lan`.
@@ -148,15 +148,34 @@ sudo systemctl enable --now qgis-repo
 1. QGIS > Extensions > Installer/Gérer les extensions > **Paramètres**
 2. Cliquer **Ajouter...** sous "Dépôts d'extensions"
 3. Nom : `Plugins Constructel`
-4. URL : `http://192.168.160.31:8080/plugin-repo/plugins.xml`
+4. URL : `http://192.168.160.31:9080/plugin-repo/plugins.xml`
 
-### Resource Sharing
+### Extensions recommandées par Bridge
+
+Le catalogue du Check-in et du Diagnostic dépend de la version de QGIS.
+Sous QGIS 4, **GeoCoding** remplace Nominatim Locator Filter et **Street View**
+remplace StreetView Pro. FilterMate, QField Sync et Plugin Reloader restent
+proposés. Sous QGIS 3, le catalogue existant est conservé.
+
+Compatibilité déclarée par le dépôt officiel, vérifiée le 11/12/2026 :
+[GeoCoding 2.20](https://plugins.qgis.org/plugins/GeoCoding/) et
+[Street View 4.4](https://plugins.qgis.org/plugins/StreetView/) acceptent QGIS
+jusqu'à 4.99. [Resource Sharing 1.2.0](https://plugins.qgis.org/plugins/qgis_resource_sharing/)
+reste limité à QGIS 3.99 ; il n'est plus proposé ni configuré sous QGIS 4.
+
+Les collections Processing sont disponibles dans **Bridge > Ressources
+Constructel**. Le Bridge charge les styles des couches FTTH depuis la base.
+Cela ne remplace pas tout Resource Sharing : les collections SVG, QML et
+modèles de mise en page doivent être importées manuellement sous QGIS 4.
+Les anciennes extensions installées ne sont pas supprimées automatiquement.
+
+### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel
 2. Extensions > Resource Sharing > **Open Resource Sharing**
 3. Onglet **Settings** > **Add Repository**
 4. Nom : `Ressources Constructel`
-5. URL : `http://192.168.160.31:8080/resource-repo/`
+5. URL : `http://192.168.160.31:9080/resource-repo/`
 
 ## Format du catalogue (Bridge)
 
@@ -209,12 +228,12 @@ au plugin Farois, la lecture de l’historique, l’annulation de ses propres
 changements et, pour ADMIN seulement, l’annulation des autres utilisateurs.
 Les droits ne donnent aucun scope operateur, MRO ou POP supplementaire.
 
-Le plugin Farois 2.5.2 lit l’identite PostgreSQL verifiee a la connexion.
+Le plugin Farois 2.5.3 lit l’identite PostgreSQL verifiee a la connexion.
 Avec 667, un compte commun sans identite nominative ou un role desactive
 ne peut pas connecter le plugin. Sur un ancien serveur sans 667, le
 comportement de connexion precedent est conserve.
 
-Historique 0.3.1 exige le nouveau point d’API /history/permissions pour
+Historique 0.3.3 exige le nouveau point d’API /history/permissions pour
 l’annulation administrative. ADMIN doit avoir le droit « autres » ; MANAGER
 ne peut plus annuler les changements des autres. Une absence de droits ou
 une ancienne API ne donne aucun acces administratif. L’annulation propre

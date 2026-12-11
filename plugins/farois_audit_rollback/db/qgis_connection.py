@@ -5,6 +5,12 @@ from uuid import UUID
 
 from .audit_repository import AuditRepository, IdentifierPolicy
 from .errors import AuditRepositoryError
+from .bridge_connection import capture_bridge_connection, session_guard, session_token
+
+
+def repository_context_key(layer):
+    from qgis.core import QgsDataSourceUri
+    return layer.id(), hash(layer.source()), session_token(QgsDataSourceUri(layer.source()))
 
 
 def selected_context(layer):
@@ -80,6 +86,8 @@ class ConnectionContext:
     tls: dict = field(repr=False)
     schema_name: str
     table_name: str
+    bridge_parameters: dict | None = field(default=None, repr=False)
+    bridge_token: tuple | None = field(default=None, repr=False)
 
 
 def capture_connection_context(layer):
@@ -87,10 +95,12 @@ def capture_connection_context(layer):
     from qgis.core import QgsDataSourceUri
 
     uri = QgsDataSourceUri(layer.source())
+    token = session_token(uri)
+    bridge_parameters = capture_bridge_connection(uri)
     # Expansion is performed only in memory by QGIS' authentication manager.
     # Never persist or log this connection string.
     tls = {}
-    if hasattr(uri, "hasParam"):
+    if bridge_parameters is None and hasattr(uri, "hasParam"):
         # QGIS connectionInfo excludes generic URI parameters, including explicit
         # certificate paths. Keep these when the provider source carries them.
         for key in (
@@ -106,12 +116,23 @@ def capture_connection_context(layer):
                 if value:
                     tls[key] = value
     return ConnectionContext(
-        uri.connectionInfo(True), tls, uri.schema(), uri.table()
+        "" if bridge_parameters is not None else uri.connectionInfo(True),
+        tls, uri.schema(), uri.table(), bridge_parameters, token
     )
 
 
 def repository_for_layer(layer):
-    return repository_from_connection_context(capture_connection_context(layer))
+    context = capture_connection_context(layer)
+    repository = repository_from_connection_context(context)
+    bind_repository_session(repository, layer, context.bridge_token)
+    return repository
+
+
+def bind_repository_session(repository, layer, token):
+    """GUI thread only: bind the live Bridge guard after a worker returns."""
+    from qgis.core import QgsDataSourceUri
+    repository._session_guard = session_guard(QgsDataSourceUri(layer.source()), token)
+    repository.validate_session()
 
 
 def repository_from_connection_context(context):
@@ -122,7 +143,16 @@ def repository_from_connection_context(context):
         raise AuditRepositoryError(
             "Le Python de QGIS doit disposer de psycopg2 pour réutiliser la connexion PostgreSQL."
         ) from exc
-    connection = psycopg2.connect(context.connection_info, connect_timeout=5, **context.tls)
+    if context.bridge_parameters is not None:
+        try:
+            connection = psycopg2.connect(**context.bridge_parameters)
+        except Exception:
+            raise AuditRepositoryError(
+                "Impossible d’ouvrir l’historique avec la session Constructel Bridge. "
+                "Vérifiez la connexion dans le Bridge."
+            ) from None
+    else:
+        connection = psycopg2.connect(context.connection_info, connect_timeout=5, **context.tls)
     connection.autocommit = True
     try:
         cursor = connection.cursor()
@@ -146,6 +176,11 @@ def repository_from_connection_context(context):
         repository = AuditRepository(
             connection,
             IdentifierPolicy(allowed_tables={context.table_name}, allowed_columns=columns),
+        )
+        repository.connection_label = (
+            "Connexion de la session Constructel Bridge : OK. "
+            if context.bridge_parameters is not None
+            else "Connexion PostgreSQL de la couche : OK. "
         )
         repository.refresh_capabilities()
         return repository

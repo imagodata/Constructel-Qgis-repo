@@ -408,3 +408,11 @@ les boutons affiches avant une revocation peuvent devenir caducs et la
 requete sera refusee. Reconnecter Farois ou actualiser l’historique permet
 de mettre a jour l’affichage. Les ZIP doivent etre installes sur les postes ;
 la creation de ces archives ne les publie pas dans le depot QGIS.
+
+
+La version 0.3.3 conserve l’intégration de session Bridge publiée en 0.3.2 :
+sur le même hôte/port/base, le login et le TLS de la session Bridge active
+priment sur ceux du projet partagé. La lecture utilise sa propre connexion,
+sans fermer ni réutiliser celle du Bridge. Une reconnexion, une déconnexion
+ou le déchargement du Bridge invalide les résultats et les anciennes connexions.
+La capture se fait sur le thread graphique ; le worker ne consulte pas QGIS.

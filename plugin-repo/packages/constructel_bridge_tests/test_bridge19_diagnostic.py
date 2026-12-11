@@ -45,7 +45,7 @@ from constructel_bridge_tests.test_bridge18_connect import (
     _not_permitted,
     _start,
 )
-from constructel_bridge_tests.test_bridge19_checkin import onb  # noqa: F401  (fixture)
+from constructel_bridge_tests.test_bridge19_checkin import onb, onb4  # noqa: F401  (fixtures)
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent / "constructel_bridge"
 SSL_REQUEST = struct.pack("!ii", 8, 80877103)
@@ -797,6 +797,13 @@ def test_diagnostic_opens_offline_with_local_checks(bp18, onb, dialogs, monkeypa
         "host": bp18.DEFAULT_HOST, "port": bp18.DEFAULT_PORT,
         "cafile": str(bp18.ca_bundle_path(PLUGIN_DIR)), "installed_version": bp18.PLUGIN_VERSION}
     assert dialog.on_action == plugin._run_diagnostic_action
+
+
+def test_qgis4_diagnostic_uses_compatible_replacements(bp18, onb4):  # noqa: F811
+    checks = _offline_plugin(bp18)._diagnostic_local_checks()
+    assert [check.target for check in checks if check.key == "plugin"] == [
+        "GeoCoding", "filter_mate", "qfieldsync", "StreetView", "plugin_reloader",
+    ]
 
 
 def test_diagnostic_window_is_deleted_after_exec(bp18, onb, dialogs):  # noqa: F811

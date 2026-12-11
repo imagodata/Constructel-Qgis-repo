@@ -132,7 +132,7 @@ def native_qt(monkeypatch):
     project, iface = Project(), Iface()
     core = ModuleType("qgis.core")
     core.QgsProject = SimpleNamespace(instance=lambda: project)
-    core.QgsDataSourceUri = object
+    core.QgsDataSourceUri = lambda source: SimpleNamespace()
     for name, module in {
         "qgis": ModuleType("qgis"),
         "qgis.PyQt": qt,
@@ -974,7 +974,7 @@ def page_row(number, actor=None):
 
 def page_repository():
     return SimpleNamespace(
-        engine_available=True, close=Mock(),
+        engine_available=True, close=Mock(), validate_session=Mock(),
         revert_change=Mock(return_value={"reverted": ["label"], "conflicts": []}),
         revert_transaction=Mock(),
     )
@@ -1038,11 +1038,15 @@ def test_native_user_search_discards_late_previous_results(native_qt):
     assert q.panel.more_history.text() == "Fin des résultats"
 
 
-def test_native_page_rejects_changed_expanded_authentication(native_qt):
+@pytest.mark.parametrize("bridge_changed", [False, True])
+def test_native_page_rejects_changed_expanded_authentication(native_qt, bridge_changed):
     q = native_qt
     requests, auth = paged_native_panel(q)
     q.panel.load_history(silent=True)
-    auth[0] = SimpleNamespace(connection_info="service=changed-identity", tls={})
+    auth[0] = (
+        SimpleNamespace(connection_info="service=first", tls={}, bridge_token=(1, 2, "nominal", "user_b"))
+        if bridge_changed else SimpleNamespace(connection_info="service=changed-identity", tls={})
+    )
     repository = page_repository()
     requests[0].finished(None, {"items": [page_row(1)], "next_cursor": None}, repository)
     assert q.panel.table.rowCount() == 0

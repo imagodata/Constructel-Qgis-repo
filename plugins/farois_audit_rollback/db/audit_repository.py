@@ -44,11 +44,20 @@ HISTORY_SQL = (
 
 
 class AuditRepository:
-    def __init__(self, connection, policy=None):
+    def __init__(self, connection, policy=None, session_guard=None):
         self.connection, self.policy = connection, policy or IdentifierPolicy()
         self.engine_available = None
         self.engine_contract = None
         self.plugin_permissions_available = False
+        self._session_guard = session_guard
+
+    def validate_session(self):
+        if self._session_guard is not None:
+            try:
+                self._session_guard()
+            except Exception:
+                self.close()
+                raise
 
     def close(self):
         self.connection.close()
@@ -102,6 +111,7 @@ class AuditRepository:
             cur.close()
 
     def _cursor(self):
+        self.validate_session()
         return self.connection.cursor()
 
     def _history_view(self, *, include_cascade_count=True):
@@ -386,6 +396,7 @@ class AuditRepository:
             cur.close()
 
     def _call(self, function, change_id, reason):
+        self.validate_session()
         if not reason or not str(reason).strip():
             raise UndoRejected("Un motif est obligatoire.")
         if self.engine_available is None:

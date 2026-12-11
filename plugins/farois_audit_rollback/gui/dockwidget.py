@@ -43,6 +43,7 @@ from ..api.farois_client import (
 )
 from ..db.qgis_connection import (
     repository_for_layer, selected_context, layer_context, capture_connection_context,
+    bind_repository_session,
 )
 from .history_loader import submit_history_page
 from .lifecycle import SignalScope, live_ui
@@ -385,7 +386,13 @@ if QGIS_AVAILABLE:
 
         @staticmethod
         def _connection_context_key(spec):
-            return hash((spec.connection_info, tuple(sorted(spec.tls.items())))) if spec is not None else None
+            if spec is None:
+                return None
+            parameters = getattr(spec, "bridge_parameters", None) or {}
+            return hash((
+                spec.connection_info, tuple(sorted(spec.tls.items())),
+                tuple(sorted(parameters.items())), getattr(spec, "bridge_token", None),
+            ))
 
         def _loaded_history_source(self, check_auth=False):
             layer = self._resolve_source_layer()
@@ -600,6 +607,11 @@ if QGIS_AVAILABLE:
                 if repository is None:
                     raise ValueError("La connexion de lecture n'est plus disponible.")
                 if not append:
+                    spec = self._capture_history_source(self._resolve_source_layer())
+                    if spec is not None:
+                        bind_repository_session(
+                            repository, self._resolve_source_layer(), getattr(spec, "bridge_token", None)
+                        )
                     self._signals.replace_database(repository)
                     self.repository = repository
                     self._repository_key = source_key

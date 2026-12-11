@@ -21,6 +21,7 @@ from typing import Callable, Optional
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from qgis.core import Qgis
 
 from .bridge_diagnostic_dialog import LEVEL_MARKS, action_label, check_message
 from .bridge_diagnostic import LEVEL_OK, LEVEL_RUNNING, LEVEL_WARNING, Check
@@ -138,9 +139,12 @@ class CheckinPage(QWidget):
         outer.addWidget(plugins)
         sharing, box = _section(container, tr("home.checkin_sharing"))
         rs, fm = resource_sharing_configured(), filtermate_configured()
-        box.addLayout(self._sharing_row(
-            "resource_sharing", rs,
-            tr("home.rs_configured") if rs else tr("home.rs_missing")))
+        if Qgis.QGIS_VERSION_INT >= 40000:
+            box.addWidget(_text_label(tr("home.rs_qgis4")))
+        else:
+            box.addLayout(self._sharing_row(
+                "resource_sharing", rs,
+                tr("home.rs_configured") if rs else tr("home.rs_missing")))
         box.addLayout(self._sharing_row(
             "filtermate", fm,
             tr("home.fm_configured") if fm else tr("home.fm_missing")))
