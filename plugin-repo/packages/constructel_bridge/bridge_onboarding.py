@@ -52,7 +52,7 @@ TAG = "Constructel Bridge"
 # ---------------------------------------------------------------------------
 # Catalogue des plugins recommandes
 # ---------------------------------------------------------------------------
-RECOMMENDED_PLUGINS = [
+_QGIS3_RECOMMENDED_PLUGINS = [
     {
         "id": "nominatim_locator_filter",
         "name": "Nominatim Locator Filter",
@@ -84,6 +84,33 @@ RECOMMENDED_PLUGINS = [
         "desc_key": "plugin.reloader.desc",
     },
 ]
+
+
+def recommended_plugins(qgis_version_int=None) -> list[dict]:
+    """Catalogue compatible avec la version de QGIS du poste.
+
+    GeoCoding et Street View declarent QGIS 4 dans le depot officiel.
+    Resource Sharing 1.2.0 est limite a QGIS 3 ; les collections Processing
+    sont accessibles dans les Ressources du Bridge (pas les SVG/QML).
+    """
+    if qgis_version_int is None:
+        qgis_version_int = Qgis.QGIS_VERSION_INT
+    plugins = [dict(plugin) for plugin in _QGIS3_RECOMMENDED_PLUGINS]
+    if qgis_version_int < 40000:
+        return plugins
+    replacements = {
+        "nominatim_locator_filter": {
+            "id": "GeoCoding", "name": "GeoCoding", "desc_key": "plugin.geocoding.desc",
+        },
+        "StreetViewPro": {
+            "id": "StreetView", "name": "Street View", "desc_key": "plugin.streetview_qgis4.desc",
+        },
+    }
+    return [replacements.get(plugin["id"], plugin) for plugin in plugins
+            if plugin["id"] != "qgis_resource_sharing"]
+
+
+RECOMMENDED_PLUGINS = recommended_plugins()
 
 RESOURCE_SHARING_REPO_NAME = "Constructel"
 RESOURCE_SHARING_REPO_URL = os.environ.get(
@@ -228,7 +255,7 @@ def resource_sharing_configured(settings=None) -> Optional[bool]:
     ici. ``None`` si l'extension n'est ni disponible ni active. Lecture des
     seuls reglages ``ResourceSharing/repositories`` : ni reseau, ni etat
     interne de l'extension."""
-    if not _plugin_present("qgis_resource_sharing"):
+    if Qgis.QGIS_VERSION_INT >= 40000 or not _plugin_present("qgis_resource_sharing"):
         return None
     settings = settings if settings is not None else QgsSettings()
     return _resource_sharing_repos(settings)[0] is not None
@@ -689,7 +716,11 @@ class PluginBundlePage(QWizardPage):
         scroll.setWidget(container)
         page_layout.addWidget(scroll)
 
-        note = QLabel(tr("onboard.plugins.note"))
+        note_key = (
+            "onboard.plugins.note_qgis4" if Qgis.QGIS_VERSION_INT >= 40000
+            else "onboard.plugins.note"
+        )
+        note = QLabel(tr(note_key))
         note.setWordWrap(True)
         page_layout.addWidget(note)
 
@@ -930,7 +961,7 @@ class OnboardingWizard(QWizard):
             if include_profile else None
         )
         self._page_plugins = PluginBundlePage()
-        self._page_rs = ResourceSharingPage()
+        self._page_rs = ResourceSharingPage() if Qgis.QGIS_VERSION_INT < 40000 else None
         self._page_fm = FilterMateSharingPage()
         self._page_services = ExternalServicesPage()
         self._page_summary = SummaryPage()
@@ -940,7 +971,8 @@ class OnboardingWizard(QWizard):
         else:
             self.setStartId(self.PAGE_PLUGINS)
         self.setPage(self.PAGE_PLUGINS, self._page_plugins)
-        self.setPage(self.PAGE_RESOURCE_SHARING, self._page_rs)
+        if self._page_rs is not None:
+            self.setPage(self.PAGE_RESOURCE_SHARING, self._page_rs)
         self.setPage(self.PAGE_FILTERMATE, self._page_fm)
         self.setPage(self.PAGE_SERVICES, self._page_services)
         self.setPage(self.PAGE_SUMMARY, self._page_summary)
@@ -957,7 +989,7 @@ class OnboardingWizard(QWizard):
         self._update_user_profile()
         self._install_selected_plugins()
 
-        if self._page_rs.should_configure():
+        if self._page_rs is not None and self._page_rs.should_configure():
             self._configure_resource_sharing()
 
         if self._page_fm.should_configure():

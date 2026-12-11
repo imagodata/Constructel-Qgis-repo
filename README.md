@@ -150,7 +150,26 @@ sudo systemctl enable --now qgis-repo
 3. Nom : `Plugins Constructel`
 4. URL : `http://192.168.160.31:8080/plugin-repo/plugins.xml`
 
-### Resource Sharing
+### Extensions recommandées par Bridge
+
+Le catalogue du Check-in et du Diagnostic dépend de la version de QGIS.
+Sous QGIS 4, **GeoCoding** remplace Nominatim Locator Filter et **Street View**
+remplace StreetView Pro. FilterMate, QField Sync et Plugin Reloader restent
+proposés. Sous QGIS 3, le catalogue existant est conservé.
+
+Compatibilité déclarée par le dépôt officiel, vérifiée le 11/12/2026 :
+[GeoCoding 2.20](https://plugins.qgis.org/plugins/GeoCoding/) et
+[Street View 4.4](https://plugins.qgis.org/plugins/StreetView/) acceptent QGIS
+jusqu'à 4.99. [Resource Sharing 1.2.0](https://plugins.qgis.org/plugins/qgis_resource_sharing/)
+reste limité à QGIS 3.99 ; il n'est plus proposé ni configuré sous QGIS 4.
+
+Les collections Processing sont disponibles dans **Bridge > Ressources
+Constructel**. Le Bridge charge les styles des couches FTTH depuis la base.
+Cela ne remplace pas tout Resource Sharing : les collections SVG, QML et
+modèles de mise en page doivent être importées manuellement sous QGIS 4.
+Les anciennes extensions installées ne sont pas supprimées automatiquement.
+
+### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel
 2. Extensions > Resource Sharing > **Open Resource Sharing**

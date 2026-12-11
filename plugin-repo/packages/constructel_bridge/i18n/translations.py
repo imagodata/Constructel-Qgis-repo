@@ -257,6 +257,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Onboarding: Page 2 - Plugins --
         "onboard.plugins.title": "Recommended plugins",
+        "home.rs_qgis4": (
+            "Resource Sharing is not compatible with QGIS 4. Processing collections "
+            "are available in Bridge > Resources; SVG symbols, QML styles and layout "
+            "templates can be imported manually."
+        ),
+        "onboard.plugins.note_qgis4": (
+            "<small>These plugins are installed from the official QGIS repository. "
+            "Processing collections are available in Bridge > Resources. "
+            "Resource Sharing is not compatible with QGIS 4: import SVG symbols, "
+            "QML styles and layout templates manually. FTTH layer styles are loaded "
+            "from the database by Bridge.</small>"
+        ),
+        "plugin.geocoding.desc": (
+            "Search for an address or place with Nominatim (OpenStreetMap), "
+            "or find an address from a point on the map."
+        ),
+        "plugin.streetview_qgis4.desc": (
+            "Open Google Street View in a browser. Click two points on the map "
+            "to choose the position and viewing direction."
+        ),
         "onboard.plugins.subtitle": "These plugins are optional but improve the FTTH experience in QGIS.",
         "onboard.plugins.already_active": "{name}  [already installed and active]",
         "onboard.plugins.installed_inactive": "{name}  [installed, not active]",
@@ -997,6 +1017,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Onboarding: Page 2 - Plugins --
         "onboard.plugins.title": "Plugins recommandes",
+        "home.rs_qgis4": (
+            "Resource Sharing n'est pas compatible QGIS 4. Les collections Processing "
+            "sont disponibles dans Bridge > Ressources ; les symboles SVG, styles QML "
+            "et modeles de mise en page peuvent etre importes manuellement."
+        ),
+        "onboard.plugins.note_qgis4": (
+            "<small>Ces plugins sont installes depuis le depot officiel QGIS. "
+            "Les collections Processing sont disponibles dans Bridge > Ressources. "
+            "Resource Sharing n'est pas compatible QGIS 4 : importez manuellement "
+            "les symboles SVG, styles QML et modeles de mise en page. Les styles "
+            "des couches FTTH sont charges par le Bridge depuis la base.</small>"
+        ),
+        "plugin.geocoding.desc": (
+            "Recherchez une adresse ou un lieu avec Nominatim (OpenStreetMap), "
+            "ou retrouvez une adresse depuis un point sur la carte."
+        ),
+        "plugin.streetview_qgis4.desc": (
+            "Ouvre Google Street View dans le navigateur. Cliquez deux points "
+            "sur la carte pour choisir la position et la direction du regard."
+        ),
         "onboard.plugins.subtitle": "Ces plugins sont facultatifs mais ameliorent l'experience FTTH dans QGIS.",
         "onboard.plugins.already_active": "{name}  [deja installe et actif]",
         "onboard.plugins.installed_inactive": "{name}  [installe, non actif]",
@@ -1739,6 +1779,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Onboarding: Page 2 - Plugins --
         "onboard.plugins.title": "Plugins recomendados",
+        "home.rs_qgis4": (
+            "Resource Sharing nao e compativel com QGIS 4. As colecoes Processing "
+            "estao disponiveis em Bridge > Recursos; os simbolos SVG, estilos QML "
+            "e modelos de layout podem ser importados manualmente."
+        ),
+        "onboard.plugins.note_qgis4": (
+            "<small>Estes plugins sao instalados a partir do repositorio oficial do QGIS. "
+            "As colecoes Processing estao disponiveis em Bridge > Recursos. "
+            "Resource Sharing nao e compativel com QGIS 4: importe manualmente "
+            "os simbolos SVG, estilos QML e modelos de layout. O Bridge carrega "
+            "os estilos das camadas FTTH a partir da base de dados.</small>"
+        ),
+        "plugin.geocoding.desc": (
+            "Pesquise um endereco ou local com Nominatim (OpenStreetMap), "
+            "ou encontre um endereco a partir de um ponto no mapa."
+        ),
+        "plugin.streetview_qgis4.desc": (
+            "Abre o Google Street View no navegador. Clique em dois pontos "
+            "no mapa para escolher a posicao e a direcao de visualizacao."
+        ),
         "onboard.plugins.subtitle": "Estes plugins sao opcionais mas melhoram a experiencia FTTH no QGIS.",
         "onboard.plugins.already_active": "{name}  [ja instalado e ativo]",
         "onboard.plugins.installed_inactive": "{name}  [instalado, nao ativo]",
