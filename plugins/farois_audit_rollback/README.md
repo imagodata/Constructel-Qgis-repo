@@ -1,5 +1,40 @@
 # Farois — Historique et rollback
 
+Version 0.3.5 : Historique suit la connexion nominative de Bridge sans deuxième
+saisie de mot de passe. Le bandeau indique le compte Farois synchronisé et le
+bouton **Synchroniser avec Bridge** permet une nouvelle vérification explicite.
+Une reconnexion, un changement de compte, une déconnexion ou le déchargement
+de Bridge invalide l’accès précédent et les anciennes réponses en cours.
+Un accès non accordé ou un échec de synchronisation reste expliqué au bandeau ;
+les échecs ne provoquent pas de nouvelles tentatives à chaque seconde.
+
+L’identité est vérifiée par PostgreSQL puis comparée au profil et aux permissions
+Farois avant toute activation. Le mot de passe nominatif déjà saisi dans Bridge
+sert uniquement en mémoire, vers l’API canonique du même serveur ; l’URL libre
+Historique ne reçoit jamais ce mot de passe. La connexion et le TLS PostgreSQL
+sont conservés ; la vérification et la connexion synchronisée se font en tâche de fond.
+Aucun mot de passe ni jeton de cette synchronisation n’est enregistré, aucune
+session de rafraîchissement Bridge n’est partagée ou remplacée. Une connexion
+partagée ne donne aucun accès API ; la lecture et les annulations propres
+continuent selon les droits PostgreSQL existants. Quand Bridge est présent,
+une ancienne session API Historique n’est jamais reprise en guise de repli.
+Sans Bridge, la connexion Farois autonome reste disponible.
+
+Avec le backend 668, l’administration peut accorder **Annuler les autres** aux
+rôles humains autorisés. Ce droit ne donne aucun périmètre ni droit d’écriture
+supplémentaire : l’API vérifie toujours les permissions, l’opérateur, les MRO/POP
+et chaque membre d’une transaction. Sans ce droit, la session humaine reste
+connectée et le bandeau l’explique. SYSTEM et TEAM_LEADER restent exclus ;
+le mode FORCE reste réservé à ADMIN. Sur un serveur 667, seuls les droits déjà
+retournés par son API s’appliquent, sans élargissement par le plugin.
+
+Les demandes de lecture identiques déjà en cours utilisent la même tâche.
+Une notification de contexte inchangé ne relance pas de requête ; une
+actualisation explicite ou périodique du même contexte conserve la liste et
+la sélection jusqu’à réception de la page, avec annulation désactivée pendant
+la lecture. Une autre source, identité ou recherche efface immédiatement
+l’ancienne liste et rend les réponses antérieures inutilisables.
+
 Version 0.3.4 : correction du rechargement en boucle dès l’ouverture.
 L’option **Actualiser toutes les 5 s** est désactivée par défaut ; sa minuterie
 ne démarre que si vous cochez cette option et s’arrête au décochage. La liste
@@ -17,7 +52,7 @@ confirmation rappelle cette cible. La connexion source doit rester celle du
 chargement et les éditions non enregistrées de la table concernée bloquent
 l’opération. Seuls les changements propres autorisés par PostgreSQL sont
 annulables sans session administrative ; les changements des autres restent
-réservés aux ADMIN explicitement autorisés dans Farois.
+réservés aux comptes explicitement autorisés dans Farois.
 
 L’historique se charge désormais par pages de 200 lignes, en arrière-plan.
 Descendre dans la liste ou utiliser **Charger davantage** poursuit la lecture ;
@@ -36,7 +71,7 @@ Les trois choix définissent seulement le périmètre : **Couche source — réc
 pour la table de la couche, **Objet sélectionné** pour son seul objet, et
 **Tous les changements visibles** pour toutes les tables autorisées par la
 connexion. « Visibles » désigne les droits d’accès, pas l’emprise de la carte.
-Archive installable : `farois_audit_rollback.0.3.4.zip`.
+Archive installable : `farois_audit_rollback.0.3.5.zip`.
 
 Version 0.3.2 : correction du crash `StopIteration` avec une sélection QGIS comptée
 mais dont le fournisseur ne renvoie plus l’objet. Une sélection vide, devenue invalide
@@ -395,26 +430,25 @@ Les archives 0.1.7 et 0.1.8 sont distinctes et immuables dans le dépôt QGIS.
 Installer 0.1.8 puis fermer complètement et redémarrer QGIS.
 
 
-### Permissions Farois (migration 667)
+### Permissions Farois (migrations 667 et 668)
 
 Farois > Administration > Plugins QGIS permet de regler, par role, l’acces
 au plugin Farois, la lecture de l’historique, l’annulation de ses propres
-changements et, pour ADMIN seulement, l’annulation des autres utilisateurs.
+changements et l’annulation des autres utilisateurs selon les permissions API.
 Les droits ne donnent aucun scope operateur, MRO ou POP supplementaire.
 
-Le plugin Farois 2.5.2 lit l’identite PostgreSQL verifiee a la connexion.
+Le plugin Farois 2.5.3 lit l’identite PostgreSQL verifiee a la connexion.
 Avec 667, un compte commun sans identite nominative ou un role desactive
 ne peut pas connecter le plugin. Sur un ancien serveur sans 667, le
 comportement de connexion precedent est conserve.
 
-Historique 0.3.3 exige le nouveau point d’API /history/permissions pour
-l’annulation administrative. ADMIN doit avoir le droit « autres » ; MANAGER
-ne peut plus annuler les changements des autres. Une absence de droits ou
-une ancienne API ne donne aucun acces administratif. L’annulation propre
-reste en FIELD par connexion PostgreSQL nominative et conserve les scopes,
-la fenetre de sept jours, les conflits et le journal RLS existants.
-Les administrateurs passent par une session humaine API ; la connexion
-PostgreSQL directe ne contourne jamais la policy du journal.
+Historique 0.3.5 exige le point d’API `/history/permissions` pour l’annulation
+via session humaine. Les droits « autres » retournés par l’API font autorité :
+667 les réserve à ADMIN ; 668 permet de les déléguer aux rôles humains prévus,
+sans nouvelle activation par défaut. SYSTEM et TEAM_LEADER restent exclus.
+Une absence de droits ou une ancienne API ne donne aucun accès supplémentaire.
+Les annulations propres gardent leur voie PostgreSQL et ses contrôles existants.
+Aucune connexion PostgreSQL directe ne contourne la policy du journal.
 
 Les changements de droits sont revus par le serveur a chaque annulation ;
 les boutons affiches avant une revocation peuvent devenir caducs et la

@@ -41,6 +41,7 @@ from ..api.farois_client import (
     FaroisNotAuthenticated,
     undo_had_effect,
 )
+from ..api.bridge_session import BridgeSessionSync
 from ..db.qgis_connection import (
     repository_for_layer, selected_context, layer_context, capture_connection_context,
     bind_repository_session,
@@ -91,6 +92,8 @@ if QGIS_AVAILABLE:
             self.api = api
             self.store = store  # session mémorisée (« Se souvenir de moi »)
             self._api_notice = None  # bandeau d'un échec de connexion automatique
+            self._bridge_sync = BridgeSessionSync(self)
+            self.destroyed.connect(self._bridge_sync.dispose)
             self._signals = SignalScope(sip.isdeleted)
             self.destroyed.connect(self._signals.dispose)
             self._source_layer = None
@@ -120,6 +123,13 @@ if QGIS_AVAILABLE:
             self.api_label = QLabel()
             self.api_label.setWordWrap(True)
             main.addWidget(self.api_label)
+            self.api_connect = QPushButton("Se connecter à Farois…")
+            self.api_connect.setToolTip(
+                "Connectez-vous avec votre compte Farois autorisé pour annuler "
+                "les changements des autres utilisateurs. La connexion Bridge est distincte."
+            )
+            self.api_connect.clicked.connect(self._api_connection_clicked)
+            main.addWidget(self.api_connect)
             source_box = QGroupBox("Objet source")
             source_layout = QVBoxLayout(source_box)
             source_row = QHBoxLayout()
@@ -220,10 +230,15 @@ if QGIS_AVAILABLE:
             self._signals.connect(
                 self.auto_refresh.toggled, self._periodic_refresh_changed, self.auto_refresh
             )
+            self.bridge_timer = QTimer(self)
+            self.bridge_timer.setInterval(1000)
+            self._signals.connect(self.bridge_timer.timeout, self._bridge_sync.poll, self.bridge_timer)
+            self.bridge_timer.start()
             self._connect_project_signals()
             self._populate_layers()
             self._update_actions()
             self._render_api_status()
+            self._bridge_sync.poll()
 
         def sizeHint(self):
             return QSize(460, 600)
@@ -313,7 +328,7 @@ if QGIS_AVAILABLE:
             self.refresh_context(auto=self._history_mode() == "object")
 
         @live_ui
-        def refresh_context(self, auto=False):
+        def refresh_context(self, auto=False, force_reload=False):
             if self._navigation_in_progress or self._context_menu_open:
                 return
             layer = self._resolve_source_layer()
@@ -339,12 +354,12 @@ if QGIS_AVAILABLE:
                 f"sélection : {len(selected)} objet(s)"
             )
             if auto and (mode != "object" or len(selected) == 1):
-                same_paged_source = (
-                    self._pages_loaded > 1
-                    and self._loaded_source_key == self._source_key(layer)
-                    and self._loaded_history_scope == mode
-                )
-                if not same_paged_source:
+                try:
+                    signature = self._prepare_history_page()[-1]
+                    same = signature == self._history_query
+                except Exception:
+                    same = False
+                if force_reload or not same:
                     self.load_history(silent=True)
             self._update_actions()
 
@@ -453,14 +468,11 @@ if QGIS_AVAILABLE:
                 and self._pages_loaded <= 1
                 and not self.search_timer.isActive()
             ):
-                self.refresh_context(auto=True)
+                self.refresh_context(auto=True, force_reload=True)
 
         @live_ui
         def _schedule_filters_changed(self, *args):
-            self._invalidate_history_request()
-            self._loaded_source_key = None
-            self._loaded_repository = None
-            self._next_cursor = None
+            self._clear_history()
             self.connection_label.setText("Recherche dans tout l’historique autorisé…")
             self._update_paging_button()
             self._update_actions()
@@ -525,8 +537,24 @@ if QGIS_AVAILABLE:
                 return
             self.search_timer.stop()
             selected_ids = [entry.change_id for entry in self._selected_history_entries()]
-            self._clear_history()
-            self._start_history_page(False, silent, selected_ids)
+            try:
+                prepared = self._prepare_history_page()
+            except Exception:
+                self._clear_history()
+                self._start_history_page(False, silent, selected_ids)
+                return
+            same = prepared[-1] == self._history_query
+            if same and self._loading:
+                return  # same query already in flight; keep its task and callback
+            if same and self._loaded_source_key is not None:
+                self._invalidate_history_request()
+                self._history_read_error = None
+                self._next_cursor = None
+                self._pages_loaded = 0
+                self._history_rows_seen = 0
+            else:
+                self._clear_history()
+            self._start_history_page(False, silent, selected_ids, prepared=prepared)
 
         @live_ui
         def load_more_history(self, *args):
@@ -540,16 +568,22 @@ if QGIS_AVAILABLE:
             if value > 0 and value >= scroll.maximum() - 2:
                 self.load_more_history()
 
-        def _start_history_page(self, append, silent, selected_ids=None):
+        def _prepare_history_page(self):
+            layer, schema, table, record_id = self._history_context()
+            source_key = self._source_key(layer)
+            mode = self._history_mode()
+            parameters = self._history_parameters(schema, table, record_id)
+            spec = self._capture_history_source(layer)
+            auth_key = self._connection_context_key(spec)
+            signature = (source_key, mode, tuple(parameters.items()), auth_key)
+            return record_id, source_key, mode, parameters, spec, signature
+
+        def _start_history_page(self, append, silent, selected_ids=None, prepared=None):
             try:
-                layer, schema, table, record_id = self._history_context()
-                source_key = self._source_key(layer)
-                mode = self._history_mode()
-                parameters = self._history_parameters(schema, table, record_id)
-                spec = self._capture_history_source(layer)
+                record_id, source_key, mode, parameters, spec, signature = (
+                    prepared if prepared is not None else self._prepare_history_page()
+                )
                 # Auth expansion is only inspected here on GUI, never in the worker.
-                auth_key = self._connection_context_key(spec)
-                signature = (source_key, mode, tuple(parameters.items()), auth_key)
                 if append and signature != self._history_query:
                     raise ValueError("La source ou les filtres ont changé. Actualisez l'historique.")
                 if not append:
@@ -942,8 +976,10 @@ if QGIS_AVAILABLE:
             refresh = menu.addAction("Actualiser l’historique")
             reset = menu.addAction("Réinitialiser les filtres")
             api = getattr(self, "api", None)
+            sync = getattr(self, "_bridge_sync", None)
+            bridge_managed = sync is not None and sync.managed
             farois = menu.addAction(
-                "Se déconnecter de Farois"
+                "Synchroniser avec Bridge" if bridge_managed else "Se déconnecter de Farois"
                 if api is not None and api.connected
                 else "Se connecter à Farois…"
             )
@@ -980,7 +1016,9 @@ if QGIS_AVAILABLE:
                 elif chosen is reset:
                     self._reset_filters()
                 elif chosen is farois:
-                    if api.connected:
+                    if bridge_managed:
+                        self.connect_farois()
+                    elif api.connected:
                         self.disconnect_farois()
                     else:
                         self.connect_farois()
@@ -1262,7 +1300,43 @@ if QGIS_AVAILABLE:
 
         def _admin_api(self):
             api = getattr(self, "api", None)
+            sync = getattr(self, "_bridge_sync", None)
+            if sync is not None and sync.managed and not sync.current():
+                return False
             return api is not None and api.is_admin
+
+        def _admin_access_notice(self):
+            api = getattr(self, "api", None)
+            if api is None or not api.connected:
+                sync = getattr(self, "_bridge_sync", None)
+                if sync is not None and sync.managed:
+                    return "Synchronisez la connexion Bridge pour vérifier vos droits d’annulation des autres."
+                return (
+                    "Connectez-vous à Farois avec un compte autorisé pour annuler "
+                    "les changements des autres utilisateurs."
+                )
+            profile = getattr(api, "profile", None)
+            if getattr(profile, "role", None) in {"SYSTEM", "TEAM_LEADER"}:
+                return f"Le rôle {profile.role} n’est pas éligible à l’annulation des autres."
+            permissions = getattr(api, "permissions", {})
+            if permissions.get("history_access") is False:
+                return "Accès à l’Historique désactivé dans Administration > Plugins QGIS."
+            if permissions.get("rollback_others") is False:
+                return "Annulation des changements des autres non accordée dans Administration > Plugins QGIS."
+            return "Reconnectez-vous à Farois pour vérifier vos permissions d’annulation."
+
+        @live_ui
+        def _api_connection_clicked(self, *args):
+            sync = getattr(self, "_bridge_sync", None)
+            if sync is not None:
+                sync.poll(force=True)
+                if sync.managed:
+                    return
+            api = getattr(self, "api", None)
+            if api is not None and api.connected:
+                self.disconnect_farois()
+            else:
+                self.connect_farois()
 
         def _entry_view(self, entry):
             if self._admin_api():
@@ -1275,6 +1349,15 @@ if QGIS_AVAILABLE:
                             refusal_reason="Annulation de vos changements désactivée par l’administrateur.",
                         )
                 return entry.as_admin()
+            # Only enrich this known identity refusal. Preserve every other SQL
+            # refusal (window, engine, conflict...), and never enable the action.
+            if (
+                not entry.can_undo and entry.in_engine
+                and entry.refusal_reason == "Modification effectuée par un autre utilisateur"
+            ):
+                return replace(
+                    entry, refusal_reason=f"{entry.refusal_reason}. {self._admin_access_notice()}"
+                )
             return entry
 
         def _render_api_status(self):
@@ -1283,13 +1366,32 @@ if QGIS_AVAILABLE:
                 return
             api = getattr(self, "api", None)
             notice = getattr(self, "_api_notice", None)
+            button = getattr(self, "api_connect", None)
+            if button is not None and not sip.isdeleted(button):
+                button.setEnabled(api is not None)
+                sync = getattr(self, "_bridge_sync", None)
+                button.setText("Synchroniser avec Bridge" if sync is not None and sync.managed else (
+                    "Se déconnecter de Farois" if api is not None and api.connected else "Se connecter à Farois…"
+                ))
+                if sync is not None and sync.managed:
+                    button.setToolTip(
+                        "Utilise la connexion nominative Bridge sans nouvelle saisie. "
+                        "Les permissions sont vérifiées par Farois ; changer de compte ou "
+                        "fermer Bridge invalide cet accès."
+                    )
             if api is not None and api.connected:
-                label.setText(f"Farois : {api.profile.email} ({api.profile.role})")
+                text = f"Farois : {api.profile.email} ({api.profile.role})"
+                sync = getattr(self, "_bridge_sync", None)
+                if sync is not None and sync.managed:
+                    text += " — synchronisé avec Bridge"
+                if not self._admin_api():
+                    text += f" — {self._admin_access_notice()}"
+                label.setText(text)
             elif notice:
                 label.setText(notice)
             else:
                 label.setText(
-                    "Farois : non connecté — annulations soumises aux droits PostgreSQL."
+                    "Farois : non connecté — " + self._admin_access_notice()
                 )
 
         def _prefill_email(self, api):
@@ -1307,6 +1409,11 @@ if QGIS_AVAILABLE:
             un nouvel essai. Compte non admin : session fermée. Renvoie l'issue
             (AUTO_*), ou None s'il n'y avait rien à reprendre.
             """
+            sync = getattr(self, "_bridge_sync", None)
+            if sync is not None:
+                sync.poll()
+                if sync.managed:
+                    return None
             api, store = getattr(self, "api", None), getattr(self, "store", None)
             if api is None or store is None or api.connected:
                 return None
@@ -1327,22 +1434,27 @@ if QGIS_AVAILABLE:
                 self._api_notice = f"Farois : connexion automatique impossible — {exc}"
                 outcome = AUTO_FAILED
             else:
-                if api.is_admin:
+                if profile.role not in {"SYSTEM", "TEAM_LEADER"}:
                     self._api_notice = None
                     self.api_session_changed()
                     return AUTO_CONNECTED
+                refusal = self._admin_access_notice()
                 store.clear()
                 api.logout()
                 self._api_notice = (
                     f"Farois : le compte {profile.email} a le rôle {profile.role} — "
-                    "connexion automatique annulée (annulation via l'API réservée aux "
-                    "administrateurs autorisés)."
+                    f"connexion automatique annulée. {refusal}"
                 )
                 outcome = AUTO_NOT_ADMIN
             self._render_api_status()
             return outcome
 
         def connect_farois(self, credentials=None):
+            sync = getattr(self, "_bridge_sync", None)
+            if sync is not None:
+                sync.poll(force=True)
+                if sync.managed:
+                    return
             api = getattr(self, "api", None)
             if api is None:
                 return
@@ -1357,7 +1469,7 @@ if QGIS_AVAILABLE:
             self._api_notice = None  # choix explicite : l'échec automatique est périmé
             was_connected = api.connected
             try:
-                profile = api.login(*credentials)
+                api.login(*credentials)
             except Exception as exc:
                 QMessageBox.critical(self, "Farois", str(exc))
                 if was_connected:
@@ -1365,20 +1477,26 @@ if QGIS_AVAILABLE:
                 else:
                     self._render_api_status()
                 return
-            if not api.is_admin:
+            if api.profile.role in {"SYSTEM", "TEAM_LEADER"}:
+                refusal = self._admin_access_notice()
                 store = getattr(self, "store", None)
                 if store is not None:
                     store.clear()
                 api.logout()
+                self._api_notice = f"Farois : {refusal}"
                 QMessageBox.warning(
                     self,
                     "Farois",
-                    f"Le compte {profile.email} a le rôle {profile.role} : "
-                    "l’annulation des autres utilisateurs est réservée aux administrateurs autorisés dans Farois.",
+                    refusal,
                 )
             self.api_session_changed()
 
         def disconnect_farois(self):
+            sync = getattr(self, "_bridge_sync", None)
+            if sync is not None and sync.managed:
+                self._api_notice = "La connexion Farois est synchronisée avec Bridge. Déconnectez-vous dans Bridge."
+                self._render_api_status()
+                return
             api, store = getattr(self, "api", None), getattr(self, "store", None)
             if api is not None:
                 api.logout()
@@ -1419,7 +1537,7 @@ if QGIS_AVAILABLE:
                 )
                 return None
             except FaroisConflict as conflict:
-                if mode == "RESTORE" or not conflict.forceable:
+                if mode == "RESTORE" or not conflict.forceable or api.profile.role != "ADMIN":
                     raise
                 if not self._confirm_force(conflict, transaction):
                     return None
@@ -1517,6 +1635,12 @@ if QGIS_AVAILABLE:
 
         def dispose(self):
             self._invalidate_history_request()
+            sync = getattr(self, "_bridge_sync", None)
+            if sync is not None:
+                sync.dispose()
+            bridge_timer = getattr(self, "bridge_timer", None)
+            if bridge_timer is not None and not sip.isdeleted(bridge_timer):
+                bridge_timer.stop()
             search_timer = getattr(self, "search_timer", None)
             if search_timer is not None and not sip.isdeleted(search_timer):
                 search_timer.stop()

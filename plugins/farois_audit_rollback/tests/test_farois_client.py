@@ -621,9 +621,11 @@ def test_resume_timeout_is_a_client_parameter():
 
 @pytest.mark.parametrize("role,others,expected", [
     ("ADMIN", True, True), ("ADMIN", False, False),
-    ("MANAGER", True, False), ("DESIGNER", True, False), ("VIEWER", True, False),
+    ("MANAGER", True, True), ("DESIGNER", True, True), ("VIEWER", True, True),
+    ("MANAGER", False, False), ("PROJECT_MANAGER", True, True),
+    ("SYSTEM", True, False), ("TEAM_LEADER", True, False), ("UNKNOWN", True, False),
 ])
-def test_cross_user_access_requires_server_permission_and_admin_role(role, others, expected):
+def test_cross_user_access_requires_verified_permission_for_an_eligible_human_role(role, others, expected):
     opener = Opener({"access_token": "tok"}, dict(ME, role=role),
         permissions={"role": role, "history_access": True, "rollback_own": True, "rollback_others": others})
     client = fc.FaroisApiClient("http://api", opener=opener)

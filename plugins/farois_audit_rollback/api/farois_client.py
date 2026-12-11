@@ -154,6 +154,7 @@ class FaroisApiClient:
         self.profile = None
         self.permissions = {}
         self.user_id = None
+        self._session_guard = None
         # Dernière adresse saisie, en mémoire seulement : pré-remplit la reconnexion.
         self.last_email = ""
 
@@ -162,12 +163,20 @@ class FaroisApiClient:
         return self._token is not None and self.profile is not None
 
     @property
-    def is_admin(self):
+    def can_rollback_others(self):
         return bool(
-            self.connected and self.profile.is_admin
+            self.connected and self.profile.role in {
+                "ADMIN", "MANAGER", "PROJECT_MANAGER", "DESIGNER",
+                "FIELD_SUPERVISOR", "FIELD_OPERATOR", "VIEWER",
+            }
             and self.permissions.get("history_access") is True
             and self.permissions.get("rollback_others") is True
         )
+
+    @property
+    def is_admin(self):
+        """Historical UI alias; authority comes from verified API permissions."""
+        return self.can_rollback_others
 
     def login(self, email, password, remember=False):
         self.logout()
@@ -300,6 +309,8 @@ class FaroisApiClient:
 
     def _send(self, method, path, payload=None, auth=True, cookie=None, timeout=TIMEOUT_S):
         """Une requête, sans relance : (corps JSON décodé, en-têtes de réponse)."""
+        if self._session_guard is not None:
+            self._session_guard()
         body = None if payload is None else json.dumps(payload).encode("utf-8")
         request = urllib.request.Request(self.base_url + path, data=body, method=method)
         request.add_header("Accept", "application/json")
