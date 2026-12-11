@@ -162,7 +162,44 @@ def onb(bp18, monkeypatch):
     sys.modules.pop("constructel_bridge.bridge_onboarding", None)
 
 
+@pytest.fixture
+def onb4(onb, monkeypatch):
+    """Import reel du catalogue avec la version QGIS 4 du poste."""
+    monkeypatch.setattr(onb.Qgis, "QGIS_VERSION_INT", 40000)
+    module = importlib.reload(onb)
+    for cls in ("UserProfilePage", "PluginBundlePage", "ResourceSharingPage",
+                "FilterMateSharingPage", "ExternalServicesPage", "SummaryPage"):
+        monkeypatch.setattr(module, cls, lambda *a, **k: _Page())
+    return module
+
+
 # --- Assistant sans profil ----------------------------------------------------
+
+@pytest.mark.parametrize("version, expected", [
+    (32800, ["nominatim_locator_filter", "filter_mate", "qfieldsync",
+             "qgis_resource_sharing", "StreetViewPro", "plugin_reloader"]),
+    (34416, ["nominatim_locator_filter", "filter_mate", "qfieldsync",
+             "qgis_resource_sharing", "StreetViewPro", "plugin_reloader"]),
+    (40000, ["GeoCoding", "filter_mate", "qfieldsync", "StreetView", "plugin_reloader"]),
+    (40500, ["GeoCoding", "filter_mate", "qfieldsync", "StreetView", "plugin_reloader"]),
+])
+def test_recommended_plugins_match_qgis_version(onb, version, expected):
+    assert [plugin["id"] for plugin in onb.recommended_plugins(version)] == expected
+
+
+def test_qgis4_catalogue_selected_at_import(onb4):
+    assert [plugin["id"] for plugin in onb4.RECOMMENDED_PLUGINS] == [
+        "GeoCoding", "filter_mate", "qfieldsync", "StreetView", "plugin_reloader",
+    ]
+
+
+def test_qgis4_wizard_skips_incompatible_resource_sharing(onb4, monkeypatch):
+    w = onb4.OnboardingWizard(None, "", "", False, db_conn=_Boom(), include_profile=False)
+    assert w._page_rs is None
+    assert w.page_ids == [w.PAGE_PLUGINS, w.PAGE_FILTERMATE, w.PAGE_SERVICES, w.PAGE_SUMMARY]
+    monkeypatch.setattr(onb4, "configure_resource_sharing", lambda: pytest.fail("QGIS 3 plugin"))
+    w._execute_actions()
+    assert onb4.tr("onboard.action.profile_offline") in w._page_summary.summary
 
 def test_wizard_without_profile_skips_user_page(onb):
     w = onb.OnboardingWizard(None, "", "", False, include_profile=False)

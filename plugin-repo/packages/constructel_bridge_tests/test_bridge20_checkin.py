@@ -179,6 +179,21 @@ def _page(page_mod, actions, monkeypatch, rs=False, fm=False, **kwargs):
 
 # --- Etat des partages -------------------------------------------------------------
 
+def test_qgis4_resource_sharing_not_actionable_even_if_installed(ob, monkeypatch):
+    monkeypatch.setattr(ob.Qgis, "QGIS_VERSION_INT", 40000)
+    settings = _FakeSettings(_repos((RS_NAME, RS_URL)))
+    before = dict(settings.values)
+    assert ob.resource_sharing_configured(settings) is None
+    assert settings.values == before
+
+
+def test_qgis4_checkin_explains_resources_without_configure_button(page_mod, monkeypatch):
+    monkeypatch.setattr(page_mod.Qgis, "QGIS_VERSION_INT", 40000)
+    page = _page(page_mod, _Actions(), monkeypatch, rs=False, fm=True)
+    assert page_mod.tr("home.rs_qgis4") in _texts(page)
+    assert page_mod.tr("home.rs_missing") not in _texts(page)
+    assert page_mod.tr("home.configure") not in [b.text() for b in _buttons(page)]
+
 def test_resource_sharing_configured_reads_settings(ob):
     both = _FakeSettings(_repos(("Autre", "http://x/"), (RS_NAME, RS_URL)))
     other_url = _FakeSettings(_repos((RS_NAME, "http://ailleurs/")))
