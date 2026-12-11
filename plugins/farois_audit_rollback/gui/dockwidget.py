@@ -548,8 +548,9 @@ if QGIS_AVAILABLE:
                 try:
                     layer, _, _, record_id = self._selected_context()
                     current = self._last_context == (layer.id(), record_id)
-                except (ValueError, RuntimeError, AttributeError):
-                    current = False
+                except (ValueError, RuntimeError, AttributeError) as exc:
+                    reason = str(exc) or "La sélection n'est plus disponible. Actualisez la couche."
+                    return (False, reason), (False, reason)
             if self.repository is not None and not self.repository.engine_available:
                 reason = "Le moteur d’annulation Farois est indisponible pour cette connexion (installation, contrat ou droits PostgreSQL)."
                 return (False, reason), (False, reason)
@@ -823,9 +824,15 @@ if QGIS_AVAILABLE:
                 return
             admin = self._admin_api()
             if not admin:
-                layer, _, _, record_id = self._selected_context()
-                context = (layer.id(), record_id)
-                selected_ids = layer.selectedFeatureIds()
+                try:
+                    layer, _, _, record_id = self._selected_context()
+                    context = (layer.id(), record_id)
+                    selected_ids = layer.selectedFeatureIds()
+                except (ValueError, RuntimeError, AttributeError) as exc:
+                    # The source can disappear after action_states validated it.
+                    QMessageBox.warning(self, "Farois", str(exc))
+                    self._update_actions()
+                    return
             repository = self.repository
             target_id = transaction_uuid(entry) if transaction else entry.change_id
             self._undo_in_progress = True

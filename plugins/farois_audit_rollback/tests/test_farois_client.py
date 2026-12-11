@@ -636,3 +636,15 @@ def test_missing_or_denied_permissions_forgets_the_session(answer):
         client.login(ME["email"], "secret")
     assert not client.connected and not client.is_admin
     assert client.permissions == {} and client.user_id is None
+
+
+def test_old_server_without_permissions_endpoint_never_receives_admin_revert():
+    opener = Opener({"access_token": "tok"}, ME,
+                    permissions=http_error(404, {"detail": "Not Found"}))
+    client = fc.FaroisApiClient("http://api", opener=opener)
+    with pytest.raises(fc.FaroisApiError):
+        client.login(ME["email"], "secret")
+    with pytest.raises(fc.FaroisNotAuthenticated):
+        client.revert_change("other-user-change", "FORCE", "Correction")
+    assert not client.is_admin
+    assert not any(request.full_url.endswith("/revert") for request, _ in opener.requests)

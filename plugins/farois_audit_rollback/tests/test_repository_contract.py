@@ -332,3 +332,49 @@ def test_postgresql_path_still_requires_every_transaction_member_to_have_an_effe
     with pytest.raises(Exception, match="aucune"):
         repo.revert_transaction("tx", "motif")
     assert conn.commits == 0 and conn.rollbacks == 1
+
+
+@pytest.mark.parametrize("permissions_available", [False, True])
+def test_history_permissions_are_used_only_when_the_catalog_confirms_the_helper(permissions_available):
+    conn = Connection()
+    conn.cursor_obj.fetchone = lambda: (True, "legacy_field", permissions_available)
+    repo = AuditRepository(conn)
+    repo.refresh_capabilities()
+    assert repo.plugin_permissions_available is permissions_available
+    repo.history("wyre", "structures", "record")
+    read_sql = conn.cursor_obj.calls[-1][0]
+    assert ("audit.current_plugin_permissions()" in read_sql) is permissions_available
+    assert "audit.fn_undo_caller()" in read_sql and "audit.undo_window()" in read_sql
+    assert "caller.caller_id IS DISTINCT FROM u.author_id" in read_sql
+
+
+def test_server_without_667_keeps_scoped_history_and_own_field_undo():
+    conn = Connection([("change-1",)])
+    replies = iter([(True, "legacy_field", False), {"reverted": ["label"], "conflicts": []}])
+    conn.cursor_obj.fetchone = lambda: (
+        (reply,) if isinstance(reply := next(replies), dict) else reply
+    )
+    repo = AuditRepository(conn)
+    repo.refresh_capabilities()
+    assert repo.history("wyre", "structures", "record") == [{"change_id": "change-1"}]
+    assert "audit.current_plugin_permissions()" not in conn.cursor_obj.calls[-1][0]
+    result = repo.revert_change("change-1", "Correction")
+    assert result["reverted"] == ["label"] and conn.commits == 1
+    assert conn.cursor_obj.calls[-1] == ("SELECT audit.revert_change(%s, %s)", ("change-1", "FIELD"))
+
+
+def test_present_permissions_helper_refusal_never_falls_back_to_old_history():
+    conn = Connection()
+    conn.cursor_obj.fetchone = lambda: (True, "legacy_field", True)
+    repo = AuditRepository(conn)
+    repo.refresh_capabilities()
+
+    def denied(sql, params):
+        conn.cursor_obj.calls.append((sql, params))
+        raise RuntimeError("permission denied for function current_plugin_permissions")
+
+    conn.cursor_obj.execute = denied
+    with pytest.raises(RuntimeError, match="permission denied"):
+        repo.history("wyre", "structures", "record")
+    reads = conn.cursor_obj.calls[1:]
+    assert len(reads) == 1 and "audit.current_plugin_permissions()" in reads[0][0]

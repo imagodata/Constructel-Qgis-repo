@@ -13,13 +13,28 @@ def selected_context(layer):
         raise ValueError("Choisissez une couche PostgreSQL.")
     if layer.selectedFeatureCount() != 1:
         raise ValueError("Sélectionnez exactement un objet dans la couche source.")
+    selected_ids = (
+        set(layer.selectedFeatureIds()) if hasattr(layer, "selectedFeatureIds") else None
+    )
+    if selected_ids is not None and len(selected_ids) != 1:
+        raise ValueError("La sélection a changé. Sélectionnez de nouveau un seul objet.")
+    # The selection count can outlive a provider feature (deleted, filtered or
+    # reloaded). An empty iterator is a normal stale selection, not a Qt error.
+    feature = next(layer.getSelectedFeatures(), None)
+    if feature is None or (hasattr(feature, "isValid") and not feature.isValid()):
+        raise ValueError(
+            "L'objet sélectionné n'est plus disponible. "
+            "Actualisez la couche et sélectionnez-le à nouveau."
+        )
     uri = QgsDataSourceUri(layer.source())
-    feature = next(layer.getSelectedFeatures())
     fields = layer.fields()
     indexes = list(layer.dataProvider().pkAttributeIndexes())
     if len(indexes) != 1:
         raise ValueError("La couche doit exposer une clé primaire simple.")
-    key_name = fields[indexes[0]].name()
+    try:
+        key_name = fields[indexes[0]].name()
+    except (IndexError, KeyError) as exc:
+        raise ValueError("La clé primaire n'est plus disponible. Actualisez la couche.") from exc
     # Farois audit identifies records by UUID, not by QGIS' numeric feature id.
     candidates = [key_name]
     if fields.indexFromName("id") >= 0 and key_name != "id":
@@ -27,8 +42,18 @@ def selected_context(layer):
     for name in candidates:
         try:
             record_id = str(UUID(str(feature[name])))
-        except (ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError, KeyError, IndexError):
             continue
+        # Do not return an object's context if QGIS changed the selection while
+        # the provider materialized it, including a replacement with count == 1.
+        if layer.selectedFeatureCount() != 1 or (
+            selected_ids is not None
+            and (
+                set(layer.selectedFeatureIds()) != selected_ids
+                or (hasattr(feature, "id") and feature.id() not in selected_ids)
+            )
+        ):
+            raise ValueError("La sélection a changé. Sélectionnez de nouveau un seul objet.")
         IdentifierPolicy(allowed_tables={uri.table()}, allowed_columns={name}).validate(
             uri.schema(), uri.table(), name
         )

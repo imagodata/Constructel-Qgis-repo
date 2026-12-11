@@ -1,5 +1,15 @@
 # Farois — Historique et rollback
 
+Version 0.3.2 : correction du crash `StopIteration` avec une sélection QGIS comptée
+mais dont le fournisseur ne renvoie plus l’objet. Une sélection vide, devenue invalide
+ou remplacée pendant la lecture donne un message explicite et désactive l’annulation.
+La sélection est aussi revérifiée avant et après la confirmation ; aucune annulation
+n’est envoyée si elle a disparu. Le contrôle des rôles de la 0.3.1 est conservé.
+Avant la migration 667, la lecture et l’annulation de ses propres changements
+restent disponibles selon les droits PostgreSQL existants (moteur 442/502).
+L’annulation administrative demeure bloquée tant que le serveur ne fournit
+pas les nouvelles permissions ; aucune ancienne API ne lui sert de repli.
+
 Version 0.3.0 : compatible QGIS 4 (Qt6/PyQt6), toujours compatible QGIS 3.28+. Aucun changement fonctionnel.
 
 Version 0.2.5 : une modification liée à d'autres changements (cascade, transaction à plusieurs
@@ -355,7 +365,7 @@ Avec 667, un compte commun sans identite nominative ou un role desactive
 ne peut pas connecter le plugin. Sur un ancien serveur sans 667, le
 comportement de connexion precedent est conserve.
 
-Historique 0.3.1 exige le nouveau point d’API /history/permissions pour
+Historique 0.3.2 exige le nouveau point d’API /history/permissions pour
 l’annulation administrative. ADMIN doit avoir le droit « autres » ; MANAGER
 ne peut plus annuler les changements des autres. Une absence de droits ou
 une ancienne API ne donne aucun acces administratif. L’annulation propre

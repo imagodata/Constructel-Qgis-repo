@@ -47,6 +47,7 @@ class AuditRepository:
         self.connection, self.policy = connection, policy or IdentifierPolicy()
         self.engine_available = None
         self.engine_contract = None
+        self.plugin_permissions_available = False
 
     def close(self):
         self.connection.close()
@@ -79,7 +80,8 @@ class AuditRepository:
                             to_regprocedure('audit.undo_candidates(name,name,uuid,integer)'), 'EXECUTE')
                       THEN 'reason'
                      ELSE 'unsupported'
-                   END
+                   END,
+                   to_regprocedure('audit.current_plugin_permissions()') IS NOT NULL
                   FROM (SELECT 1) probe
                   LEFT JOIN pg_catalog.pg_proc p
                     ON p.oid = to_regprocedure('audit.revert_change(uuid,text)')
@@ -90,6 +92,7 @@ class AuditRepository:
             )
             row = cur.fetchone()
             self.engine_contract = row[1] if row and len(row) > 1 else "unsupported"
+            self.plugin_permissions_available = bool(row and len(row) > 2 and row[2])
             self.engine_available = bool(
                 row and row[0] and self.engine_contract != "unsupported"
             )
@@ -103,14 +106,25 @@ class AuditRepository:
     def _history_view(self):
         if self.engine_available is None:
             self.refresh_capabilities()
+        history_allowed = (
+            "COALESCE((audit.current_plugin_permissions() ->> 'history_access')::BOOLEAN, FALSE)"
+            if self.plugin_permissions_available else "TRUE"
+        )
         if not self.engine_available:
-            return "(SELECT * FROM audit.v_operator_changes_scoped WHERE COALESCE((audit.current_plugin_permissions() ->> 'history_access')::BOOLEAN, FALSE)) history"
+            if not self.plugin_permissions_available:
+                return "audit.v_operator_changes_scoped"
+            return f"(SELECT * FROM audit.v_operator_changes_scoped WHERE {history_allowed}) history"
         if self.engine_contract != "legacy_field":
             return "audit.v_undo_candidates"
         # All business data comes from the existing scoped view, including rows
         # not eligible for undo. Eligibility is evaluated with the real server
         # identity; neither a QGIS username nor an actor label grants authority.
-        return """(
+        own_denial = (
+            "WHEN NOT COALESCE((audit.current_plugin_permissions() ->> 'rollback_own')::BOOLEAN, FALSE) "
+            "THEN 'Annulation de vos changements désactivée par l’administrateur'"
+            if self.plugin_permissions_available else ""
+        )
+        return f"""(
             SELECT s.*, u.transaction_id, u.author_id AS undo_author_id, COALESCE(u.already_undone, FALSE) AS already_undone,
                    u.change_id IS NOT NULL AS in_engine,
                    GREATEST((SELECT count(*) FROM audit.v_undo_candidates sibling
@@ -125,8 +139,7 @@ class AuditRepository:
                 SELECT CASE
                   WHEN u.change_id IS NULL THEN 'Changement hors périmètre du moteur'
                   WHEN u.already_undone THEN 'Modification déjà annulée'
-                  WHEN NOT COALESCE((audit.current_plugin_permissions() ->> 'rollback_own')::BOOLEAN, FALSE)
-                    THEN 'Annulation de vos changements désactivée par l’administrateur'
+                  {own_denial}
                   WHEN NOT caller.is_admin AND caller.caller_id IS NULL
                     THEN 'Identité PostgreSQL non reconnue pour annuler'
                   WHEN NOT caller.is_admin AND u.author_id IS NULL THEN 'Auteur non identifié'
@@ -137,7 +150,7 @@ class AuditRepository:
                   WHEN u.operation <> 'UPDATE' THEN 'Cette version annule uniquement les modifications UPDATE'
                   ELSE '' END AS reason
               ) eligibility
-             WHERE COALESCE((audit.current_plugin_permissions() ->> 'history_access')::BOOLEAN, FALSE)
+             WHERE {history_allowed}
         ) history"""
 
     def _read_history(self, sql, params):

@@ -1243,3 +1243,28 @@ def test_admin_own_permission_is_independent_of_cross_user_permission(dock):
     assert not dock._entry_view(own).can_undo
     assert "désactivée" in dock._entry_view(own).refusal_reason
     assert dock._entry_view(other).can_undo
+
+
+def test_disappeared_source_selection_disables_actions_with_its_message(dock):
+    message = "L'objet sélectionné n'est plus disponible. Actualisez la couche."
+    dock._selected_context = Mock(side_effect=ValueError(message))
+    assert dock.action_states() == ((False, message), (False, message))
+
+
+def test_selection_disappearing_after_action_check_never_opens_confirmation(dock, qt):
+    context = (dock.layer, "wyre", "roads", "uuid-record")
+    dock._selected_context = Mock(side_effect=[context, ValueError("Objet disparu")])
+    dock.undo_selected()
+    qt.QMessageBox.warning.assert_called_once()
+    qt.QMessageBox.question.assert_not_called()
+    dock.repository.revert_change.assert_not_called()
+    assert not dock._undo_in_progress
+
+
+def test_selection_disappearing_during_confirmation_never_calls_database(dock, qt):
+    context = (dock.layer, "wyre", "roads", "uuid-record")
+    dock._selected_context = Mock(side_effect=[context, context, ValueError("Objet disparu")])
+    dock.undo_selected()
+    qt.QMessageBox.critical.assert_called_once()
+    dock.repository.revert_change.assert_not_called()
+    assert not dock._undo_in_progress

@@ -862,3 +862,49 @@ def test_native_context_menu_shows_the_refusal_reason_in_the_disabled_undo_texts
         text, enabled, tip = by_prefix[label]
         assert not enabled and tip == full
         assert text == f"{label} — {short}"
+
+
+@pytest.mark.parametrize("invalid_feature", [False, True])
+def test_native_empty_provider_selection_clears_history_and_updates_plugin_actions(
+    native_qt, monkeypatch, invalid_feature,
+):
+    q = native_qt
+    spec = importlib.util.spec_from_file_location(
+        "plugins.farois_audit_rollback._native_qt_empty_selection_plugin",
+        Path(__file__).parents[1] / "plugin.py",
+    )
+    plugin_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin_module)
+    plugin = plugin_module.FaroisAuditRollback(q.iface)
+    plugin.initGui()
+    plugin.dock = q.panel
+    q.panel.actionsChanged.connect(plugin.sync_actions)
+    layer = q.Layer()
+    layer.selection = [7]
+    layer.getSelectedFeatures = lambda: iter(
+        [SimpleNamespace(isValid=lambda: False)] if invalid_feature else []
+    )
+    q.panel._resolve_source_layer = lambda: layer
+    q.panel.history_scope.blockSignals(True)
+    q.panel.history_scope.setCurrentIndex(q.panel.history_scope.findData("object"))
+    q.panel.history_scope.blockSignals(False)
+    q.panel.repository = SimpleNamespace(engine_available=True, history=Mock())
+    q.panel._ensure_repository = Mock()
+    q.panel._last_context = (layer.id(), "old-uuid")
+    callback_errors = Mock()
+    monkeypatch.setattr(sys, "excepthook", callback_errors)
+
+    q.panel.load_history(silent=True)
+    q.panel.actionsChanged.emit()
+    plugin.sync_actions()
+    q.app.processEvents()
+
+    callback_errors.assert_not_called()
+    assert "n'est plus disponible" in q.panel.connection_label.text()
+    assert q.panel.table.rowCount() == 0 and not q.panel._loading
+    assert not plugin.change_action.isEnabled()
+    assert not plugin.transaction_action.isEnabled()
+    assert "n'est plus disponible" in plugin.change_action.toolTip()
+    q.panel._ensure_repository.assert_not_called()
+    q.panel.repository.history.assert_not_called()
+    plugin.unload()
