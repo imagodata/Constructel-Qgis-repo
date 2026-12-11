@@ -1077,6 +1077,10 @@ def test_native_bridge_sync_controls_cross_user_actions_without_second_login(nat
     if not granted:
         assert "non accordée" in q.panel.api_label.text()
         assert "non accordée" in q.panel.action_states()[0][1]
+        from qgis.PyQt.QtWidgets import QMessageBox
+        monkeypatch.setattr(QMessageBox, "warning", Mock())
+        q.panel.undo_selected()
+        client._opener.open.assert_not_called()  # production 667: no cross-user POST for MANAGER
     binding[0] = ((1, 3, "nominal", "user_c"), "http://db.example:8080")
     assert not q.panel.action_states()[0][0]  # refuse before the next watcher tick
     q.panel._bridge_sync.poll()
