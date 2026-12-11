@@ -1,11 +1,16 @@
 # Farois 2.5.3 et Historique 0.3.3
 
-État : candidats validés, déposés dans un staging privé du VPS, dry-run réussi.
-Le catalogue servi reste inchangé. La publication attend le GO du coordinateur
-après déploiement et validation du backend Farois avec la migration 667.
+État : **publiée sur le dépôt VPS le 11 décembre 2026 à 09:34:26 UTC
+(10:34:26 à Paris)**, après validation du backend Farois et de la migration 667.
+Les contrôles HTTP du **11 décembre à 09:35:14 UTC** confirment les versions
+Farois **2.5.3** et Historique **0.3.3**, avec les empreintes des archives validées.
+La publication a été exécutée sous le verrou de déploiement, sans redémarrage
+de service. Les anciens ZIP sont conservés à l'identique.
 
 Source des archives : `7346b60`, qui intègre `origin/main` `1eef677` et conserve
 les extensions recommandées adaptées à QGIS 4 de la version Farois 2.5.2.
+La PR [#68](https://github.com/imagodata/Constructel-Qgis-repo/pull/68) est
+fusionnée dans `main` au commit `8eaf8e53e333c436e82fe71c199b1a5d1f44ea0e`.
 La 2.5.3 ajoute le contrôle des droits du plugin par rôle (migration 667).
 
 Historique 0.3.3 ajoute la recherche serveur par utilisateur, provenance et
@@ -69,28 +74,59 @@ autres entrées sont comparées à l'existant. Aucun générateur global de cata
 - Staging privé : `/tmp/farois-plugins-release-20261211-7346b60/` sur le poste
   et le VPS (`manifest.json`, `deploy.py`, `catalogue-before.xml`, nouveaux assets).
 - Catalogue avant : `7597420fb0c3ec5d28d1fbc6d4b18332e7505baf145483f4d6ce00eefd38d15d`.
-- Catalogue candidat : `85cc643dba222fd0eb0f9a80c6fdb99a9a5709b1192cfbfa3abfe67a8bbcfd86`.
+- Catalogue publié : `85cc643dba222fd0eb0f9a80c6fdb99a9a5709b1192cfbfa3abfe67a8bbcfd86`.
 - ZIP Bridge 2.5.2 servi et gardé : `28d60d755cb0f4e7aa3f9c75284bb0a92101aa06d2b38a307cc30055b455ae7f`.
+- ZIP Historique 0.3.2 servi et gardé : `71bd0bc4b52b378c0e9c1eda917c4f8032d374128f66138148442b691ed9f2ff`.
 
-## Procédure préparée
+## Preuves de publication et retour arrière
 
-Dry-run **déjà exécuté avec succès**, sans mutation du dépôt servi :
+Le dry-run a réussi avant publication, sans mutation du dépôt servi :
 
 ```bash
 ssh -i /home/simon/.ssh/id_ed25519 sdadmin@192.168.160.31 \
   python3 /tmp/farois-plugins-release-20261211-7346b60/deploy.py
 ```
 
-Après GO backend 667 uniquement : même commande avec `--publish`. Le script
-revérifie les empreintes, refuse un asset différent déjà présent, crée une
-sauvegarde privée `/tmp/farois-plugins-rollback-<UTC>/`, installe les nouveaux
-assets, les vérifie par HTTP, puis remplace atomiquement le catalogue après
-une dernière vérification de concurrence. Il affiche le chemin du backup.
+Après GO backend 667, la publication a été exécutée avec cette commande :
 
-Retour arrière : même commande avec `--rollback <chemin-backup>`. Le script
-exige que le catalogue corresponde encore à celui de cette publication,
-restaure atomiquement l'ancien catalogue puis contrôle HTTP et l'ancien ZIP.
-Les nouveaux ZIP versionnés peuvent rester présents sans être référencés.
-Si une publication concurrente a changé le catalogue, le script refuse de
-l'écraser et exige une récupération ciblée. Le backend et sa migration ont
-leur procédure de rollback séparée, pilotée par le coordinateur Farois.
+```bash
+ssh -i /home/simon/.ssh/id_ed25519 sdadmin@192.168.160.31 \
+  flock -n /tmp/farois-production-deployment.lock \
+  python3 /tmp/farois-plugins-release-20261211-7346b60/deploy.py --publish
+```
+
+Le script a revérifié les empreintes, installé les nouveaux assets versionnés,
+contrôlé leurs octets par HTTP, puis remplacé atomiquement le catalogue après
+une dernière vérification de concurrence. HTTP 200, versions dans le catalogue
+et les métadonnées ZIP, `experimental=False`, `supportsQt6=True` et empreintes
+sont vérifiés. Les autres entrées du catalogue et les anciens ZIP sont conservés.
+
+Sauvegarde initiale : `/tmp/farois-plugins-rollback-20261211T093426Z/`.
+Une copie autonome persistante a été créée et ses empreintes vérifiées dans :
+
+```text
+/home/sdadmin/releases/history667-afee28cfa-20261211-r1/qgis-publication-20261211T093426Z/
+```
+
+Ce nouveau sous-dossier conserve `manifest.json`, `candidate-manifest.json`,
+`publication-receipt.json`, `http-verification.json`, `plugins-published.xml`,
+`deploy.py`, les nouveaux assets dans `plugin-repo/` et la sauvegarde dans
+`rollback/` (ancien catalogue, ZIP Bridge 2.5.2, manifeste et reçu).
+Aucune copie précédente de la release n'a été remplacée.
+
+Retour arrière depuis cette copie persistante, sans dépendance au staging
+temporaire (commande préparée, non exécutée) :
+
+```bash
+ssh -i /home/simon/.ssh/id_ed25519 sdadmin@192.168.160.31 \
+  flock -n /tmp/farois-production-deployment.lock \
+  python3 /home/sdadmin/releases/history667-afee28cfa-20261211-r1/qgis-publication-20261211T093426Z/deploy.py \
+  --rollback /home/sdadmin/releases/history667-afee28cfa-20261211-r1/qgis-publication-20261211T093426Z/rollback
+```
+
+Le script exige que le catalogue corresponde encore à celui de cette
+publication, restaure atomiquement l'ancien catalogue puis contrôle HTTP et
+l'ancien ZIP. Les nouveaux ZIP versionnés peuvent rester présents sans être
+référencés. Si une publication concurrente a changé le catalogue, le script
+refuse de l'écraser et exige une récupération ciblée. Le backend et sa migration
+ont leur procédure de rollback séparée, pilotée par le coordinateur Farois.
