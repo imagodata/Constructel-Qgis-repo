@@ -2,8 +2,10 @@
 # One-time bootstrap: align resource-repo.git (bare) with the live
 # resource-repo/ working tree, then enable the post-receive sync marker.
 #
-# Run this once before turning on HTTP push. After that, resource-repo/
-# is automatically refreshed by the post-receive hook on every push.
+# A lancer par l'admin, sur le serveur. Le push HTTP est ferme depuis le
+# 21/12/2026 (revue securite IT) : seuls les push locaux de l'admin vers
+# resource-repo.git declenchent encore le hook post-receive, qui rafraichit
+# resource-repo/ et reconstruit les ZIP.
 #
 # What it does:
 #   1. Stages the current content of resource-repo/ into the bare repo

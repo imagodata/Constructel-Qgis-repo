@@ -3,4 +3,6 @@
 	filemode = true
 	bare = true
 [http]
-	receivepack = true
+	# Push HTTP ferme le 21/12/2026 (revue securite IT). Ne pas repasser a true :
+	# la publication se fait par l'admin, sur le serveur (voir README).
+	receivepack = false

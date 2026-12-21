@@ -6,17 +6,17 @@ services:
     ports:
       - "9080:80"
       - "9081:81"
-      - "9082:82"
+      # 9082 (git smart HTTP avec push) ferme le 21/12/2026 suite a la revue
+      # securite IT : ne pas le republier. Le depot n'est plus modifiable par HTTP.
     volumes:
       # nginx.conf monte en RO : evite un rebuild (registre Docker inaccessible depuis le serveur)
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./plugin-repo:/data/plugin-repo:ro
-      # resource-repo: RW so the post-receive hook can refresh the working tree + rebuild ZIPs after each push
-      - ./resource-repo:/data/resource-repo:rw
-      # resource-repo.git: RW so git-http-backend can accept pushes
-      - ./resource-repo.git:/data/resource-repo.git:rw
-      # scripts: read-only, needed by the post-receive hook (build_resource_zips.sh)
-      - ./scripts:/data/scripts:ro
+      # resource-repo et resource-repo.git en lecture seule : le conteneur sert le
+      # catalogue et le clone git (/git/ sur 9080) mais n'accepte plus aucune ecriture.
+      # La publication se fait par l'admin, sur le serveur (voir README).
+      - ./resource-repo:/data/resource-repo:ro
+      - ./resource-repo.git:/data/resource-repo.git:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/health"]
       interval: 30s

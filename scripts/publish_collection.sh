@@ -1,11 +1,16 @@
 #!/bin/bash
 # Publish a local collection directory to the Constructel Resource Sharing
-# git repo. Intended to run from a user workstation inside the internal
-# network (192.168.160.0/24).
+# git repo.
+#
+# ADMIN SEULEMENT, SUR LE SERVEUR. Depuis le 21/12/2026 (revue securite IT),
+# le depot n'accepte plus de push par HTTP (port 9082 ferme, /git/ en lecture
+# seule, http.receivepack = false). Ce script pousse donc par defaut dans le
+# depot nu local du checkout (<checkout>/resource-repo.git) ; le hook
+# post-receive regenere alors les ZIP. Un --repo http://... echouera (403).
 #
 # Usage:
 #   publish_collection.sh <local-collection-dir> <collection-name> \
-#       [--repo http://192.168.160.31:9082/] [--message "msg"]
+#       [--repo /chemin/vers/resource-repo.git] [--message "msg"]
 #
 # Example:
 #   publish_collection.sh ~/my_sketches sketchy_sketches
@@ -15,11 +20,12 @@
 #   2. Rsync <local-collection-dir>/ into collections/<collection-name>/
 #   3. Commit and push
 #
-# Requires: git, rsync. Network access to the repo URL.
+# Requires: git, rsync.
 
 set -euo pipefail
 
-REPO_URL="http://192.168.160.31:9082/"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_URL="$(cd "$SCRIPT_DIR/.." && pwd)/resource-repo.git"
 MESSAGE=""
 POSITIONAL=()
 
@@ -30,7 +36,7 @@ while [ $# -gt 0 ]; do
         --message|-m)
             MESSAGE="$2"; shift 2 ;;
         -h|--help)
-            sed -n '2,20p' "$0"; exit 0 ;;
+            sed -n '2,25p' "$0"; exit 0 ;;
         *)
             POSITIONAL+=("$1"); shift ;;
     esac

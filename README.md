@@ -11,7 +11,7 @@ Dépôt privé de plugins QGIS et de ressources partagées, accessible **uniquem
 | **Port** | `9080` |
 | **URL Plugin Repo** | `http://192.168.160.31:9080/plugin-repo/plugins.xml` |
 | **URL Resource Sharing (HTTP/ZIP)** | `http://192.168.160.31:9080/resource-repo/` |
-| **URL Resource Sharing (git push/pull)** | `http://192.168.160.31:9082/` |
+| **URL Resource Sharing (git, lecture seule)** | `http://192.168.160.31:9080/git/` (clone/pull ; push refusé) |
 
 > Si un DNS interne est configuré, remplacez l'IP par `gis-server.constructel.lan`.
 
@@ -73,45 +73,35 @@ python3 scripts/update_plugin_repo.py --base-url http://192.168.160.31:8080
    ./scripts/build_resource_zips.sh
    ```
 
-### 3. Publier une collection depuis un poste utilisateur (git push)
+### 3. Publier une collection : admin seulement, sur le serveur
 
-Le dépôt `resource-repo.git` (bare) est exposé sur le port **9082** en
-smart HTTP : tout poste du réseau interne peut `clone` / `pull` / `push`.
+**Depuis le 21/12/2026 (revue sécurité IT), aucun poste ne peut plus publier.**
+Le port **9082** (git smart HTTP avec `push` sans authentification) est
+fermé, le chemin `/git/` du port 9080 est en lecture seule (clone/pull) et
+`resource-repo.git/config` fixe `http.receivepack = false`. Un push par HTTP
+reçoit un 403. Le conteneur monte `resource-repo/` et `resource-repo.git/`
+en lecture seule.
 
-**Bootstrap unique (à exécuter une fois sur le serveur) :**
-```bash
-./scripts/sync_bare_from_worktree.sh
-```
-Aligne le bare repo sur le contenu actuel de `resource-repo/` et crée
-`resource-repo/.sync-enabled` pour activer la synchro automatique via
-le hook `post-receive`.
+La publication se fait uniquement par l'admin, connecté au serveur, dans le
+checkout (`~/projects/qgis_repo`) :
 
-**Ensuite, depuis n'importe quel poste interne :**
-
-Option A — via le plugin [FilterMate](https://github.com/imagodata/filter_mate)
-(extension `favorites_sharing`) : bouton *Publish to Resource Sharing*
-dans le gestionnaire de favoris. Le plugin écrit dans le clone local ;
-il reste à faire `git push` dans ce clone.
-
-Option B — via le helper shell fourni :
-```bash
-./scripts/publish_collection.sh /chemin/local/ma_collection nom_collection
-```
-Ce script clone le bare repo, copie `/chemin/local/ma_collection/`
-sous `collections/nom_collection/`, commite et pousse. Le serveur
-régénère automatiquement les ZIPs via le hook `post-receive`.
-
-Option C — git à la main :
-```bash
-git clone http://192.168.160.31:9082/ resource-repo
-cd resource-repo
-# ... éditer collections/... ...
-git add -A && git commit -m "update" && git push
-```
+- **Voie A (catalogue versionné)** : la collection passe par une PR de ce
+  dépôt, puis l'admin applique les fichiers sur le serveur et régénère les
+  ZIP avec `./scripts/build_resource_zips.sh` (étape 2 ci-dessus).
+- **Voie B (dépôt nu local)** : depuis le serveur,
+  `./scripts/publish_collection.sh /chemin/ma_collection nom_collection`
+  pousse dans `resource-repo.git` par chemin local ; le hook `post-receive`
+  rafraîchit `resource-repo/` et reconstruit les ZIP. Un push local n'est pas
+  concerné par `http.receivepack`. `./scripts/sync_bare_from_worktree.sh`
+  réaligne le dépôt nu sur `resource-repo/` après une modification directe.
 
 > **Note :** `metadata.ini` doit être mis à jour manuellement pour
 > référencer les nouvelles collections — le hook ne le fait pas
 > automatiquement.
+
+L'extension FilterMate (`favorites_sharing`) peut encore cloner et tirer
+depuis `http://192.168.160.31:9080/git/`, mais son bouton de publication
+échoue désormais (push refusé).
 
 ### 4. Lancer le serveur
 
@@ -127,12 +117,8 @@ sudo ln -s /etc/nginx/sites-available/qgis-repo /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Pour activer le push git en production, installer `fcgiwrap` :
-```bash
-sudo apt install fcgiwrap
-sudo systemctl enable --now fcgiwrap
-# Le block `server { listen 9082; ... }` de nginx.conf fait le reste.
-```
+Le push git n'est plus servi (ni par `nginx.conf`, ni par `serve.py`, ni par
+le conteneur) : ne pas le rétablir sans authentification ni décision de l'IT.
 
 **Service systemd (démarrage automatique) :**
 ```bash
