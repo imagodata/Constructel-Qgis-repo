@@ -231,12 +231,19 @@ class _Action:
         self.text = text
         self.triggered = _Sig()
         self.enabled = True
+        self.visible = True
 
     def setEnabled(self, enabled):
         self.enabled = bool(enabled)
 
     def isEnabled(self):
         return self.enabled
+
+    def setVisible(self, visible):   # 2.5.4 : entrées de publication masquées
+        self.visible = bool(visible)
+
+    def isVisible(self):
+        return self.visible
 
     def setText(self, text):   # 2.4.2 : libellés du sous-menu Ressources
         self.text = text

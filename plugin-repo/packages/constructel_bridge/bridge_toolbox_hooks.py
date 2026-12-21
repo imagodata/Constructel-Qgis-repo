@@ -33,6 +33,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from . import bridge_publication
 from .bridge_resources_publish import PublishSource, read_limited, main_file_problem, source_from_file
 from .i18n import tr
 
@@ -42,6 +43,12 @@ SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_MANAGE = "add", "update", "new", "manage"
 SPEC_DELETE, SPEC_ADD_EXISTING = "delete", "add_existing"
 # ordre du menu : « Ajouter à une autre collection… » avant « Gérer » sur une ressource partagée
 SPECS = (SPEC_ADD, SPEC_UPDATE, SPEC_NEW, SPEC_ADD_EXISTING, SPEC_MANAGE, SPEC_DELETE)
+
+
+def active_specs() -> tuple:
+    """2.5.4 : entrées posées ; publication suspendue (``bridge_publication``) :
+    ni ajout, ni mise à jour, ni nouvelle collection (« Gérer » et « Supprimer » restent)."""
+    return tuple(spec for spec in SPECS if bridge_publication.spec_allowed(spec))
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
@@ -207,6 +214,8 @@ class _Logic:
     def visible(self, provider_id: str, algorithm_name: str, algorithm=None) -> bool:
         handlers = self.handlers
         try:
+            if not bridge_publication.spec_allowed(self.spec):
+                return False
             if self.spec == SPEC_MANAGE and handlers.manage is None:
                 return False
             if self.spec == SPEC_DELETE:
@@ -232,6 +241,9 @@ class _Logic:
     def trigger(self, provider_id: str, algorithm_name: str, algorithm=None) -> None:
         handlers = self.handlers
         try:
+            if not bridge_publication.spec_allowed(self.spec):
+                handlers.error(tr("coll.publication_suspended"))
+                return
             if self.spec == SPEC_MANAGE:
                 if handlers.manage is None:
                     return
@@ -343,7 +355,7 @@ class ToolboxHooks:
             handlers.log("Collections : boîte à outils Processing indisponible, menu contextuel non posé")
             return False
         try:
-            logics = [_Logic(spec, handlers) for spec in SPECS]
+            logics = [_Logic(spec, handlers) for spec in active_specs()]
             if kind == "cpp":
                 from qgis.gui import QgsGui
 

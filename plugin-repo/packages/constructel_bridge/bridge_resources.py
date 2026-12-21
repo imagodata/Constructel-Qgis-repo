@@ -78,6 +78,7 @@ from .bridge_resources_shared import (
     shared_root,
     sync_shared,
 )
+from . import bridge_publication
 from .bridge_resources_provider import ConstructelProvider
 from .bridge_resources_trust import TrustDialog
 from .i18n import tr
@@ -362,6 +363,15 @@ class ResourcesController:
         except Exception:  # noqa: BLE001
             return False
 
+    def _collections_manageable(self) -> bool:
+        """2.5.4 : « Gérer » ouvrable même publication suspendue (retrait)."""
+        if self._collections is None:
+            return False
+        try:
+            return bool(self._collections.can_manage())
+        except Exception:  # noqa: BLE001
+            return False
+
     def _status(self):
         shared_index = self._visible_shared_index()
         offline = self._offline or (self._shared_offline and shared_index is not None)
@@ -381,8 +391,12 @@ class ResourcesController:
             actions["review"].setText(menu_label("review", pending))
             actions["review"].setEnabled(pending > 0)
             available = self._collections_available()
-            for name in ("new_collection", "manage", "publish_file"):
-                actions[name].setEnabled(available)
+            suspended = bridge_publication.publication_suspended()
+            for name in ("new_collection", "publish_file"):
+                # 2.5.4 : publication suspendue -> entrées masquées
+                actions[name].setVisible(not suspended)
+                actions[name].setEnabled(available and not suspended)
+            actions["manage"].setEnabled(self._collections_manageable())
         except Exception as exc:  # noqa: BLE001 -- jamais d'exception vers Qt
             self._log(f"Ressources : menu non mis à jour ({exc})")
 
@@ -534,7 +548,8 @@ class ResourcesController:
             snapshot = None
         if snapshot is None:
             try:
-                self._shared_offline = bool(controller.available())
+                # 2.5.4 : lisible (et non « publiable ») : la publication peut être suspendue
+                self._shared_offline = bool(controller.readable())
             except Exception:  # noqa: BLE001
                 self._shared_offline = False
             return

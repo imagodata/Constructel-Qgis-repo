@@ -72,3 +72,17 @@ def load_bp18(monkeypatch):
 @pytest.fixture
 def bp18(load_bp18):
     return load_bp18(CREDS_18)
+
+
+@pytest.fixture(autouse=True)
+def publication_active(monkeypatch):
+    """Bridge 2.5.4 : la publication est suspendue dans le paquet livré
+    (``bridge_publication.PUBLICATION_SUSPENDUE = True``). Les tests
+    historiques de la publication (2.4) la décrivent ACTIVE : ils tournent
+    donc avec l'interrupteur à False. Les tests de la suspension
+    (test_bridge254_publication_suspendue.py) le remettent à True, et y
+    vérifient que la valeur livrée est bien True."""
+    from constructel_bridge import bridge_publication
+
+    monkeypatch.setattr(bridge_publication, "PUBLICATION_SUSPENDUE", False)
+    return bridge_publication
