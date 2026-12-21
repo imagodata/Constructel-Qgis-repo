@@ -810,7 +810,7 @@ Remplacer le contenu actuel :
         "port": 5432,
         "dbname": "farois_ftth",
         "user": "ftth_editor",
-        "password": "aXQ0RG9BNXV6aHZjZk9OWVVsUWNXQT09",
+        "password": "<retiré>",
         "sslmode": "require",
         "srid": 31370,
         "service_name": "constructel_bridge",
@@ -821,7 +821,7 @@ Remplacer le contenu actuel :
         "port": 5432,
         "dbname": "farois_ftth",
         "user": "bureau_etudes",
-        "password": "Nlk1c1E4eGVuOHRoNVpBcUZ3MUFLQW8z",
+        "password": "<retiré>",
         "sslmode": "require"
     }
 }
@@ -845,7 +845,7 @@ par :
         "port": 5432,
         "dbname": "farois_ftth",
         "user": "bureau_etudes",
-        "password": "Nlk1c1E4eGVuOHRoNVpBcUZ3MUFLQW8z",
+        "password": "<retiré>",
         "sslmode": "require"
     }
 }
