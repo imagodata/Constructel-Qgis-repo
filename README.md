@@ -169,6 +169,18 @@ Cela ne remplace pas tout Resource Sharing : les collections SVG, QML et
 modèles de mise en page doivent être importées manuellement sous QGIS 4.
 Les anciennes extensions installées ne sont pas supprimées automatiquement.
 
+### Publication de scripts par les utilisateurs : suspendue (Bridge 2.5.4)
+
+Depuis la revue sécurité IT du 21/12/2026, les postes ne publient plus de
+scripts ni de modèles Processing et ne les partagent plus. Le Bridge 2.5.4
+masque les entrées de publication derrière l'interrupteur
+`PUBLICATION_SUSPENDUE` (`plugin-repo/packages/constructel_bridge/bridge_publication.py`).
+La base Farois retire les mêmes droits (migration 670) : une version plus
+ancienne qui afficherait encore un menu reçoit un refus. Restent possibles :
+lancer les ressources approuvées, la boîte de confiance, supprimer ses propres
+ressources, les retirer d'une collection, retirer des membres, quitter ou
+supprimer une collection. Les scripts validés sont distribués par l'IT.
+
 ### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel

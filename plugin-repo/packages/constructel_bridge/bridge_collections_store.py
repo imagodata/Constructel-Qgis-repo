@@ -375,7 +375,8 @@ def classify(exc: BaseException) -> CollOutcome:
         elif code == "22023":
             status = STATUS_INVALID
         elif code == "42501":
-            status = STATUS_DENIED
+            # sans HINT : droit EXECUTE retiré (publication suspendue, Farois mig 670)
+            status = sql.STATUS_PRIVILEGE if not hint else STATUS_DENIED
         else:
             status = STATUS_ERROR
     value = None

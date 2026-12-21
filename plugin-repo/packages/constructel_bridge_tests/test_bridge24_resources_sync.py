@@ -82,6 +82,13 @@ class FakeCollections:
     def available(self):
         return self.available_flag
 
+    # 2.5.4 : « Gérer » (retrait) et lecture ne dépendent plus de la publication
+    def can_manage(self):
+        return self.available_flag
+
+    def readable(self):
+        return self.available_flag
+
     def __getattr__(self, name):
         if name in ("manage", "new_collection", "update_resource", "add_existing", "remove_item", "acknowledge",
                     "delete_resource", "publish_file"):

@@ -255,3 +255,14 @@ def test_revue_colonnes_a_la_taille_du_contenu_et_infobulles(manage):
     assert item.toolTip(0) == item.text(0)
     res = d.resources_tree.topLevelItem(0)
     assert res.toolTip(0) == res.text(0) and res.toolTip(2) == res.text(2)
+
+
+def test_254_publication_suspendue_plus_de_bouton_mettre_a_jour(manage, monkeypatch):
+    """2.5.4 : « Mettre à jour » publie une nouvelle version : masqué ;
+    « Retirer » et « J'ai vu » restent."""
+    from constructel_bridge import bridge_publication
+
+    monkeypatch.setattr(bridge_publication, "PUBLICATION_SUSPENDUE", True)
+    tr = manage.tr
+    d = manage.open(my_role="contributor", items=[f24.item_row(resource_id="r1", is_mine=True, widened=True)])
+    assert d.row_buttons("r1") == [tr("coll.res_remove"), tr("coll.res_ack")]

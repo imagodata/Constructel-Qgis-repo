@@ -43,6 +43,11 @@ FN = {
 REQUIRED_READ = ("collections_visible", "collection_items", "resources_visible", "resource_fetch")
 REQUIRED_PUBLISH = REQUIRED_READ + ("resource_save", "collection_create")
 REQUIRED_MANAGE = tuple(FN)
+# 2.5.4 : retrait seul (publication suspendue, Farois mig 670 : EXECUTE retiré
+# sur resource_save, collection_create/update, item_add, set_share_project,
+# set_qgis_project, members_set ; le retrait et « J'ai vu » restent permis).
+REQUIRED_WITHDRAW = REQUIRED_READ + ("resource_delete", "collection_delete", "members_list", "members_remove",
+                                     "collection_leave", "item_remove", "item_acknowledge")
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,7 @@ class CollectionCaps:
     read: bool = False
     publish: bool = False
     manage: bool = False
+    withdraw: bool = False   # 2.5.4 : supprimer / retirer / quitter sans pouvoir publier
 
 
 NO_COLLECTION_CAPS = CollectionCaps()
@@ -96,7 +102,7 @@ def parse_caps(rows: Iterable[tuple]) -> CollectionCaps:
 
     read = has(REQUIRED_READ)
     return CollectionCaps(read=read, publish=read and has(REQUIRED_PUBLISH),
-                          manage=read and has(REQUIRED_MANAGE))
+                          manage=read and has(REQUIRED_MANAGE), withdraw=read and has(REQUIRED_WITHDRAW))
 
 
 def _q(key: str) -> str:
@@ -161,6 +167,8 @@ STATUS_SUCCESSOR_INELIGIBLE = "successor_ineligible"
 STATUS_INVALID = "invalid"
 STATUS_TOO_LARGE = "too_large"
 STATUS_NOMINATIVE = "nominative"
+# 2.5.4 : 42501 SANS code PRES_* (EXECUTE retiré, publication suspendue côté base)
+STATUS_PRIVILEGE = "privilege"
 
 HINT_NAME_EXISTS = "PRES_NAME_EXISTS"
 HINT_VERSION_CONFLICT = "PRES_VERSION_CONFLICT"

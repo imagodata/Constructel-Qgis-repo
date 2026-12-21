@@ -17,6 +17,7 @@ from typing import Callable, Optional
 
 from . import bridge_collections_sql as sql
 from . import bridge_collections_store
+from . import bridge_publication
 from .bridge_collections_model import (  # noqa: F401 - PublishForm, NewCollectionRequest réexportés
     UNCHANGED,
     ManageCallbacks,
@@ -172,6 +173,9 @@ def outcome_message(outcome: CollOutcome) -> str:
         return tr("coll.err_too_large")
     if status == sql.STATUS_NOMINATIVE:
         return tr("coll.nominative_required")
+    if status == sql.STATUS_PRIVILEGE:
+        # 2.5.4 : EXECUTE retiré par la base (publication suspendue, Farois mig 670)
+        return tr("coll.publication_suspended")
     return tr("coll.err_error")
 
 
@@ -261,8 +265,30 @@ class CollectionsController:
         return snapshot
 
     def available(self) -> bool:
+        """Publication possible (connecté, base 629 avec les droits, et
+        publication non suspendue : ``bridge_publication``)."""
+        if bridge_publication.publication_suspended():
+            return False
         view = self._session()
         return bool(view.connected and view.caps.publish)
+
+    def readable(self) -> bool:
+        """2.5.4 : collections lisibles (connecté, base 629, droits de lecture)."""
+        view = self._session()
+        return bool(view.connected and view.caps.read)
+
+    def can_withdraw(self) -> bool:
+        """2.5.4 : supprimer mes ressources, retirer, quitter : permis même
+        publication suspendue (Farois mig 670 garde ces droits)."""
+        view = self._session()
+        caps = view.caps
+        return bool(view.connected and (caps.withdraw or caps.manage or caps.publish))
+
+    def can_manage(self) -> bool:
+        """2.5.4 : dialogue « Gérer » ouvrable (gestion complète, ou retrait
+        seul quand la publication est suspendue côté base)."""
+        view = self._session()
+        return bool(view.connected and (view.caps.manage or view.caps.withdraw))
 
     def eligible(self, provider_id: str, algorithm_name: str, path: Optional[str]) -> bool:
         if not self.available():
@@ -279,7 +305,7 @@ class CollectionsController:
         ``constructel:r<uuid>_…``, ou None (instantané en mémoire, aucune requête)."""
         resource_id = shared_resource_id(algorithm_name)
         snapshot = self.snapshot
-        if resource_id is None or snapshot is None or not self.available():
+        if resource_id is None or snapshot is None or not self.can_withdraw():
             return None
         return resource_id if any(r.id == resource_id for r in snapshot.resources) else None
 
@@ -305,12 +331,16 @@ class CollectionsController:
         (``constructel:``) ou sa source déjà publiée (``script:`` / ``model:``),
         sinon None. Instantané en mémoire, aucune requête."""
         snapshot = self.snapshot
-        if snapshot is None or not self.available():
+        if snapshot is None or not self.can_withdraw():
             return None
         if provider_id == "constructel":
             resource_id = shared_resource_id(algorithm_name)
             return resource_id if any(r.id == resource_id and r.is_owner for r in snapshot.resources) else None
-        if source is None or not self.eligible(provider_id, algorithm_name, source.path):
+        # 2.5.4 : pas ``eligible`` (faux si la publication est suspendue) :
+        # supprimer MA ressource publiée depuis sa source reste permis
+        if source is None or not algorithm_eligible(provider_id, algorithm_name,
+                                                    self._session().catalogue_names or frozenset(),
+                                                    source.path, self._profile_dir):
             return None
         choice, row = publish_choice(source, snapshot, self.links)
         return row.id if choice == "update" and row is not None else None
@@ -329,9 +359,21 @@ class CollectionsController:
         except Exception as exc:  # noqa: BLE001
             self._log(f"Collections : message non affiché ({exc}) : {text}")
 
-    def _guard(self) -> bool:
-        """Hors connexion, login partagé ou base sans 629 : aucun dialogue,
+    def _suspended(self) -> bool:
+        """2.5.4 : publication suspendue -> message clair, aucun dialogue,
         aucune requête."""
+        if not bridge_publication.publication_suspended():
+            return False
+        self._log("Collections : publication et partage suspendus (bridge_publication.PUBLICATION_SUSPENDUE)")
+        self._push("info", tr("coll.publication_suspended"))
+        return True
+
+    def _guard(self, withdraw: bool = False) -> bool:
+        """Hors connexion, login partagé ou base sans 629 : aucun dialogue,
+        aucune requête. *withdraw* (2.5.4) : geste de retrait, permis même
+        publication suspendue ; sinon geste de publication ou de partage."""
+        if not withdraw and self._suspended():
+            return False
         view = self._session()
         if not view.connected:
             self._push("warning", tr("coll.offline"))
@@ -339,7 +381,8 @@ class CollectionsController:
         if not view.nominative:
             self._push("info", tr("coll.nominative_required"))
             return False
-        if not view.caps.publish:
+        allowed = self.can_withdraw() if withdraw else view.caps.publish
+        if not allowed:
             self._log("Collections : base sans les fonctions de la migration 629 (ou sans droit EXECUTE)")
             return False
         return True
@@ -624,16 +667,18 @@ class CollectionsController:
     def manage(self, collection_id: Optional[str] = None) -> bool:
         """Dialogue « Gérer les collections » (toutes les collections visibles,
         *collection_id* présélectionnée)."""
-        if not self._guard():
+        if not self._guard(withdraw=True):
             return False
         view = self._session()
-        if not view.caps.manage:
+        if not self.can_manage():
             self._log("Collections : gestion indisponible (fonctions de la migration 629 sans droit EXECUTE)")
             return False
         snapshot = self.refresh()
         if snapshot is None:
             self._push("warning", tr("coll.err_read"))
             return False
+        if not snapshot.collections and self._suspended():
+            return False   # 2.5.4 : plus de création de collection depuis « Gérer »
         if not snapshot.collections:
             if not self._question(tr("coll.manage_title"), tr("coll.none_visible_ask")):
                 return False
@@ -651,6 +696,12 @@ class CollectionsController:
         dialog = self._dialogs.manage(snapshot, collection_id, view.projets, qgis_projects,
                                       session.callbacks(), self._parent())
         session.dialog = dialog
+        if bridge_publication.publication_suspended():
+            # 2.5.4 : dit pourquoi « Enregistrer » ne partage plus et « Mettre à jour » a disparu
+            try:
+                dialog.show_problem(tr("coll.publication_suspended"))
+            except Exception as exc:  # noqa: BLE001
+                self._log(f"Collections : avis de suspension non affiché ({exc})")
         dialog.exec()
         return True
 
@@ -664,11 +715,11 @@ class CollectionsController:
             _ManageSession(self).update_resource(resource_id)
 
     def remove_item(self, collection_id: str, resource_id: str) -> None:
-        if self._guard():
+        if self._guard(withdraw=True):
             _ManageSession(self).remove_item(collection_id, resource_id)
 
     def acknowledge(self, collection_id: str, resource_id: str) -> None:
-        if self._guard():
+        if self._guard(withdraw=True):
             _ManageSession(self).acknowledge(collection_id, resource_id)
 
     def publish_file(self) -> bool:
@@ -727,7 +778,7 @@ class CollectionsController:
     def delete_resource(self, resource_id: str) -> bool:
         """Supprime une de mes ressources (confirmation nommant ses
         collections) ; le lien local est oublié."""
-        if not self._guard():
+        if not self._guard(withdraw=True):
             return False
         row = self._row(resource_id, refresh=True)
         if row is None:
@@ -754,6 +805,12 @@ class CollectionsController:
             return False
         self._push("success", tr("res.deleted", name=row.name))
         return True
+
+
+def _shares(plan) -> bool:
+    """2.5.4 : le plan publie ou partage-t-il (autre chose que retirer des membres) ?"""
+    return bool(plan.update is not None or plan.share_project is not None or plan.qgis_project is not UNCHANGED
+                or plan.contributors or plan.readers)
 
 
 class _ManageSession:
@@ -816,6 +873,11 @@ class _ManageSession:
         members_before = self.members_before.get(collection_id)
         plan = plan_settings(before, members_before, form)
         if plan_empty(plan):
+            return
+        if bridge_publication.publication_suspended() and _shares(plan):
+            # 2.5.4 : réglages, rattachement et ajout de membres = partage ; seuls
+            # les retraits de membres restent permis. Rien n'est écrit, saisie gardée.
+            self._problem(tr("coll.publication_suspended"))
             return
         if is_widening(before, members_before, plan):
             authors = foreign_authors(ctl.snapshot, collection_id, before.owner)
@@ -918,6 +980,9 @@ class _ManageSession:
         """Fichier lié s'il existe encore, sinon choix d'un fichier ; puis
         « Mettre à jour » de cette ressource."""
         ctl = self.ctl
+        if bridge_publication.publication_suspended():
+            self._problem(tr("coll.publication_suspended"))
+            return
         row = ctl._row(resource_id)
         if row is None:
             self._problem(tr("coll.err_resource_not_found"))

@@ -13,6 +13,7 @@ import os
 from collections import OrderedDict
 from typing import Optional
 
+from . import bridge_publication
 from .bridge_resources_publish import is_excluded_path, source_from_file
 from .bridge_toolbox_hooks import SPEC_ADD, SPEC_MANAGE, SPEC_NEW, SPEC_UPDATE, ToolboxHandlers, spec_label
 from .i18n import tr
@@ -43,6 +44,9 @@ def _cached_source(path: str):
 
 def _run(handlers: ToolboxHandlers, spec: str, source) -> None:
     try:
+        if not bridge_publication.spec_allowed(spec):
+            handlers.error(tr("coll.publication_suspended"))
+            return
         if spec == SPEC_ADD:
             handlers.add(source)
         elif spec == SPEC_UPDATE:
@@ -60,6 +64,10 @@ def populate_menu(handlers: ToolboxHandlers, profile_dir: str, item, menu, selec
     """Entrées « … Bridge » d'un fichier publiable ; rien sinon."""
     try:
         if selected_items is not None and len(selected_items) > 1:
+            return
+        # 2.5.4 : publication suspendue -> aucune entrée sur un fichier (toutes publient
+        # depuis ce fichier ; « Gérer » reste dans le sous-menu Ressources Constructel)
+        if bridge_publication.publication_suspended():
             return
         path = str(item.path() or "")
         stem, ext = os.path.splitext(os.path.basename(path))

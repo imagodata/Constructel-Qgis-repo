@@ -33,6 +33,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from . import bridge_publication
 from .bridge_collections_dialogs import MAX_DESCRIPTION_CHARS, name_valid, visibility_text
 from .bridge_collections_model import (  # noqa: F401 - ManageCallbacks réexporté
     ACTION_ACK,
@@ -402,6 +403,8 @@ class CollectionManageDialog(QDialog):
                 cell_layout = QHBoxLayout(cell)
                 cell_layout.setContentsMargins(0, 0, 0, 0)
                 for action in row.actions:
+                    if action == ACTION_UPDATE and bridge_publication.publication_suspended():
+                        continue   # 2.5.4 : « Mettre à jour » publie une nouvelle version
                     button = QPushButton(_action_label(action))
                     set_role(button, "link")
                     button.setAutoDefault(False)

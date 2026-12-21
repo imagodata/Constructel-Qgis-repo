@@ -642,6 +642,12 @@ def smoke_resources_controller() -> None:
             menu.aboutToShow.emit()
             app.processEvents()
             actions = controller._menu_actions
+            from constructel_bridge import bridge_publication
+
+            # 2.5.4 : publication suspendue -> « Publier un fichier… » et « Nouvelle collection… » masqués
+            suspended = bridge_publication.publication_suspended()
+            for key in ("publish_file", "new_collection"):
+                assert actions[key].isVisible() is (not suspended), key
             assert not actions["status"].isEnabled() and not actions["review"].isEnabled()
             assert not actions["manage"].isEnabled() and actions["refresh"].isEnabled()
             actions["refresh"].trigger()
@@ -972,11 +978,20 @@ def smoke_collection_manage() -> None:
             app.processEvents()
             assert d.selected_id() == "c2" and not d.share_check.isVisible()
         elif role == "contributor":
-            assert d.row_buttons("r1") == [cm.tr("coll.res_update"), cm.tr("coll.res_remove"), cm.tr("coll.res_ack")]
+            from constructel_bridge import bridge_publication
+
+            if bridge_publication.publication_suspended():
+                # 2.5.4 : « Mettre à jour » publie une nouvelle version : masqué
+                assert d.row_buttons("r1") == [cm.tr("coll.res_remove"), cm.tr("coll.res_ack")]
+                expected = [("remove", "r1"), ("ack", "r1")]
+            else:
+                assert d.row_buttons("r1") == [cm.tr("coll.res_update"), cm.tr("coll.res_remove"),
+                                               cm.tr("coll.res_ack")]
+                expected = [("upd", "r1"), ("remove", "r1"), ("ack", "r1")]
             assert d.row_buttons("r2") == []
             for button in d.row_button_widgets("r1"):
                 button.click()
-            assert calls[-3:] == [("upd", "r1"), ("remove", "r1"), ("ack", "r1")]
+            assert calls[-len(expected):] == expected
         else:
             d.leave_button.click()
             assert calls[-1] == ("leave",)
