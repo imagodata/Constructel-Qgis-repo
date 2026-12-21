@@ -1,4 +1,6 @@
-FROM nginx:1.27-alpine
+# 21/12/2026 (revue securite IT, inventaire Farois #1740) : branche nginx 1.27 et
+# Alpine 3.21 en fin de support -> nginx 1.30 (Alpine 3.24), epingle par digest.
+FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 
 # git: git-http-backend for smart HTTP clone/pull (lecture seule : push ferme le 21/12/2026)
 # fcgiwrap: CGI wrapper so nginx can proxy to git-http-backend
