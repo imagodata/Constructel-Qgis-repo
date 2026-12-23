@@ -117,10 +117,10 @@ from .bridge_operators import (
     LAST_OPERATOR_KEY,
     LAST_OPERATORS_KEY,
     OPERATOR_KEYS,
-    OPERATOR_REFERENCE_TABLES,
     OPERATORS_QUERY,
     PROJET_STORE_SCHEMA,
     SCOPE_CODES_QUERY,
+    STYLE_READ_ONLY_TABLES,
     SUFFIX_SETTINGS_KEY,
     OperatorInfo,
     browser_schemas,
@@ -3678,8 +3678,10 @@ class ConstructelBridgePlugin:
                         os.unlink(tmp.name)
                     except OSError:
                         pass
-                if not was_read_only and layer.readOnly() and table not in OPERATOR_REFERENCE_TABLES:
-                    # 2.5.5 : sauf v_cable_labels (lecture seule par son style).
+                if not was_read_only and layer.readOnly() and table not in STYLE_READ_ONLY_TABLES:
+                    # 2.5.5-2.5.6 : sauf v_cable_labels (lecture seule par son
+                    # style), couche que le Bridge n'ajoute plus mais laisse
+                    # telle quelle dans les projets qui l'ont.
                     # Revue 2 (I-2) : readOnly="1" d'un style par defaut
                     # (enregistre depuis une couche verrouillee) n'est pas
                     # une regle de style ; le verrou D2 est l'affaire du
@@ -4997,7 +4999,7 @@ class ConstructelBridgePlugin:
         init.error, retour 0. Retourne le nombre de couches ET de fonds de
         plan ajoutes (un fond seul donne 1, decision T9-c1b) ; 0 si rien de
         nouveau (avertissement init.nothing_added). Ni couche choisie
-        (v_form_lists, docs_elements, cable_labels : jamais un choix) ni fond demandes : ne
+        (v_form_lists, docs_elements : jamais un choix) ni fond demandes : ne
         fait rien et rend 0 (K2).
 
         2.1 : puis les couches des projets metier de ``selection.projet``,

@@ -33,9 +33,6 @@ from .bridge_operators import (
     GROUP_SCHEMA_PROPERTY,
     OPERATOR_GROUPS,
     OPERATOR_KEYS,
-    OPERATOR_REFERENCE_COMPANIONS,
-    OPERATOR_REFERENCE_KEYS,
-    OPERATOR_REFERENCE_TABLES,
     OPERATOR_TABLES,
     CATALOG_FALLBACKS,
     OPERATOR_TEMPLATE_SCHEMA,
@@ -246,13 +243,11 @@ LAYER_CATALOG = [
     # -- Référence (visible dans groupe Référence, en bas après basemaps) --
     ("docs_elements",      "Référence",       "docs",  "v_element_documents_list", None, "link_id", "Documents elements"),
     ("v_form_lists",       "Référence",       "ref",   "v_form_lists",        None,  "rid", "Listes formulaires"),
-    # 2.5.5 (Farois mig 685) : etiquettes des cables, une par troncon de
-    # tranchee. Vue <op>.v_cable_labels lue dans le schema de l'operateur
-    # (OPERATOR_REFERENCE_KEYS) mais rangee dans Reference ; ajoutee avec la
-    # couche cables de l'operateur (choisie ou deja la), jamais un choix. Cle
-    # fid (texte stable 'T:<uuid>' / 'C:<uuid>') : fournisseur postgres en
-    # mode FidMap, accepte pour une vue.
-    ("cable_labels",       "Référence",       "wyre",  "v_cable_labels",      "geom", "fid", "Etiquettes cables"),
+    # 2.5.6 : couche « Étiquettes câbles » (cle cable_labels, vue
+    # <op>.v_cable_labels, 2.5.5) retiree : l'etiquette groupee des cables est
+    # portee par le style de la couche cables (Farois mig 690). Une cle
+    # cable_labels d'un preset ou d'un dernier choix est ignoree ; une couche
+    # v_cable_labels deja dans un projet n'est ni retiree ni modifiee.
 ]
 
 # Cles des couches WFS (chargees via WFS, pas PostgreSQL)
@@ -264,22 +259,15 @@ WFS_KEYS = {
 
 def catalog_for(schema: str) -> list[tuple]:
     """LAYER_CATALOG lu dans le schema d'un operateur (spec § 6.3) : les
-    entrees des groupes operateur (OPERATOR_GROUPS) et les couches de
-    reference par operateur (OPERATOR_REFERENCE_KEYS, 2.5.5) prennent
-    *schema*, les entrees communes sont inchangees. LAYER_CATALOG garde le
-    schema modele OPERATOR_TEMPLATE_SCHEMA (plan D1)."""
+    entrees des groupes operateur (OPERATOR_GROUPS) prennent *schema*, les
+    entrees communes sont inchangees. LAYER_CATALOG garde le schema modele
+    OPERATOR_TEMPLATE_SCHEMA (plan D1)."""
     if not is_safe_schema(schema):
         raise ValueError(f"Schema operateur invalide : {schema!r}")
     return [
-        (entry[0], entry[1], schema) + tuple(entry[3:]) if _is_operator_entry(entry) else entry
+        (entry[0], entry[1], schema) + tuple(entry[3:]) if entry[1] in OPERATOR_GROUPS else entry
         for entry in LAYER_CATALOG
     ]
-
-
-def _is_operator_entry(entry) -> bool:
-    """Entree lue dans le schema de l'operateur : groupe operateur ou couche
-    de reference par operateur (2.5.5)."""
-    return entry[1] in OPERATOR_GROUPS or entry[0] in OPERATOR_REFERENCE_KEYS
 
 
 # Mapping key → fichier QML embarque dans le plugin (dossier styles/)
@@ -314,8 +302,6 @@ EMBEDDED_STYLES = {
     "wfs_heritage":     "wfs_heritage.qml",
     # Documents
     "docs_elements":    "docs_v_element_documents_list.qml",
-    # Reference par operateur (2.5.5, repli du style par defaut de la base)
-    "cable_labels":     "v_cable_labels.qml",
 }
 
 
@@ -601,9 +587,9 @@ def _existing_layer_index(project) -> dict:
 
 
 def _common_catalog() -> list[tuple]:
-    """Entrees communes du catalogue (hors OPERATOR_GROUPS et couches de
-    reference par operateur) : ce que lit un chargement sans operateur."""
-    return [entry for entry in LAYER_CATALOG if not _is_operator_entry(entry)]
+    """Entrees communes du catalogue (hors OPERATOR_GROUPS) : ce que lit un
+    chargement sans operateur."""
+    return [entry for entry in LAYER_CATALOG if entry[1] not in OPERATOR_GROUPS]
 
 
 def _detect_existing_layers(schema: str | None = OPERATOR_TEMPLATE_SCHEMA) -> set[str]:
@@ -641,7 +627,7 @@ def _detect_existing_basemaps() -> set[str]:
 
 
 # Couches techniques du catalogue : jamais comptees comme couches de travail.
-_TECHNICAL_KEYS = frozenset({"v_form_lists", "docs_elements"}) | OPERATOR_REFERENCE_KEYS
+_TECHNICAL_KEYS = frozenset({"v_form_lists", "docs_elements"})
 
 
 @dataclass(frozen=True)
@@ -672,7 +658,7 @@ def count_loaded_layers(project, known: Optional[Iterable[str]] = None,
     known = None if known is None else set(known)
     projet_schemas = dict(projet_schemas or {})
     common_ids = {table_id for e in LAYER_CATALOG
-                  if not _is_operator_entry(e) and e[0] not in _TECHNICAL_KEYS
+                  if e[1] not in OPERATOR_GROUPS and e[0] not in _TECHNICAL_KEYS
                   for table_id in catalog_table_ids(e)}
     basemap_names = {bm["name"] for bm in BASEMAPS}
     per_operator: dict[str, int] = {}
@@ -1017,9 +1003,9 @@ def _discover_catalog_layers(project) -> dict:
     operateur dans n'importe quel schema ("cables@orange"), une table commune
     dans son schema ("interventions"). La premiere couche trouvee l'emporte
     (une copie filtree ajoutee apres l'originale est ignoree)."""
-    operator_keys = {e[3]: e[0] for e in LAYER_CATALOG if e[0] in OPERATOR_KEYS or e[0] in OPERATOR_REFERENCE_KEYS}
+    operator_keys = {e[3]: e[0] for e in LAYER_CATALOG if e[0] in OPERATOR_KEYS}
     common_keys = {table_id: e[0] for e in LAYER_CATALOG
-                   if e[3] not in operator_keys and e[0] not in WFS_KEYS
+                   if e[0] not in OPERATOR_KEYS and e[0] not in WFS_KEYS
                    for table_id in catalog_table_ids(e)}
     loaded = {}
     for layer in project.mapLayers().values():
@@ -1151,11 +1137,6 @@ def init_project(conn_params: dict, password: str, selected: set[str],
         layer = _present_in(existing, entry)
         if layer is not None:
             present[layer_key(entry[0], entry[2])] = layer
-    # 2.5.5 : une couche de reference par operateur (etiquettes des cables)
-    # n'est ajoutee qu'avec sa couche compagnon, choisie ou deja presente
-    # pour cet operateur (le plan de chargement la propose a chaque entree).
-    selected = {key for key in selected if _companion_ok(key, selected, present, operator)}
-
     stamped = False
     if any(base_key(key) in OPERATOR_KEYS for key in present):
         # Deja presente : l'operateur est dans le projet (T2-c3) ; avant tout
@@ -1267,9 +1248,9 @@ def init_project(conn_params: dict, password: str, selected: set[str],
     if ref_nodes:
         ref_group = root.findGroup(_REFERENCE_GROUP)
         if ref_group is None:
-            # Replie et decoche a la creation seulement (2.5.5) : le groupe
-            # porte les etiquettes des cables, qu'il suffit de cocher ; un
-            # nouveau chargement ne le redecoche plus.
+            # Replie et decoche a la creation seulement (2.5.5, garde en
+            # 2.5.6) : un nouveau chargement ne redecoche plus un groupe que
+            # la personne a coche.
             ref_group = root.addGroup(_REFERENCE_GROUP)
             ref_group.setExpanded(False)
             ref_group.setItemVisibilityChecked(False)
@@ -1280,13 +1261,6 @@ def init_project(conn_params: dict, password: str, selected: set[str],
                 clone = node.clone()
                 ref_group.addChildNode(clone)
                 node.parent().removeChildNode(node)
-        # 2.5.5 : etiquettes ajoutees par cet appel cochees DANS le groupe
-        # (decoche) ; une couche deja la garde son etat (T9-c2b).
-        for key, layer in added.items():
-            if base_key(key) in OPERATOR_REFERENCE_KEYS:
-                node = ref_group.findLayer(layer.id())
-                if node is not None:
-                    node.setItemVisibilityChecked(True)
 
     # -- Nettoyer les couches fantomes a la racine -------------------------
     _cleanup_ghost_layers(root, groups, keep=root_layers_before)
@@ -1333,18 +1307,6 @@ def _build_uri(conn_params, password, schema, table, geom_col, pk):
     uri.setParam("estimatedmetadata", "true")
     uri.setParam("checkPrimaryKeyUnicity", "0")
     return uri
-
-
-def _companion_ok(key: str, selected, present, operator: OperatorInfo | None) -> bool:
-    """*key* peut etre chargee : ce n'est pas une couche de reference par
-    operateur, ou sa compagne (OPERATOR_REFERENCE_COMPANIONS) est choisie ou
-    deja presente pour l'operateur. Sans operateur : jamais."""
-    companion = OPERATOR_REFERENCE_COMPANIONS.get(key)
-    if companion is None:
-        return True
-    if operator is None:
-        return False
-    return companion in selected or layer_key(companion, operator.schema) in present
 
 
 def _root_layer_ids(root) -> set[str]:
@@ -1543,9 +1505,7 @@ def _apply_styles_from_db(conn_params: dict, password: str, loaded: dict,
                 doc.setContent(row[0])
                 was_read_only = layer.readOnly()
                 ok, _error = layer.importNamedStyle(doc)  # (succes, message)
-                if not was_read_only and layer.readOnly() and table not in OPERATOR_REFERENCE_TABLES:
-                    # 2.5.5 : sauf v_cable_labels, vue d'etiquettes en lecture
-                    # seule par son style (jamais editable).
+                if not was_read_only and layer.readOnly():
                     # Bridge 1.8, revue 2 (I-2) : readOnly="1" d'un style par
                     # defaut n'est pas une regle de style (verrou de session
                     # enregistre par megarde) -> ignore.
