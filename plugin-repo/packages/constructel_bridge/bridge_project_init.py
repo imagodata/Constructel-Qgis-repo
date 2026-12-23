@@ -398,12 +398,54 @@ def _urbis_basemap(key: str, name: str, layer: str, default: bool = False) -> di
     }
 
 
+# Fond automatique (2.5.8) : NGI Topo gris (IGN belge, tout le pays) dessous,
+# UrbIS FR gris (Bruxelles seulement) dessus, visible du 1:1 au 1:5 000 inclus.
+# Hors Bruxelles UrbIS n'a rien a dessiner : le NGI reste visible a toutes les
+# echelles, sans plafond. Meme choix que le dashboard Farois (basemaps.ts).
+#
+# NGI : couche CartoWeb `topo`, style `default_bw` (la couche `topo_grey` du
+# GetCapabilities repond 404 : piege de nommage). Le TileMatrixSet natif est
+# EPSG:3812 (Lambert 2008), pas 31370 : XYZ 3857 comme le dashboard, niveaux 7
+# a 17 (z18 -> 404). Verifie par GetTile le 2026-12-23 (HTTP 200 image/png).
+NGI_TOPO_GRAY_URL = "https://cartoweb.wmts.ngi.be/1.0.0/topo/default_bw/3857/{z}/{y}/{x}.png"
+NGI_ATTRIBUTION = "© NGI/IGN Belgium (CartoWeb)"
+URBIS_ATTRIBUTION = "© URBIS CIRB-CIBG — Région de Bruxelles-Capitale"
+# Borne QGIS 3.44 EXCLUSIVE pour minimumScale (mesure du 2026-12-23) : 5001
+# affiche au 1:5 000 inclus, masque au 1:5 100.
+AUTO_URBIS_MIN_SCALE = 5001.0
+AUTO_URBIS_MAX_SCALE = 1.0
+AUTO_BASEMAP_KEY = "auto_gray"
+AUTO_URBIS_LAYER_NAME = "UrbIS FR Gray (1:5 000)"
+AUTO_NGI_LAYER_NAME = "NGI Topo Gray"
+
 BASEMAPS = [
+    # -- Fond automatique (defaut) : deux couches, de haut en bas --
+    {
+        "key": AUTO_BASEMAP_KEY,
+        "name": "Automatic basemap (NGI gray / UrbIS gray)",   # repli ; l'ecran le traduit
+        "group": "Automatic",
+        "default": True,
+        "layers": [
+            {
+                "name": AUTO_URBIS_LAYER_NAME,
+                "source": _urbis_source("UrbISFrenchLabeledGray"),
+                "provider": "wms",
+                "min_scale": AUTO_URBIS_MIN_SCALE,
+                "max_scale": AUTO_URBIS_MAX_SCALE,
+                "attribution": URBIS_ATTRIBUTION,
+            },
+            {
+                "name": AUTO_NGI_LAYER_NAME,
+                "source": f"type=xyz&url={NGI_TOPO_GRAY_URL}&zmax=17&zmin=7",
+                "provider": "wms",
+                "attribution": NGI_ATTRIBUTION,
+            },
+        ],
+    },
     # -- UrbIS Brussels WMTS --
-    # Seules les deux entrees FR historiques sont cochees par defaut dans
-    # l'ecran de choix (`default` ne fait que pre-cocher la case).
-    _urbis_basemap("urbis_fr", "UrbIS FR", "UrbISFrenchLabeledColor", default=True),
-    _urbis_basemap("urbis_fr_gray", "UrbIS FR Gray", "UrbISFrenchLabeledGray", default=True),
+    # Plus pre-cochees depuis la 2.5.8 : le fond automatique est le defaut.
+    _urbis_basemap("urbis_fr", "UrbIS FR", "UrbISFrenchLabeledColor"),
+    _urbis_basemap("urbis_fr_gray", "UrbIS FR Gray", "UrbISFrenchLabeledGray"),
     _urbis_basemap("urbis_nl", "UrbIS NL", "UrbISDutchLabeledColor"),
     _urbis_basemap("urbis_nl_gray", "UrbIS NL Gray", "UrbISDutchLabeledGray"),
     _urbis_basemap("urbis_fr_nl", "UrbIS FR-NL", "UrbISFrenchDutchLabeledColor"),
@@ -421,7 +463,7 @@ BASEMAPS = [
             "&zmax=19&zmin=0"
         ),
         "provider": "wms",
-        "default": True,
+        "default": False,
     },
     # -- Google --
     {
@@ -619,11 +661,28 @@ def _loaded_layer_names(project) -> set[str]:
     return {ly.name() for ly in project.mapLayers().values()}
 
 
+def basemap_layers(bm: Mapping) -> list[dict]:
+    """Couches d'un fond de BASEMAPS, de haut en bas : une seule (nom, source
+    et fournisseur de l'entree) ou la liste ``layers`` d'un fond compose
+    (2.5.8, fond automatique)."""
+    layers = bm.get("layers")
+    if layers:
+        return list(layers)
+    return [{"name": bm["name"], "source": bm["source"], "provider": bm["provider"]}]
+
+
+def _basemap_loaded(bm: Mapping, names: set[str]) -> bool:
+    """Fond present : TOUTES ses couches le sont (un fond compose dont une
+    couche a ete retiree est de nouveau proposable ; _add_basemaps ne rajoute
+    alors que la couche manquante)."""
+    return all(spec["name"] in names for spec in basemap_layers(bm))
+
+
 def _detect_existing_basemaps() -> set[str]:
     """Cles de BASEMAPS deja chargees dans le projet courant, selon la regle
     de nom de _add_basemaps (qui ne les ajouterait pas une seconde fois)."""
     names = _loaded_layer_names(QgsProject.instance())
-    return {bm["key"] for bm in BASEMAPS if bm["name"] in names}
+    return {bm["key"] for bm in BASEMAPS if _basemap_loaded(bm, names)}
 
 
 # Couches techniques du catalogue : jamais comptees comme couches de travail.
@@ -660,19 +719,17 @@ def count_loaded_layers(project, known: Optional[Iterable[str]] = None,
     common_ids = {table_id for e in LAYER_CATALOG
                   if e[1] not in OPERATOR_GROUPS and e[0] not in _TECHNICAL_KEYS
                   for table_id in catalog_table_ids(e)}
-    basemap_names = {bm["name"] for bm in BASEMAPS}
     per_operator: dict[str, int] = {}
     common = 0
     projet = 0
-    basemaps: set[str] = set()
+    tree_names: set[str] = set()
     seen: set[str] = set()
     for node in project.layerTreeRoot().findLayers():
         layer = node.layer()
         if layer is None or layer.id() in seen:
             continue
         seen.add(layer.id())
-        if layer.name() in basemap_names:
-            basemaps.add(layer.name())
+        tree_names.add(layer.name())
         for table_id in _layer_table_ids(layer):
             schema, dot, table = table_id.partition(".")
             if dot and _is_projet_table(schema, table, projet_schemas):
@@ -681,6 +738,7 @@ def count_loaded_layers(project, known: Optional[Iterable[str]] = None,
                 common += 1
             elif dot and table in OPERATOR_TABLES and (known is None or schema in known):
                 per_operator[schema] = per_operator.get(schema, 0) + 1
+    basemaps = {bm["key"] for bm in BASEMAPS if _basemap_loaded(bm, tree_names)}
     return LoadedCounts(per_operator, common, len(basemaps), projet)
 
 
@@ -1378,41 +1436,70 @@ def _build_wfs_layer(typename: str, label: str):
     return QgsVectorLayer(source, label, "WFS")
 
 
+def _basemap_insert_index(group, specs: Sequence[Mapping], position: int) -> int:
+    """Rang d'insertion de la couche ``specs[position]`` d'un fond compose
+    (specs de haut en bas) : juste au-dessus de la premiere couche du fond
+    situee plus bas et deja dans *group* ; -1 (fin du groupe) sinon. Garde
+    l'ordre UrbIS au-dessus de NGI quand on ne rajoute que la couche manquante."""
+    below = {spec["name"] for spec in specs[position + 1:]}
+    if not below:
+        return -1
+    for index, child in enumerate(group.children()):
+        if hasattr(child, "layerId") and child.name() in below:
+            return index
+    return -1
+
+
 def _add_basemaps(root, selected_keys: set[str]):
     """Ajoute les fonds de carte dans un groupe Basemaps, cree au premier
-    fond ajoute (jamais de groupe vide). Retourne le groupe, ou None."""
+    fond ajoute (jamais de groupe vide). Retourne le groupe, ou None.
+
+    Idempotent : une couche deja presente (meme nom) n'est jamais retouchee ni
+    doublee. Un fond compose (``layers``, 2.5.8) s'ajoute couche par couche,
+    de haut en bas ; chaque couche porte sa visibilite par echelle et son
+    attribution."""
     project = QgsProject.instance()
     existing_names = _loaded_layer_names(project)
 
     basemap_group = root.findGroup(_BASEMAPS_GROUP)
-    basemap_by_key = {bm["key"]: bm for bm in BASEMAPS}
     added = 0
 
-    for key in selected_keys:
-        bm = basemap_by_key.get(key)
-        if not bm:
+    for bm in BASEMAPS:
+        if bm["key"] not in selected_keys:
             continue
-        name = bm["name"]
-        if name in existing_names:
-            _log(f"Basemap '{name}' deja present")
-            continue
+        specs = basemap_layers(bm)
+        for position, spec in enumerate(specs):
+            name = spec["name"]
+            if name in existing_names:
+                _log(f"Basemap '{name}' deja present")
+                continue
 
-        layer = QgsRasterLayer(bm["source"], name, bm["provider"])
-        if layer.isValid():
+            layer = QgsRasterLayer(spec["source"], name, spec["provider"])
+            if not layer.isValid():
+                _log(f"Basemap '{name}' invalide", Qgis.MessageLevel.Warning)
+                continue
+            if spec.get("attribution"):
+                layer.setAttribution(spec["attribution"])
+            if "min_scale" in spec or "max_scale" in spec:
+                layer.setScaleBasedVisibility(True)
+                layer.setMinimumScale(spec.get("min_scale", 0.0))
+                layer.setMaximumScale(spec.get("max_scale", 0.0))
             project.addMapLayer(layer, False)
+            existing_names.add(name)
             if basemap_group is None:
                 # Juste au-dessus de Reference (ordre § 9.1)
                 basemap_group = _insert_root_group(root, _BASEMAPS_GROUP, (3,))
-            basemap_group.addLayer(layer)
+            index = _basemap_insert_index(basemap_group, specs, position)
+            if index >= 0:
+                basemap_group.insertLayer(index, layer)
+            else:
+                basemap_group.addLayer(layer)
             added += 1
-        else:
-            _log(f"Basemap '{name}' invalide", Qgis.MessageLevel.Warning)
 
     if added:
         _log(f"{added} basemap(s) ajoute(s)")
 
     return basemap_group
-
 
 
 def _apply_styles_from_db(conn_params: dict, password: str, loaded: dict,

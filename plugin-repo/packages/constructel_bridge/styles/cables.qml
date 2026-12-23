@@ -1,5 +1,5 @@
 <!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
-<qgis simplifyMaxScale="1" styleCategories="AllStyleCategories" labelsEnabled="1" simplifyDrawingHints="1" readOnly="0" simplifyLocal="1" symbologyReferenceScale="-1" hasScaleBasedVisibilityFlag="1" maxScale="1" minScale="2501" autoRefreshMode="Disabled" autoRefreshTime="0" simplifyDrawingTol="1" simplifyAlgorithm="0" version="3.44.6-Solothurn">
+<qgis simplifyMaxScale="1" styleCategories="AllStyleCategories" labelsEnabled="1" simplifyDrawingHints="1" readOnly="0" simplifyLocal="1" symbologyReferenceScale="-1" hasScaleBasedVisibilityFlag="1" maxScale="1" minScale="6000" autoRefreshMode="Disabled" autoRefreshTime="0" simplifyDrawingTol="1" simplifyAlgorithm="0" version="3.44.6-Solothurn">
   <flags>
     <Identifiable>1</Identifiable>
     <Removable>1</Removable>

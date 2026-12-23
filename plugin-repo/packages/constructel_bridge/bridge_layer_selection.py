@@ -60,6 +60,7 @@ from .bridge_presets import (
 )
 from . import bridge_project_init as _project_init
 from .bridge_project_init import (
+    AUTO_BASEMAP_KEY,
     BASEMAPS,
     LAYER_CATALOG,
     _detect_existing_basemaps,
@@ -159,6 +160,17 @@ def panel(parent=None) -> QFrame:
     frame = QFrame(parent)
     set_role(frame, "panel")
     return frame
+
+
+
+def _basemap_text(bm: dict) -> str:
+    """Libelle affiche d'un fond de plan : le fond automatique est traduit,
+    les autres gardent leur nom (nom propre, aussi nom de la couche)."""
+    return tr("init.basemap_auto") if bm["key"] == AUTO_BASEMAP_KEY else bm["name"]
+
+
+def _basemap_group_text(bm: dict) -> str:
+    return tr("init.basemap_group_auto") if bm["key"] == AUTO_BASEMAP_KEY else bm.get("group", "Autres")
 
 
 class _Group:
@@ -294,7 +306,7 @@ class LayerSelectionWidget(QWidget):
     def _fill_basemaps(self):
         basemap_groups = {}
         for bm in BASEMAPS:
-            grp_name = bm.get("group", "Autres")
+            grp_name = _basemap_group_text(bm)
             if grp_name not in basemap_groups:
                 gi = QTreeWidgetItem(self._basemap_tree, [grp_name])
                 gi.setFlags(gi.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
@@ -303,7 +315,8 @@ class LayerSelectionWidget(QWidget):
                 basemap_groups[grp_name] = gi
 
             already = bm["key"] in self._existing_basemaps
-            item = QTreeWidgetItem(basemap_groups[grp_name], [bm["name"] + (f"  {_LOADED_MARK}" if already else "")])
+            label = _basemap_text(bm)
+            item = QTreeWidgetItem(basemap_groups[grp_name], [label + (f"  {_LOADED_MARK}" if already else "")])
             if already:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(0, Qt.CheckState.Unchecked)
@@ -312,6 +325,8 @@ class LayerSelectionWidget(QWidget):
             else:
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(0, Qt.CheckState.Checked if bm.get("default") else Qt.CheckState.Unchecked)
+            if bm["key"] == AUTO_BASEMAP_KEY and not already:
+                item.setToolTip(0, tr("init.basemap_auto_tip"))
             item.setData(0, Qt.ItemDataRole.UserRole, bm["key"])
             self._basemap_items[bm["key"]] = item
 

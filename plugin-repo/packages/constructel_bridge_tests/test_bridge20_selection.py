@@ -216,7 +216,7 @@ def test_every_mutation_calls_on_change_once(sel):
     for action in (lambda: widget.toggle_tile("cables"), lambda: widget.set_row("common", True),
                    lambda: widget.set_tiles(["zones"]), lambda: widget.apply_selection(LayerSelection({}, set())),
                    lambda: widget.set_show_expert(True), lambda: widget.set_operators((WYRE,)),
-                   lambda: widget._basemap_items["osm"].setCheckState(0, _CHECK.Unchecked),
+                   lambda: widget._basemap_items["auto_gray"].setCheckState(0, _CHECK.Unchecked),
                    lambda: widget._chk_styles.setChecked(False)):
         calls.clear()
         action()
@@ -387,13 +387,15 @@ def test_basemaps_already_loaded_are_greyed_and_never_selected_again(sel):
     widget.set_operators((WYRE,))
     assert _greyed(widget._basemap_items["osm"]) and widget._basemap_items["osm"].tip == sel.tr("init.already_loaded")
     defaults = {bm["key"] for bm in sel.BASEMAPS if bm["default"]}
-    assert widget.selected_basemaps() == defaults - {"osm"} and widget.want_basemap() is True
+    assert defaults == {"auto_gray"}
+    assert widget.selected_basemaps() == defaults and widget.want_basemap() is True
 
 
 def test_nothing_new_to_add_means_no_basemap_wanted(sel):
     for bm in sel.BASEMAPS:
         if bm["default"]:
-            sel.project.addMapLayer(FakeRasterLayer("type=xyz", bm["name"], "wms"))
+            for spec in sel._project_init.basemap_layers(bm):
+                sel.project.addMapLayer(FakeRasterLayer("type=xyz", spec["name"], "wms"))
     widget = sel.LayerSelectionWidget()
     widget.set_operators((WYRE,))
     assert widget.selected_basemaps() == set() and widget.want_basemap() is False

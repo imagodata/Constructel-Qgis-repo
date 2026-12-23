@@ -284,8 +284,9 @@ def test_urbis_catalog_has_the_eight_basemap_layers(project_init):
     assert urbis["urbis_fr"]["name"] == "UrbIS FR"
     assert urbis["urbis_fr_gray"]["name"] == "UrbIS FR Gray"
     assert len({bm["name"] for bm in project_init.BASEMAPS}) == len(project_init.BASEMAPS)
-    # Seules les deux entrees FR historiques sont pre-cochees.
-    assert {k for k, bm in urbis.items() if bm["default"]} == {"urbis_fr", "urbis_fr_gray"}
+    # 2.5.8 : seul le fond automatique est pre-coche (plus aucune entree UrbIS).
+    assert {k for k, bm in urbis.items() if bm["default"]} == set()
+    assert {bm["key"] for bm in project_init.BASEMAPS if bm["default"]} == {"auto_gray"}
 
 
 def test_no_basemap_source_cites_the_retired_urbis_layer(project_init):
@@ -293,8 +294,9 @@ def test_no_basemap_source_cites_the_retired_urbis_layer(project_init):
     # de fond ni connexion du plugin ne doit plus la citer, ni l'ancien
     # GeoWebCache (les commentaires qui documentent le piege sont exclus).
     for bm in project_init.BASEMAPS:
-        assert "urbisFRGray" not in bm["source"], bm["key"]
-        assert "geoservices-urbis.irisnet.be" not in bm["source"], bm["key"]
+        for spec in project_init.basemap_layers(bm):
+            assert "urbisFRGray" not in spec["source"], bm["key"]
+            assert "geoservices-urbis.irisnet.be" not in spec["source"], bm["key"]
     for path in MODULE.parent.rglob("*.py"):
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line.lstrip().startswith("#"):
