@@ -184,6 +184,25 @@ jusqu'au 1:1 000. Geste conseillé : clic droit sur « Étiquettes câbles » da
 le groupe Référence, **Supprimer la couche**, puis enregistrer le projet. Le
 groupe Référence reste replié et décoché à sa création seulement.
 
+### Légende dans la langue choisie (Bridge 2.5.7)
+
+Au changement de langue (FR · EN · PT) et à la connexion, le Bridge traduit
+aussi les libellés de la légende : règles et catégories du rendu des dix
+couches d'un opérateur, des zones gelées et des chantiers OSIRIS. Une règle est
+reconnue par son libellé (table
+`plugin-repo/packages/constructel_bridge/i18n/legend_translations.py`) et par la
+table PostgreSQL de la couche, jamais par son nom : les filtres, les valeurs,
+les symboles et les cases cochées ne changent pas, et un libellé qui n'est pas
+dans la table reste tel quel. Après le premier passage, FR puis PT puis FR
+redonne exactement la même légende.
+
+Le Bridge ne réenregistre jamais les styles de la base
+(`public.layer_styles`) : la traduction vit dans le projet. Conséquence pour
+les administrateurs : « Enregistrer comme style par défaut dans la base »
+depuis QGIS enregistre les libellés dans la langue courante du Bridge ; le
+faire en français. Un libellé ajouté ou renommé dans un style Farois doit être
+ajouté à la table, sinon il s'affiche tel qu'en base dans les trois langues.
+
 ### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel
