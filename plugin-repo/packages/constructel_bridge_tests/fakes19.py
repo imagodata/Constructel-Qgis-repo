@@ -225,6 +225,14 @@ class FakeLayer(_Properties):
     def labeling(self):
         return None
 
+    # -- rendu (2.5.7, libelles de la legende) ---------------------------------
+    def renderer(self):
+        return self.__dict__.get("_renderer")
+
+    def setRenderer(self, renderer):
+        self._renderer = renderer
+        self.__dict__.setdefault("renderers_set", []).append(renderer)
+
     def mapTipTemplate(self):
         return self._map_tip
 

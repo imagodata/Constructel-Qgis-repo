@@ -9,6 +9,7 @@ Applique dynamiquement les traductions multilingues sur les couches QGIS:
   4. Colonnes Value des widgets ValueRelation (label_fr / label_en / label_pt)
   5. Couches cibles des ValueRelation, infobulles et expressions d'affichage :
      toujours celles du meme operateur (Bridge 1.9, retarget_operator_references)
+  6. Libelles de la legende : regles et categories du rendu (Bridge 2.5.7)
 
 Aucune dependance locale (styles, QML) — tout passe par l'API QGIS.
 Compatible avec les projets stockes en base PostgreSQL.
@@ -56,6 +57,7 @@ from .i18n.layer_translations import (
     VALUE_RELATION_COLUMNS,
     _FORM_COMMON,
 )
+from .i18n.legend_translations import legend_table, translate_legend_label
 
 TAG = "Constructel Bridge"
 
@@ -304,6 +306,76 @@ def apply_label_expressions(layer: QgsVectorLayer, lang: str | None = None):
     settings.isExpression = True
     labeling.setSettings(settings)
     layer.setLabeling(labeling)
+    layer.triggerRepaint()
+    return True
+
+
+# =====================================================================
+# 5 bis. Libelles de la legende (Bridge 2.5.7)
+# =====================================================================
+
+def _legend_key(layer: QgsVectorLayer) -> str | None:
+    """Cle de LEGEND_LABELS : table PostgreSQL de la source (tout schema,
+    relation de repli du catalogue comprise). Jamais le nom de la couche :
+    un fichier nomme « cables » d'un projet personnel garde sa legende."""
+    uri = _pg_uri(layer)
+    return legend_table(uri.table() if uri is not None else None)
+
+
+def _translate_renderer(renderer, table: str, lang: str) -> int:
+    """Traduit en place les libelles d'un rendu (une copie : jamais celui de
+    la couche). Rendu par regles : toutes les regles, imbriquees comprises ;
+    rendu categorise : chaque categorie ; rendu enveloppe (polygones inverses,
+    entites fusionnees) : son rendu interne. Ni filtre, ni valeur, ni symbole
+    ne change. Rend le nombre de libelles changes."""
+    embedded = renderer.embeddedRenderer() if hasattr(renderer, "embeddedRenderer") else None
+    if embedded is not None:
+        inner = embedded.clone()
+        changed = _translate_renderer(inner, table, lang)
+        if changed:
+            renderer.setEmbeddedRenderer(inner)
+        return changed
+
+    changed = 0
+    if hasattr(renderer, "rootRule"):
+        for rule in renderer.rootRule().descendants():
+            new = translate_legend_label(table, rule.label(), lang)
+            if new is not None:
+                rule.setLabel(new)
+                changed += 1
+    elif hasattr(renderer, "categories") and hasattr(renderer, "updateCategoryLabel"):
+        for index, category in enumerate(renderer.categories()):
+            new = translate_legend_label(table, category.label(), lang)
+            if new is not None:
+                renderer.updateCategoryLabel(index, new)
+                changed += 1
+    return changed
+
+
+def apply_legend_labels(layer: QgsVectorLayer, lang: str | None = None) -> bool:
+    """Traduit les libelles de la legende de *layer* (LEGEND_LABELS).
+
+    Une regle ou categorie est reconnue par son libelle courant (l'une des
+    trois langues ou un alias) : un libelle inconnu reste tel quel, et
+    FR -> PT -> FR redonne le libelle de depart. Le rendu de la couche est
+    remplace par une copie traduite (setRenderer : la legende se
+    redessine) seulement si un libelle change. Rien n'est ecrit en base :
+    le style n'est enregistre qu'avec le projet."""
+    lang = lang or get_language()
+    table = _legend_key(layer)
+    if not table:
+        return False
+    renderer = layer.renderer()
+    if renderer is None or not hasattr(renderer, "clone"):
+        return False
+    try:
+        translated = renderer.clone()
+        if not _translate_renderer(translated, table, lang):
+            return False
+    except Exception as exc:  # noqa: BLE001 -- rendu tiers : les autres couches passent quand meme
+        _log(f"Legende de {layer.name()} non traduite : {exc}", Qgis.MessageLevel.Warning)
+        return False
+    layer.setRenderer(translated)
     layer.triggerRepaint()
     return True
 
@@ -792,6 +864,7 @@ def apply_all_translations(lang: str | None = None):
     vr_switched = 0
     forms_translated = 0
     labels_switched = 0
+    legends_translated = 0
     naming = project_operator_naming(project)
 
     for layer in project.mapLayers().values():
@@ -805,6 +878,8 @@ def apply_all_translations(lang: str | None = None):
             forms_translated += 1
         if apply_label_expressions(layer, lang):
             labels_switched += 1
+        if apply_legend_labels(layer, lang):
+            legends_translated += 1
         apply_layer_name(layer, lang, naming)
 
     # Apres renommage des couches, recibler les ValueRelation (et les
@@ -825,6 +900,7 @@ def apply_all_translations(lang: str | None = None):
         f"{vr_synced} reference(s) de couche synchronisee(s), "
         f"{forms_translated} formulaire(s) traduit(s), "
         f"{labels_switched} etiquette(s) basculee(s), "
+        f"{legends_translated} legende(s) traduite(s), "
         f"{groups_renamed} groupe(s) renomme(s)"
     )
     return layers_translated
@@ -839,6 +915,7 @@ def apply_to_layer(layer: QgsVectorLayer, lang: str | None = None):
     apply_value_relation_columns(layer, lang)
     apply_form_containers(layer, lang)
     apply_label_expressions(layer, lang)
+    apply_legend_labels(layer, lang)
     apply_layer_name(layer, lang)
     # Sync les LayerName des VR de toutes les couches qui pourraient
     # referencer cette couche nouvellement renommee
