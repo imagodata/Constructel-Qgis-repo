@@ -152,17 +152,13 @@ OPERATOR_TABLES = frozenset({
     "demand_points", "structures", "cables", "subducts", "ducts", "trench_segments",
     "zone_drop", "zone_distribution", "zone_pop", "zone_mro",
 })
-# 2.5.5 (Farois mig 685) : couches techniques lues dans le schema de chaque
-# operateur mais rangees dans « Référence », jamais dans un groupe operateur ni
-# comptees comme couches de travail. Cle du catalogue -> cle de la couche
-# operateur sans laquelle elle n'est jamais ajoutee (couche choisie ou deja
-# dans le projet pour cet operateur).
-OPERATOR_REFERENCE_COMPANIONS = {"cable_labels": "cables"}
-OPERATOR_REFERENCE_KEYS = frozenset(OPERATOR_REFERENCE_COMPANIONS)
-OPERATOR_REFERENCE_TABLES = frozenset({"v_cable_labels"})
-# Tables lues dans le schema d'un operateur : suffixe de l'operateur dans le
-# nom de la couche, repli sur le style wyre (spec § 9.3).
-OPERATOR_SCOPED_TABLES = OPERATOR_TABLES | OPERATOR_REFERENCE_TABLES
+# 2.5.6 (Farois mig 690) : l'etiquette groupee des cables est portee par le
+# style de la couche cables ; le Bridge n'ajoute plus <op>.v_cable_labels
+# (couche « Étiquettes câbles » de la 2.5.5, groupe Reference). Une telle
+# couche deja enregistree dans un projet n'est ni retiree ni retouchee : son
+# style par defaut (readOnly="1", vue jamais editable) garde sa lecture seule
+# au rechargement des styles de la base.
+STYLE_READ_ONLY_TABLES = frozenset({"v_cable_labels"})
 
 # Custom properties of the layer tree groups created by the plugin (plan D17):
 # schema on an operator root group, canonical name on any other group.
@@ -174,9 +170,8 @@ _KEY_SEP = "@"
 
 def layer_key(key: str, schema: str) -> str:
     """Key of a loaded layer (plan D2): ``"cables@orange"`` for an operator
-    entry (2.5.5 : ``"cable_labels@orange"`` aussi, OPERATOR_REFERENCE_KEYS),
-    the catalogue key unchanged for a common entry."""
-    return f"{key}{_KEY_SEP}{schema}" if key in OPERATOR_KEYS or key in OPERATOR_REFERENCE_KEYS else key
+    entry, the catalogue key unchanged for a common entry."""
+    return f"{key}{_KEY_SEP}{schema}" if key in OPERATOR_KEYS else key
 
 
 def base_key(layer_key: str) -> str:
@@ -280,10 +275,9 @@ def style_sources(schema: str, table: str) -> list[tuple[str, str]]:
     """``(f_table_schema, f_table_name)`` pairs to try in ``public.layer_styles``,
     in order: the layer's own source, then the ``wyre`` style of the same table
     for an operator table of another schema (spec § 9.3). No fallback for
-    ``wyre`` itself nor for a common table. 2.5.5 : ``v_cable_labels`` aussi
-    (style par defaut pose dans le seul schema wyre par la mig Farois 685)."""
+    ``wyre`` itself nor for a common table."""
     sources = [(schema, table)]
-    if table in OPERATOR_SCOPED_TABLES and schema != OPERATOR_TEMPLATE_SCHEMA:
+    if table in OPERATOR_TABLES and schema != OPERATOR_TEMPLATE_SCHEMA:
         sources.append((OPERATOR_TEMPLATE_SCHEMA, table))
     return sources
 

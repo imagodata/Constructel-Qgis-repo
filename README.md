@@ -167,19 +167,22 @@ lancer les ressources approuvées, la boîte de confiance, supprimer ses propres
 ressources, les retirer d'une collection, retirer des membres, quitter ou
 supprimer une collection. Les scripts validés sont distribués par l'IT.
 
-### Étiquettes des câbles dans le groupe Référence (Bridge 2.5.5)
+### Étiquettes des câbles portées par le style Câbles (Bridge 2.5.6)
 
-Depuis la migration Farois 685, les câbles qui partagent un tracé ont une seule
-étiquette par tronçon de tranchée, portée par la vue `<op>.v_cable_labels`
-(clé `fid`, texte). La couche `cables` n'étiquette plus. Le Bridge 2.5.5
-ajoute la couche « Étiquettes câbles » dans le groupe **Référence** dès que la
-couche Câbles d'un opérateur est chargée ou déjà présente, une par opérateur.
-Elle n'est pas un choix de l'écran de chargement et ne compte pas comme couche
-de travail. Le groupe Référence reste replié et décoché, la couche est cochée
-à l'intérieur : cocher le groupe suffit pour voir les étiquettes (jusqu'au
-1:2 000). Un projet existant la reçoit au prochain « Ajouter des couches »
-qui charge une couche de cet opérateur ; sinon, la glisser depuis
-l'Explorateur (schéma de l'opérateur, `v_cable_labels`) dans Référence.
+Depuis la migration Farois 690, l'étiquette groupée des câbles (une par groupe
+de câbles superposés, « nom (NFO) · statut », 4 lignes puis « +K autres ») est
+portée par le **style de la couche Câbles** : rien d'autre à charger ni à
+cocher. Les câbles sont visibles jusqu'au 1:2 500, leurs étiquettes jusqu'au
+1:1 000. L'expression passe par `@layer` : le nom de la couche, suffixé ou non
+(« Cables · Orange »), n'y joue aucun rôle.
+
+Le Bridge 2.5.6 n'ajoute plus la couche « Étiquettes câbles »
+(`<op>.v_cable_labels`) que la 2.5.5 mettait dans le groupe Référence. Une
+telle couche déjà enregistrée dans un projet n'est ni retirée ni modifiée par
+le Bridge : tant qu'elle reste cochée, les étiquettes s'affichent en double
+jusqu'au 1:1 000. Geste conseillé : clic droit sur « Étiquettes câbles » dans
+le groupe Référence, **Supprimer la couche**, puis enregistrer le projet. Le
+groupe Référence reste replié et décoché à sa création seulement.
 
 ### Resource Sharing (QGIS 3)
 
