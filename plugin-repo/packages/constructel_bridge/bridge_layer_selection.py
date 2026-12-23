@@ -12,8 +12,8 @@ chargees sont grisees ET jamais rendues par selection() (decision T9-c2b : en
 Qt, la case d'un groupe se propage jusqu'aux enfants desactives ; le filtre
 porte sur « deja chargee », pas sur la case). Idem pour les fonds de plan.
 
-selection() ne contient jamais v_form_lists ni docs_elements : le plan de
-chargement (LayerSelection.load_plan) les ajoute.
+selection() ne contient jamais v_form_lists, docs_elements ni cable_labels
+(2.5.5) : le plan de chargement (LayerSelection.load_plan) les ajoute.
 
 2.1 : un groupe par projet metier coche (set_projets), entre les groupes
 d'operateur et les groupes communs ; cles ``("projet:<CODE>", table)``,

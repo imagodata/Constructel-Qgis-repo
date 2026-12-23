@@ -373,9 +373,11 @@ def test_adding_second_operator_reorganizes_and_forces_suffix(bp18, pi, plugin18
     assert info["operator_suffix"] is True  # deuxieme operateur : obligatoire, la case decochee est ecartee
     assert messages[-2][2] == bp18.tr("home.reorganized", operators="Wyre")
     # cables + les deux couches que le plan 2.0 charge avec chaque operateur (docs_elements, v_form_lists)
-    assert messages[-1][2] == bp18.tr("init.success", count=3)
+    # + 2.5.5 : les etiquettes des cables d'orange (groupe Reference)
+    assert messages[-1][2] == bp18.tr("init.success", count=4)
     assert _operator_layer_names(project, "wyre", "cables") == ["Cables · Wyre"]  # suffixe recu au clic « Ajouter »
     assert _operator_layer_names(project, "orange", "cables") == ["Cables · Orange"]
+    assert _operator_layer_names(project, "orange", "v_cable_labels") == ["Cable labels · Orange"]
     assert _names(root)[:3] == ["Wyre", "Orange", "Common"]
     assert root.findLayer(layers["cables"].id()).parent() is root.children()[0].children()[1]
     assert "Infrastructure" in _names(root.children()[1])
@@ -437,7 +439,7 @@ def test_phantom_legacy_group_neither_stamps_nor_forces_suffix(bp18, pi, plugin1
     assert info["operators"] == ["orange"] and info["operator_labels"] == {"orange": "Orange"}
     assert info["operator_suffix"] is False
     assert _names(root)[0] == "Zones" and _names(root)[1:] == ["Orange", "Référence"]  # « Zones » reste a la racine
-    assert [m[2] for m in messages] == [bp18.tr("init.success", count=3)]
+    assert [m[2] for m in messages] == [bp18.tr("init.success", count=4)]   # 2.5.5 : + etiquettes des cables
 
 
 def test_already_19_project_gets_no_reorganization(bp18, pi, plugin18, monkeypatch):

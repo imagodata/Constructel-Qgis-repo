@@ -1,5 +1,5 @@
 <!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
-<qgis simplifyMaxScale="1" styleCategories="AllStyleCategories" labelsEnabled="1" simplifyDrawingHints="1" readOnly="0" simplifyLocal="1" symbologyReferenceScale="-1" hasScaleBasedVisibilityFlag="1" maxScale="1" minScale="2000" autoRefreshMode="Disabled" autoRefreshTime="0" simplifyDrawingTol="1" simplifyAlgorithm="0" version="3.44.6-Solothurn">
+<qgis simplifyMaxScale="1" styleCategories="AllStyleCategories" labelsEnabled="0" simplifyDrawingHints="1" readOnly="0" simplifyLocal="1" symbologyReferenceScale="-1" hasScaleBasedVisibilityFlag="1" maxScale="1" minScale="2000" autoRefreshMode="Disabled" autoRefreshTime="0" simplifyDrawingTol="1" simplifyAlgorithm="0" version="3.44.6-Solothurn">
   <flags>
     <Identifiable>1</Identifiable>
     <Removable>1</Removable>
@@ -146,16 +146,22 @@
   </elevation>
   <renderer-v2 type="RuleRenderer" forceraster="0" referencescale="-1" symbollevels="0" enableorderby="0">
     <rules key="{root}">
-      <!-- FACADE : TODO -> CP -> CONSTRUCTED -> AS_BUILT (rampe orange par avancement) -->
-      <rule key="{fac-todo}" label="FAC - TODO" symbol="4" filter="&quot;pose_type&quot; = 'FACADE' AND &quot;status&quot; = 'TODO'"/>
-      <rule key="{fac-cp}" label="FAC - CP (planifie)" symbol="0" filter="&quot;pose_type&quot; = 'FACADE' AND &quot;status&quot; = 'CP'"/>
-      <rule key="{fac-constructed}" label="FAC - Constructed (tire)" symbol="1" filter="&quot;pose_type&quot; = 'FACADE' AND &quot;status&quot; = 'CONSTRUCTED'"/>
-      <rule key="{fac-asbuilt}" label="FAC - As-Built" symbol="6" filter="&quot;pose_type&quot; = 'FACADE' AND &quot;status&quot; = 'AS_BUILT'"/>
-      <!-- UNDERGROUND : TODO -> BP -> BLOWN -> AS_BUILT (refonte 246 : plus de CP/CONSTRUCTED en UG) -->
-      <rule key="{ug-todo}" label="UG - TODO" symbol="5" filter="&quot;pose_type&quot; = 'UNDERGROUND' AND &quot;status&quot; = 'TODO'"/>
-      <rule key="{ug-bp}" label="UG - BP (soufflage planifie)" symbol="7" filter="&quot;pose_type&quot; = 'UNDERGROUND' AND &quot;status&quot; = 'BP'"/>
-      <rule key="{ug-blown}" label="UG - Blown (souffle)" symbol="8" filter="&quot;pose_type&quot; = 'UNDERGROUND' AND &quot;status&quot; = 'BLOWN'"/>
-      <rule key="{ug-asbuilt}" label="UG - As-Built" symbol="9" filter="&quot;pose_type&quot; = 'UNDERGROUND' AND &quot;status&quot; = 'AS_BUILT'"/>
+      <!-- Aligne sur la carte web (mig 644, 07/12/2026) : famille facade = FACADE + AERIAL,
+           tout le reste (UNDERGROUND, MIXED, sans pose) = famille souterraine, comme
+           poseStatusMatchPaint (maplibre.ts). Couleurs : FACADE_POSE_STATUS_COLORS /
+           UNDERGROUND_POSE_STATUS_COLORS (qml-styles.ts). Libelles valides par Jonas. -->
+      <!-- FACADE / AERIEN : TODO -> CP -> CONSTRUCTED -> AS_BUILT (rampe orange par avancement) -->
+      <rule key="{fac-todo}" label="Façade / aérien – À faire" symbol="4" filter="&quot;pose_type&quot; IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'TODO'"/>
+      <rule key="{fac-cp}" label="Façade / aérien – Pose planifiée" symbol="0" filter="&quot;pose_type&quot; IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'CP'"/>
+      <rule key="{fac-constructed}" label="Façade / aérien – Posé" symbol="1" filter="&quot;pose_type&quot; IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'CONSTRUCTED'"/>
+      <rule key="{fac-asbuilt}" label="Façade / aérien – As-built" symbol="6" filter="&quot;pose_type&quot; IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'AS_BUILT'"/>
+      <!-- SOUTERRAIN : TODO -> BP -> BLOWN -> AS_BUILT ; CP/CONSTRUCTED pour les cables MIXED -->
+      <rule key="{ug-todo}" label="Souterrain – À faire" symbol="5" filter="coalesce(&quot;pose_type&quot;, '') NOT IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'TODO'"/>
+      <rule key="{ug-cp}" label="Souterrain – Pose planifiée" symbol="2" filter="coalesce(&quot;pose_type&quot;, '') NOT IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'CP'"/>
+      <rule key="{ug-constructed}" label="Souterrain – Posé" symbol="3" filter="coalesce(&quot;pose_type&quot;, '') NOT IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'CONSTRUCTED'"/>
+      <rule key="{ug-bp}" label="Souterrain – Soufflage planifié" symbol="7" filter="coalesce(&quot;pose_type&quot;, '') NOT IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'BP'"/>
+      <rule key="{ug-blown}" label="Souterrain – Soufflé" symbol="8" filter="coalesce(&quot;pose_type&quot;, '') NOT IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'BLOWN'"/>
+      <rule key="{ug-asbuilt}" label="Souterrain – As-built" symbol="9" filter="coalesce(&quot;pose_type&quot;, '') NOT IN ('FACADE', 'AERIAL') AND &quot;status&quot; = 'AS_BUILT'"/>
     </rules>
     <symbols>
       <symbol type="line" force_rhr="0" is_animated="0" clip_to_extent="1" name="0" alpha="1" frame_rate="10">
@@ -691,11 +697,11 @@
   </selection>
   <labeling type="rule-based">
     <rules key="{main}">
-      <rule key="{label_cables}" scalemaxdenom="5000" scalemindenom="1">
+      <rule key="{label_cables}" scalemaxdenom="2000" scalemindenom="1">
         <settings calloutType="simple">
-          <text-style fontStrikeout="0" fontSize="8" fontWordSpacing="0" useSubstitutions="0" textOpacity="1" previewBkgrdColor="255,255,255,255,rgb:1,1,1,1" capitalization="0" forcedItalic="0" fontLetterSpacing="0" fontUnderline="0" blendMode="0" tabStopDistance="80" multilineHeight="1" fontWeight="50" textColor="0,0,0,255,rgb:0,0,0,1" tabStopDistanceUnit="Point" forcedBold="0" stretchFactor="100" allowHtml="0" fontKerning="1" fontSizeUnit="Point" tabStopDistanceMapUnitScale="3x:0,0,0,0,0,0" multilineHeightUnit="Percentage" fieldName="coalesce(&quot;nomenclature&quot;, &quot;nom&quot;, &quot;model&quot;) || CASE WHEN &quot;fiber_count&quot; IS NOT NULL THEN ' (' || &quot;fiber_count&quot; || 'FO)' ELSE '' END" fontItalic="0" textOrientation="horizontal" fontSizeMapUnitScale="3x:0,0,0,0,0,0" namedStyle="" legendString="Aa" isExpression="0" fontFamily="Arial">
+          <text-style fontStrikeout="0" fontSize="8" fontWordSpacing="0" useSubstitutions="0" textOpacity="1" previewBkgrdColor="255,255,255,255,rgb:1,1,1,1" capitalization="0" forcedItalic="0" fontLetterSpacing="0" fontUnderline="0" blendMode="0" tabStopDistance="80" multilineHeight="1" fontWeight="50" textColor="0,0,0,255,rgb:0,0,0,1" tabStopDistanceUnit="Point" forcedBold="0" stretchFactor="100" allowHtml="0" fontKerning="1" fontSizeUnit="Point" tabStopDistanceMapUnitScale="3x:0,0,0,0,0,0" multilineHeightUnit="Percentage" fieldName="coalesce(&quot;nomenclature&quot;, &quot;name&quot;, &quot;model&quot;)" fontItalic="0" textOrientation="horizontal" fontSizeMapUnitScale="3x:0,0,0,0,0,0" namedStyle="" legendString="Aa" isExpression="1" fontFamily="Arial">
             <families/>
-            <text-buffer bufferSizeMapUnitScale="3x:0,0,0,0,0,0" bufferSizeUnits="MM" bufferOpacity="1" bufferSize="0.59999999999999998" bufferDraw="1" bufferBlendMode="0" bufferColor="255,255,255,200,rgb:1,1,1,0.7843137" bufferNoFill="0" bufferJoinStyle="128"/>
+            <text-buffer bufferSizeMapUnitScale="3x:0,0,0,0,0,0" bufferSizeUnits="MM" bufferOpacity="1" bufferSize="0.8" bufferDraw="1" bufferBlendMode="0" bufferColor="255,255,255,200,rgb:1,1,1,0.7843137" bufferNoFill="0" bufferJoinStyle="128"/>
             <text-mask maskSizeUnits="MM" maskJoinStyle="128" maskOpacity="1" maskType="0" maskSize="1.5" maskSize2="1.5" maskEnabled="0" maskSizeMapUnitScale="3x:0,0,0,0,0,0" maskedSymbolLayers=""/>
             <background shapeDraw="0" shapeOffsetX="0" shapeBorderColor="128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1" shapeBlendMode="0" shapeRadiiMapUnitScale="3x:0,0,0,0,0,0" shapeOffsetY="0" shapeSizeType="0" shapeSizeY="0" shapeType="0" shapeJoinStyle="64" shapeBorderWidthUnit="Point" shapeFillColor="255,255,255,255,rgb:1,1,1,1" shapeRotationType="0" shapeRadiiY="0" shapeOffsetUnit="Point" shapeOpacity="1" shapeSVGFile="" shapeBorderWidth="0" shapeOffsetMapUnitScale="3x:0,0,0,0,0,0" shapeSizeUnit="Point" shapeRadiiUnit="Point" shapeSizeX="0" shapeSizeMapUnitScale="3x:0,0,0,0,0,0" shapeBorderWidthMapUnitScale="3x:0,0,0,0,0,0" shapeRadiiX="0" shapeRotation="0">
               <symbol type="fill" force_rhr="0" is_animated="0" clip_to_extent="1" name="fillSymbol" alpha="1" frame_rate="10">
@@ -953,7 +959,7 @@
             <Option type="bool" value="false" name="OrderByKey"/>
             <Option type="bool" value="false" name="OrderByValue"/>
             <Option type="bool" value="false" name="UseCompleter"/>
-            <Option type="QString" value="map_get(map('fr', label_fr, 'en', label_en, 'pt', label_pt), coalesce(@wyre_language, 'fr'))" name="Value"/>
+            <Option type="QString" value="label_fr" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -978,7 +984,7 @@
             <Option type="bool" value="false" name="OrderByKey"/>
             <Option type="bool" value="true" name="OrderByValue"/>
             <Option type="bool" value="true" name="UseCompleter"/>
-            <Option type="QString" value="coalesce(attribute(get_feature('zone_mro', 'id', zone_mro_id), 'name'), '') || ' / ' || coalesce(attribute(get_feature('zone_pop', 'id', zone_pop_id), 'code'), '') || ' / ' || coalesce(nomenclature, label, structure_type)" name="Value"/>
+            <Option type="QString" value="nomenclature" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -996,7 +1002,7 @@
             <Option type="bool" value="false" name="OrderByKey"/>
             <Option type="bool" value="true" name="OrderByValue"/>
             <Option type="bool" value="true" name="UseCompleter"/>
-            <Option type="QString" value="coalesce(attribute(get_feature('zone_mro', 'id', zone_mro_id), 'name'), '') || ' / ' || coalesce(attribute(get_feature('zone_pop', 'id', zone_pop_id), 'code'), '') || ' / ' || coalesce(nomenclature, label, structure_type)" name="Value"/>
+            <Option type="QString" value="nomenclature" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -1025,7 +1031,7 @@
             <Option type="bool" value="true" name="OrderByField"/>
             <Option type="QString" value="sort_order" name="OrderByFieldName"/>
             <Option type="bool" value="false" name="UseCompleter"/>
-            <Option type="QString" value="map_get(map('fr', label_fr, 'en', label_en, 'pt', label_pt), coalesce(@wyre_language, 'fr'))" name="Value"/>
+            <Option type="QString" value="label_fr" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -1053,7 +1059,7 @@
             <Option type="bool" value="true" name="OrderByKey"/>
             <Option type="bool" value="false" name="OrderByValue"/>
             <Option type="bool" value="false" name="UseCompleter"/>
-            <Option type="QString" value="map_get(map('fr', label_fr, 'en', label_en, 'pt', label_pt), coalesce(@wyre_language, 'fr'))" name="Value"/>
+            <Option type="QString" value="label_fr" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -1204,7 +1210,7 @@
     <alias index="18" field="otdr_measurements" name="OTDR Measurements"/>
     <alias index="19" field="source_data" name="Data Source"/>
     <alias index="20" field="doc_count" name="Doc Count"/>
-    <alias index="21" field="doc_folder_url" name="SharePoint Folder"/>
+    <alias index="21" field="doc_folder_url" name="Dossier POP"/>
     <alias index="22" field="created_at" name="Created At"/>
     <alias index="23" field="updated_at" name="Updated At"/>
   </aliases>
@@ -1289,15 +1295,9 @@
   <expressionfields/>
   <attributeactions>
     <defaultAction key="Canvas" value="{00000000-0000-0000-0000-000000000000}"/>
-    <actionsetting type="5" id="{action-open-doc-folder}" name="Ouvrir dossier SharePoint" shortTitle="SharePoint" isEnabledOnlyWhenEditable="0" capture="0" icon="mIconFolder.svg" notificationMessage="">
+    <actionsetting type="5" id="{5b1f2a3c-8d4e-4f60-9a71-2c3d4e5f6a02}" name="Ouvrir dossier POP (SharePoint)" shortTitle="SharePoint" action="[% &quot;doc_folder_url&quot; %]" isEnabledOnlyWhenEditable="0" capture="0" icon="mIconFolder.svg" notificationMessage="">
       <actionScope id="Feature"/>
       <actionScope id="Canvas"/>
-      <expression>[% "doc_folder_url" %]</expression>
-    </actionsetting>
-    <actionsetting type="5" id="{action-open-primary-pdf}" name="Ouvrir PDF principal" shortTitle="PDF" isEnabledOnlyWhenEditable="0" capture="0" icon="mIconFile.svg" notificationMessage="">
-      <actionScope id="Feature"/>
-      <actionScope id="Canvas"/>
-      <expression>[% "primary_pdf_url" %]</expression>
     </actionsetting>
   </attributeactions>
   <attributetableconfig sortOrder="0" sortExpression="" actionWidgetStyle="dropDown">
@@ -1374,11 +1374,10 @@ def my_form_open(dialog, layer, feature):
             <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
           </labelStyle>
         </attributeEditorField>
-        <attributeEditorField index="7" verticalStretch="0" horizontalStretch="0" showLabel="1" name="cable_type">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
+        <attributeEditorTextElement showLabel="1" name="Type câble" verticalStretch="0" horizontalStretch="0">[% represent_value("cable_type") %]<labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
             <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
           </labelStyle>
-        </attributeEditorField>
+        </attributeEditorTextElement>
         <attributeEditorField index="12" verticalStretch="0" horizontalStretch="0" showLabel="1" name="pose_type">
           <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
             <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
@@ -1479,11 +1478,6 @@ def my_form_open(dialog, layer, feature):
         <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
           <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
         </labelStyle>
-        <attributeEditorField index="1" verticalStretch="0" horizontalStretch="0" showLabel="1" name="zone_pop_id">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField index="2" verticalStretch="0" horizontalStretch="0" showLabel="1" name="zone_mro_id">
           <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
             <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
@@ -1499,11 +1493,6 @@ def my_form_open(dialog, layer, feature):
         <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
           <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
         </labelStyle>
-        <attributeEditorField index="0" verticalStretch="0" horizontalStretch="0" showLabel="1" name="id">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField index="3" verticalStretch="0" horizontalStretch="0" showLabel="1" name="marlin_id">
           <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
             <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
@@ -1556,7 +1545,7 @@ def my_form_open(dialog, layer, feature):
         </labelStyle>
         <editor_configuration type="Map">
           <Option type="bool" value="false" name="allow_add_child_feature_with_no_geometry"/>
-          <Option type="QString" value="AllButtons" name="buttons"/>
+          <Option type="QString" value="NoButton" name="buttons"/>
           <Option type="bool" value="true" name="show_first_feature"/>
         </editor_configuration>
       </attributeEditorRelation>
