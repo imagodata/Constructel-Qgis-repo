@@ -184,6 +184,6 @@ def test_db_default_style_keeps_the_label_view_read_only(bp18, monkeypatch):
 def test_embedded_cables_style_carries_the_grouped_label():
     cables = (STYLES / "cables.qml").read_text(encoding="utf-8")
     root = cables.split("\n", 2)[1]
-    assert 'labelsEnabled="1"' in root and 'minScale="2501"' in root and 'hasScaleBasedVisibilityFlag="1"' in root
+    assert 'labelsEnabled="1"' in root and 'minScale="6000"' in root and 'hasScaleBasedVisibilityFlag="1"' in root
     assert '<labeling type="rule-based">' in cables and 'scalemaxdenom="1001"' in cables
     assert "overlay_nearest(@layer," in cables and "limit:=1000" in cables and "max_distance:=1.5" in cables

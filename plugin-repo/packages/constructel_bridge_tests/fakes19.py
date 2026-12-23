@@ -297,6 +297,22 @@ class FakeRasterLayer:
         self._provider_name = provider
         self._id = f"{name or 'raster'}_{next(_layer_ids)}"
         self.valid = True
+        self.attribution = ""
+        self.scale_visibility = False
+        self.min_scale = 0.0
+        self.max_scale = 0.0
+
+    def setAttribution(self, text):
+        self.attribution = text
+
+    def setScaleBasedVisibility(self, enabled):
+        self.scale_visibility = bool(enabled)
+
+    def setMinimumScale(self, scale):
+        self.min_scale = scale
+
+    def setMaximumScale(self, scale):
+        self.max_scale = scale
 
     def id(self):
         return self._id

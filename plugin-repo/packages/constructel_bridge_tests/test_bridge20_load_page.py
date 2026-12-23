@@ -197,7 +197,7 @@ def test_load_calls_action_with_operators_and_selection(load):
 
 def test_load_passes_basemaps_and_styles_choices(load):
     page = _open(load)
-    page._selection._basemap_items["osm"].setCheckState(0, _CHECK.Unchecked)
+    page._selection._basemap_items["auto_gray"].setCheckState(0, _CHECK.Unchecked)
     page._selection._chk_styles.setChecked(False)
     page._load_button.clicked.emit(False)
     (_, _operators, _selection, basemaps, styles, _suffix), = _loads(page)
@@ -444,18 +444,16 @@ def test_only_the_suffix_hides_without_operator(load):
 def test_summary_counts_what_will_be_added(load):
     page = _open(load, last_selection=_last(("wyre",)))
     basemaps = len(page._selection.selected_basemaps())
-    assert page._count_label.text() == load.tr("home.load_summary", layers=0, basemaps=basemaps)
+    assert page._count_label.text() == load.load_summary_text(0, basemaps)
     page._selection.toggle_tile("zones")
     zones = len(tile_keys("zones"))
-    assert page._count_label.text() == load.tr("home.load_summary", layers=zones, basemaps=basemaps)
+    assert page._count_label.text() == load.load_summary_text(zones, basemaps)
     page._operator_buttons["orange"].clicked.emit(False)
-    assert page._count_label.text() == load.tr("home.load_summary", layers=2 * zones, basemaps=basemaps)
+    assert page._count_label.text() == load.load_summary_text(2 * zones, basemaps)
     page._selection.toggle_tile("osiris")
-    assert page._count_label.text() == load.tr(
-        "home.load_summary", layers=2 * zones + len(tile_keys("osiris")), basemaps=basemaps)
-    page._selection._basemap_items["osm"].setCheckState(0, _CHECK.Unchecked)
-    assert page._count_label.text() == load.tr(
-        "home.load_summary", layers=2 * zones + len(tile_keys("osiris")), basemaps=basemaps - 1)
+    assert page._count_label.text() == load.load_summary_text(2 * zones + len(tile_keys("osiris")), basemaps)
+    page._selection._basemap_items["auto_gray"].setCheckState(0, _CHECK.Unchecked)
+    assert page._count_label.text() == load.load_summary_text(2 * zones + len(tile_keys("osiris")), basemaps - 1)
 
 
 

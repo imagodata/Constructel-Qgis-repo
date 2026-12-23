@@ -203,6 +203,24 @@ depuis QGIS enregistre les libellés dans la langue courante du Bridge ; le
 faire en français. Un libellé ajouté ou renommé dans un style Farois doit être
 ajouté à la table, sinon il s'affiche tel qu'en base dans les trois langues.
 
+### Fond de plan automatique (Bridge 2.5.8)
+
+Dans l'écran de chargement (Options > Fonds de carte), le fond **Automatique**
+est pré-coché : **NGI Topo gris** (IGN belge, tout le pays) à toutes les
+échelles, et **UrbIS FR gris** par-dessus du 1:1 au 1:5 000 inclus (Bruxelles
+seulement : hors de la Région, UrbIS n'affiche rien et le NGI reste visible).
+Le groupe Basemaps contient deux couches, « UrbIS FR Gray (1:5 000) » au-dessus
+de « NGI Topo Gray », avec la visibilité par échelle réglée sur les couches.
+Les autres fonds (UrbIS couleur ou gris seul, OpenStreetMap, Google, CartoDB…)
+restent proposés, décochés ; un choix fait dans la fenêtre prime sur le
+défaut. Recharger ne crée aucun doublon, une couche déjà présente n'est pas
+retouchée, une couche retirée est remise à sa place.
+
+Les styles embarqués `cables`, `ducts`, `zone_mro`, `zone_pop` et
+`zone_distribution` suivent la migration Farois 691 : câbles visibles jusqu'au
+1:6 000, fourreaux de drop jusqu'au 1:1 000, zones MRO et distribution en
+symbole unique, seule la zone POP est remplie par statut.
+
 ### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel

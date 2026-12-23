@@ -51,7 +51,9 @@ FAROIS_STYLE_LABELS = {
         "Façade / aérien – As-built", "Souterrain – À faire", "Souterrain – Pose planifiée",
         "Souterrain – Posé", "Souterrain – Soufflage planifié", "Souterrain – Soufflé", "Souterrain – As-built",
     ],
-    "ducts": ["À faire", "Construction planifiée", "Construit", "As-built"],
+    # Style 691 (2.5.8) : regle parente « Réseau », puis « Drops (jusqu'au 1:1 000) ».
+    "ducts": ["Réseau", "À faire", "Construction planifiée", "Construit", "As-built",
+              "Drops (jusqu'au 1:1 000)"],
     "subducts": ["⚪ TODO", "🟡 BP (soufflage planifie)", "💨 Blown (souffle)", "✅ As-Built", "❓ Other"],
     "structures": [
         "Cabinet", "CAB — TODO", "CAB — Partially Spliced", "CAB — Spliced",
@@ -86,6 +88,9 @@ EMBEDDED_QML = {
     "zone_drop": "zone_drop.qml", "zone_distribution": "zone_distribution.qml", "zone_pop": "zone_pop.qml",
     "zone_mro": "zone_mro.qml", "frozen_zones": "osiris_frozen_zones.qml", "worksites": "osiris_worksites.qml",
 }
+
+
+SINGLE_SYMBOL = {"zone_mro", "zone_distribution"}
 
 
 def qml_labels(path: Path) -> list[str]:
@@ -263,7 +268,8 @@ def test_every_farois_style_label_is_known(table):
 def test_every_embedded_qml_label_is_known(table):
     lookup = lt.legend_lookup(table)
     labels = qml_labels(STYLES / EMBEDDED_QML[table])
-    assert labels and [label for label in labels if label not in lookup] == []
+    # zone_mro et zone_distribution : symbole unique depuis la mig 691, aucun libelle.
+    assert (labels or table in SINGLE_SYMBOL) and [label for label in labels if label not in lookup] == []
 
 
 @pytest.mark.parametrize("table", sorted(FAROIS_STYLE_LABELS))

@@ -135,6 +135,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Init project --
         "init.group_basemaps": "Basemaps",
+        "init.basemap_group_auto": "Automatic",
+        "init.basemap_auto": "Automatic basemap (NGI gray, then UrbIS gray)",
+        "init.basemap_auto_tip": "NGI Topo gray (whole country) at every scale; UrbIS FR gray (Brussels only) "
+                                 "on top from 1:5,000 and closer.",
         "init.apply_styles": "Apply styles from database",
         "init.already_loaded": "Already loaded in project",
         "init.confirm_title": "Constructel Bridge - Initialize project",
@@ -896,6 +900,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Init projet --
         "init.group_basemaps": "Fonds de carte",
+        "init.basemap_group_auto": "Automatique",
+        "init.basemap_auto": "Fond automatique (NGI gris, puis UrbIS gris)",
+        "init.basemap_auto_tip": "NGI Topo gris (tout le pays) à toutes les échelles ; UrbIS FR gris (Bruxelles "
+                                 "seulement) par-dessus à partir du 1:5 000 et plus près.",
         "init.apply_styles": "Appliquer les styles depuis la base de donnees",
         "init.already_loaded": "Deja charge dans le projet",
         "init.confirm_title": "Constructel Bridge - Initialiser projet",
@@ -1659,6 +1667,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
         # -- Init projeto --
         "init.group_basemaps": "Mapas base",
+        "init.basemap_group_auto": "Automático",
+        "init.basemap_auto": "Mapa base automático (NGI cinzento, depois UrbIS cinzento)",
+        "init.basemap_auto_tip": "NGI Topo cinzento (todo o país) a todas as escalas; UrbIS FR cinzento (apenas "
+                                 "Bruxelas) por cima a partir de 1:5 000 e mais perto.",
         "init.apply_styles": "Aplicar estilos da base de dados",
         "init.already_loaded": "Ja carregado no projeto",
         "init.confirm_title": "Constructel Bridge - Inicializar projeto",

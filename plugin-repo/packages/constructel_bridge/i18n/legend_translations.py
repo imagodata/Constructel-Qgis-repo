@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Constructel Bridge 2.5.7 — libelles de la legende (regles et categories du
+Constructel Bridge 2.5.7 (completee en 2.5.8) — libelles de la legende (regles et categories du
 rendu) en FR / EN / PT.
 
 Structure : ``LEGEND_LABELS[table] = (entree, ...)``, une entree par regle
@@ -96,6 +96,11 @@ LEGEND_LABELS: dict[str, tuple[dict, ...]] = {
         _l("Souterrain – As-built", "Underground – As-built", "Subterrâneo – As-built"),
     ),
     "ducts": (
+        # Regles parentes du style Farois 691 : reseau (toutes echelles du style)
+        # et fourreaux de drop (visibles jusqu'au 1:1 000). Les regles filles
+        # reprennent les quatre statuts ci-dessous.
+        _l("Réseau", "Network", "Rede"),
+        _l("Drops (jusqu'au 1:1 000)", "Drops (up to 1:1,000)", "Drops (até 1:1 000)"),
         _l("À faire", "To do", "A fazer", "⚪ TODO"),
         _l("Construction planifiée", "Construction planned", "Construção planeada"),
         _l("Construit", "Constructed", "Construído", "🔵 Constructed (pose)"),
