@@ -1,7 +1,8 @@
 # Extrait de l'inventaire du schema Farois, lu par test_bridge_farois_schema.py.
 # Ne contient que les lignes "col" des relations NON operateur du LAYER_CATALOG
 # (bridge_project_init.py) : chantier.*, osiris.*, docs.v_element_documents_list,
-# ref.v_form_lists. Les tables operateur (wyre.*) n'y figurent pas.
+# ref.v_form_lists, et (2.5.5) la vue d'etiquettes wyre.v_cable_labels du groupe
+# Reference (bloc en fin de fichier). Les tables operateur (wyre.*) n'y figurent pas.
 #
 # Format (celui de Farois sql/schema_inventory/golden.txt) :
 #   col <schema>.<table>.<colonne> <type>
@@ -548,3 +549,16 @@ col osiris.v_events_communs.geom public.geometry(MultiPolygon,31370)
 col osiris.v_events_communs.ogc_fid integer
 col osiris.v_hypercoordination_zones_communs.geom public.geometry(MultiPolygon,31370)
 col osiris.v_hypercoordination_zones_communs.ogc_fid integer
+#
+# --- Bridge 2.5.5 : vue par operateur <op>.v_cable_labels (Farois mig 685) ---
+# Seule couche operateur du catalogue verifiee ici (groupe Reference, schema
+# modele wyre). Extrait du golden.txt de Farois (origin/main 22e665ebc) du
+# 2026-12-23, {op} remplace par wyre :
+#   grep -E '^col \{op\}\.v_cable_labels\.' sql/schema_inventory/golden.txt | sed 's/{op}/wyre/'
+col wyre.v_cable_labels.cable_count integer
+col wyre.v_cable_labels.cable_id uuid
+col wyre.v_cable_labels.fid text
+col wyre.v_cable_labels.geom public.geometry(MultiLineString,31370)
+col wyre.v_cable_labels.label text
+col wyre.v_cable_labels.label_kind text
+col wyre.v_cable_labels.trench_segment_id uuid

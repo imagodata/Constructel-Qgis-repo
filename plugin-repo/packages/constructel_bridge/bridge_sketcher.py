@@ -31,6 +31,7 @@ from .bridge_operators import (
     COMMON_ROOT,
     GROUP_KIND_PROPERTY,
     GROUP_SCHEMA_PROPERTY,
+    OPERATOR_SCOPED_TABLES,
     OPERATOR_TABLES,
     OPERATOR_TEMPLATE_SCHEMA,
     canonical_group,
@@ -205,7 +206,7 @@ def apply_layer_name(layer: QgsVectorLayer, lang: str | None = None, naming=None
         return False
 
     new_name = names.get(lang) or names.get("en", "")
-    if new_name and table_key in OPERATOR_TABLES:
+    if new_name and table_key in OPERATOR_SCOPED_TABLES:   # 2.5.5 : etiquettes des cables aussi
         labels, suffixed = naming or project_operator_naming(QgsProject.instance())
         label = labels.get(_layer_schema(layer))
         if suffixed and label:

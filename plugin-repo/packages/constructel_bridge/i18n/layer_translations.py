@@ -228,6 +228,20 @@ FIELD_ALIASES: dict[str, dict[str, dict[str, str]]] = {
         "city":                    {"fr": "Ville",              "en": "City",                   "pt": "Cidade"},
         "postal_code":             {"fr": "Code postal",        "en": "Postal code",            "pt": "Codigo postal"},
     },
+
+    # -----------------------------------------------------------------
+    # <op>.v_cable_labels (2.5.5, Farois mig 685) : etiquettes des cables,
+    # une par troncon de tranchee. Entree requise pour que la couche soit
+    # reconnue et renommee (apply_layer_name).
+    # -----------------------------------------------------------------
+    "v_cable_labels": {
+        "fid":                     {"fr": "Identifiant",        "en": "Identifier",             "pt": "Identificador"},
+        "label_kind":              {"fr": "Type d'etiquette",   "en": "Label kind",             "pt": "Tipo de etiqueta"},
+        "trench_segment_id":       {"fr": "Troncon de tranchee", "en": "Trench segment",        "pt": "Segmento de vala"},
+        "cable_id":                {"fr": "Cable",              "en": "Cable",                  "pt": "Cabo"},
+        "cable_count":             {"fr": "Nb cables",          "en": "Cable count",            "pt": "Nr cabos"},
+        "label":                   {"fr": "Etiquette",          "en": "Label",                  "pt": "Etiqueta"},
+    },
 }
 
 
@@ -457,6 +471,8 @@ LAYER_DISPLAY_NAMES: dict[str, dict[str, str]] = {
     "zone_pop":           {"fr": "Zones POP",            "en": "POP Zones",            "pt": "Zonas POP"},
     "zone_distribution":  {"fr": "Zones Distribution",   "en": "Distribution Zones",   "pt": "Zonas Distribuicao"},
     "zone_drop":          {"fr": "Zones Drop",           "en": "Drop Zones",           "pt": "Zonas Drop"},
+    # 2.5.5 : couche du groupe Reference (suffixe de l'operateur si actif)
+    "v_cable_labels":     {"fr": "Étiquettes câbles",    "en": "Cable labels",         "pt": "Etiquetas de cabos"},
 }
 
 # =====================================================================
@@ -507,4 +523,5 @@ LAYER_TREE_LABELS: dict[str, dict[str, str]] = {
     # -- Reference (chargees d'office, hors arbre) --
     "docs_elements":      {"fr": "Documents des éléments",  "en": "Element documents",       "pt": "Documentos dos elementos"},
     "v_form_lists":       {"fr": "Listes des formulaires",  "en": "Form lists",              "pt": "Listas de formulários"},
+    "cable_labels":       {"fr": "Étiquettes câbles",       "en": "Cable labels",            "pt": "Etiquetas de cabos"},
 }

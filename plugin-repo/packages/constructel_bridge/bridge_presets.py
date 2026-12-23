@@ -51,7 +51,9 @@ EXPERT_KEYS = frozenset({"subducts", "planning_facades"})
 # Toujours chargee, quelle que soit la selection (listes de formulaires).
 ALWAYS_KEYS = frozenset({"v_form_lists"})
 # Chargee avec chaque operateur du plan, sans tuile ni compte dans la selection.
-OPERATOR_AUTO_KEYS = frozenset({"docs_elements"})
+# 2.5.5 : cable_labels (etiquettes des cables, groupe Reference) n'est ajoutee
+# par init_project qu'avec la couche cables de l'operateur, choisie ou deja la.
+OPERATOR_AUTO_KEYS = frozenset({"docs_elements", "cable_labels"})
 
 LAST_SELECTION_KEY = "constructel_bridge/last_selection"
 USER_PRESETS_KEY = "constructel_bridge/user_presets"

@@ -61,7 +61,7 @@ def test_snapshot_is_not_empty_and_covers_the_chantier_tables():
 def test_the_check_covers_every_non_operator_entry():
     keys = {e[0] for e in ENTRIES}
     assert {"interventions", "plaintes", "interventions_chantier", "planning_facades", "osiris_frozen",
-            "docs_elements", "v_form_lists"} <= keys
+            "docs_elements", "v_form_lists", "cable_labels"} <= keys
     assert not keys & {"cables", "zone_pop", "wfs_parcels"}
 
 
@@ -78,6 +78,15 @@ def test_catalog_entry_matches_the_farois_schema(entry):
         assert not geometries, f"{key}: {schema}.{table} a une geometrie {geometries} declaree absente du catalogue"
     if pk is not None:
         assert pk in columns, f"{key}: {schema}.{table} n'a pas de colonne cle primaire {pk}"
+
+
+def test_cable_labels_view_key_and_geometry():
+    """2.5.5 : cle fid (texte stable, fournisseur postgres en mode FidMap) et
+    geometrie MultiLineString 31370 de <op>.v_cable_labels (mig Farois 685)."""
+    columns = SNAPSHOT_RELATIONS[("wyre", "v_cable_labels")]
+    assert columns["fid"] == "text"
+    assert columns["geom"] == "public.geometry(MultiLineString,31370)"
+    assert {"label", "label_kind", "cable_count", "cable_id", "trench_segment_id"} <= set(columns)
 
 
 def test_relations_on_non_operator_children_use_existing_columns():

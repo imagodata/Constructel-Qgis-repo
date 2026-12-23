@@ -167,6 +167,20 @@ lancer les ressources approuvées, la boîte de confiance, supprimer ses propres
 ressources, les retirer d'une collection, retirer des membres, quitter ou
 supprimer une collection. Les scripts validés sont distribués par l'IT.
 
+### Étiquettes des câbles dans le groupe Référence (Bridge 2.5.5)
+
+Depuis la migration Farois 685, les câbles qui partagent un tracé ont une seule
+étiquette par tronçon de tranchée, portée par la vue `<op>.v_cable_labels`
+(clé `fid`, texte). La couche `cables` n'étiquette plus. Le Bridge 2.5.5
+ajoute la couche « Étiquettes câbles » dans le groupe **Référence** dès que la
+couche Câbles d'un opérateur est chargée ou déjà présente, une par opérateur.
+Elle n'est pas un choix de l'écran de chargement et ne compte pas comme couche
+de travail. Le groupe Référence reste replié et décoché, la couche est cochée
+à l'intérieur : cocher le groupe suffit pour voir les étiquettes (jusqu'au
+1:2 000). Un projet existant la reçoit au prochain « Ajouter des couches »
+qui charge une couche de cet opérateur ; sinon, la glisser depuis
+l'Explorateur (schéma de l'opérateur, `v_cable_labels`) dans Référence.
+
 ### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel
