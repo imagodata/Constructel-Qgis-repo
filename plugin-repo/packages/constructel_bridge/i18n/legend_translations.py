@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Constructel Bridge 2.5.7 (completee en 2.5.8) — libelles de la legende (regles et categories du
+Constructel Bridge 2.5.7 (completee en 2.5.8 et 2.5.9) — libelles de la legende (regles et categories du
 rendu) en FR / EN / PT.
 
 Structure : ``LEGEND_LABELS[table] = (entree, ...)``, une entree par regle
@@ -45,6 +45,8 @@ _STARTED = _l("🔧 Démarré", "🔧 Started", "🔧 Iniciado")
 _CONSTRUCTED = _l("✅ Construit", "✅ Constructed", "✅ Construído")
 _PARTIALLY_DELIVERED = _l("📦 Partiellement livré", "📦 Partially delivered", "📦 Parcialmente entregue",
                           "📦 Partially Delivered")
+# Categorie de repli (valeur vide) des zones POP et drop.
+_OTHER_ZONE = _l("Autre statut ou sans statut", "Other status or none", "Outro estado ou sem estado")
 
 
 def _poc_statuses(prefix: str, *, as_built: bool) -> tuple:
@@ -142,6 +144,10 @@ LEGEND_LABELS: dict[str, tuple[dict, ...]] = {
         _l("HP - Home Passed", "HP - Home Passed", "HP - Home Passed"),
     ),
     "trench_segments": (
+        # Regles parentes du style Farois 692 : hors drop et drop (visibles
+        # jusqu'au 1:1 000) ; les regles filles reprennent les statuts.
+        _l("Segments (hors drop)", "Segments (excluding drop)", "Segmentos (exceto drop)"),
+        _l("Segments drop (jusqu'au 1:1 000)", "Drop segments (up to 1:1,000)", "Segmentos drop (até 1:1 000)"),
         _l("À revoir (review_reason)", "To review (review_reason)", "A rever (review_reason)",
            "A revoir (review_reason)"),
         _l("TODO - à faire", "TODO - to do", "TODO - a fazer", "TODO - a faire"),
@@ -151,7 +157,7 @@ LEGEND_LABELS: dict[str, tuple[dict, ...]] = {
         _l("Autre statut", "Other status", "Outro estado"),
     ),
     # -- Zones (par operateur) ---------------------------------------------------
-    "zone_drop": (_PLANNED, _STARTED, _CONSTRUCTED),
+    "zone_drop": (_PLANNED, _STARTED, _CONSTRUCTED, _OTHER_ZONE),
     "zone_distribution": (
         _PLANNED, _STARTED, _CONSTRUCTED, _PARTIALLY_DELIVERED,
         _l("📐 HLD", "📐 HLD", "📐 HLD"),
@@ -160,7 +166,7 @@ LEGEND_LABELS: dict[str, tuple[dict, ...]] = {
     ),
     "zone_pop": (
         _PLANNED, _STARTED, _CONSTRUCTED, _PARTIALLY_DELIVERED,
-        _l("Autre statut ou sans statut", "Other status or none", "Outro estado ou sem estado"),
+        _OTHER_ZONE,
     ),
     "zone_mro": (
         _l("📋 HLD", "📋 HLD", "📋 HLD"),

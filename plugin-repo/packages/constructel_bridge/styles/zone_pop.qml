@@ -153,7 +153,7 @@
       <category value="" type="string" uuid="4" label="Autre statut ou sans statut" symbol="4" render="true"/>
     </categories>
     <symbols>
-      <symbol name="0" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="1" frame_rate="10">
+      <symbol name="0" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="0.45" frame_rate="10">
         <data_defined_properties>
           <Option type="Map">
             <Option name="name" type="QString" value=""/>
@@ -164,7 +164,7 @@
         <layer enabled="1" pass="0" class="SimpleFill" id="{zone-pop-planifie}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="250,255,41,26,rgb:0.9810483,1,0.1590906,0.1000076"/>
+            <Option name="color" type="QString" value="250,255,41,120,rgb:0.9810483,1,0.1590906,0.4699931"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
@@ -215,7 +215,7 @@
           </data_defined_properties>
         </layer>
       </symbol>
-      <symbol name="2" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="0.4" frame_rate="10">
+      <symbol name="2" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="0.45" frame_rate="10">
         <data_defined_properties>
           <Option type="Map">
             <Option name="name" type="QString" value=""/>
@@ -223,10 +223,10 @@
             <Option name="type" type="QString" value="collection"/>
           </Option>
         </data_defined_properties>
-        <layer enabled="1" pass="0" class="SimpleFill" id="{zone-pop-en-attente}" locked="0">
+        <layer enabled="1" pass="0" class="SimpleFill" id="{zone-pop-constructed}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="255,230,99,120,rgb:1,0.9000076,0.3900053,0.4699931"/>
+            <Option name="color" type="QString" value="39,174,96,120,rgb:0.1529412,0.6823529,0.3764706,0.4699931"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
@@ -254,10 +254,10 @@
             <Option name="type" type="QString" value="collection"/>
           </Option>
         </data_defined_properties>
-        <layer enabled="1" pass="0" class="SimpleFill" id="{zone-pop-termine}" locked="0">
+        <layer enabled="1" pass="0" class="SimpleFill" id="{zone-pop-partially-delivered}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="39,174,96,120,rgb:0.1529412,0.6823529,0.3764706,0.4699931"/>
+            <Option name="color" type="QString" value="41,128,185,120,rgb:0.1607843,0.5019608,0.7254902,0.4699931"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>

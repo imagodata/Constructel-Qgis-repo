@@ -66,10 +66,11 @@ FAROIS_STYLE_LABELS = {
     ],
     "demand_points": ["N-HP - Not Home Passed", "LE - Loose End", "PD - Partial Delivery", "HP - Home Passed"],
     "trench_segments": [
+        "Segments (hors drop)", "Segments drop (jusqu'au 1:1 000)",
         "A revoir (review_reason)", "TODO - a faire", "CP - planifie", "CONSTRUCTED - construit",
         "AS_BUILT - recole", "Autre statut",
     ],
-    "zone_drop": ["📋 Planned", "🔧 Started", "✅ Constructed"],
+    "zone_drop": ["📋 Planned", "🔧 Started", "✅ Constructed", "Autre statut ou sans statut"],
     "zone_distribution": [
         "📋 Planned", "🔧 Started", "✅ Constructed", "📦 Partially Delivered", "📐 HLD", "📏 LLD", "🏁 Delivered",
     ],

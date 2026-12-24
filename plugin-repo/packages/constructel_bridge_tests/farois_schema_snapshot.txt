@@ -13,7 +13,14 @@
 #   puis recopier ces lignes sous cet en-tete (les lignes commencant par # sont ignorees).
 # Si le test echoue apres un rafraichissement, le catalogue du plugin (table,
 # colonne de geometrie, cle primaire) est en retard sur Farois : le corriger.
-# Extrait du golden.txt de Farois (origin/main) du 2026-11-19.
+# Extrait du golden.txt de Farois (origin/main) du 2026-12-24.
+# 2.1.1 : vue de repli (Farois mig 573, golden.txt du worktree lot a, 2026-11-20).
+#
+# --- Contrat annonce, PAS encore dans golden.txt (Bridge 2.5.0) ---
+# Vues de repli des logins communs, decision Simon du 08/12 (Farois PR #1655) :
+# memes cle (ogc_fid) et geometrie (geom) que les tables, sans operator_codes.
+# Seules ces deux colonnes sont fixees par le contrat ; remplacer ce bloc par
+# les lignes du golden.txt de Farois au prochain rafraichissement.
 col chantier.complaints.actions text
 col chantier.complaints.address text
 col chantier.complaints.commune_id integer
@@ -385,6 +392,7 @@ col osiris.chantiers_autorises.impetrant character varying
 col osiris.chantiers_autorises.methode character varying
 col osiris.chantiers_autorises.nature character varying
 col osiris.chantiers_autorises.ogc_fid integer
+col osiris.chantiers_autorises.operator_codes text[]
 col osiris.chantiers_autorises.pgm_end_date timestamp with time zone
 col osiris.chantiers_autorises.pgm_start_date timestamp with time zone
 col osiris.chantiers_autorises.procedure character varying
@@ -407,6 +415,7 @@ col osiris.deviations.lab_fr text
 col osiris.deviations.lab_nl text
 col osiris.deviations.line_type_lov text
 col osiris.deviations.ogc_fid integer
+col osiris.deviations.operator_codes text[]
 col osiris.deviations.type_user_lov text
 col osiris.events.creation_date timestamp with time zone
 col osiris.events.description_evt text
@@ -422,6 +431,7 @@ col osiris.events.imported_at timestamp with time zone
 col osiris.events.name_fr text
 col osiris.events.name_nl text
 col osiris.events.ogc_fid integer
+col osiris.events.operator_codes text[]
 col osiris.events.road_fr text
 col osiris.events.road_nl text
 col osiris.events.start_date timestamp with time zone
@@ -435,23 +445,16 @@ col osiris.frozen_zones.id_ph integer
 col osiris.frozen_zones.id_ws integer
 col osiris.frozen_zones.imported_at timestamp with time zone
 col osiris.frozen_zones.ogc_fid integer
+col osiris.frozen_zones.operator_codes text[]
 col osiris.frozen_zones.start_date timestamp with time zone
 col osiris.frozen_zones.zone_mro_id uuid
-# 2.1.1 : vue de repli (Farois mig 573, golden.txt du worktree lot a, 2026-11-20).
-col osiris.v_frozen_zones_communs.end_date timestamp with time zone
-col osiris.v_frozen_zones_communs.geom public.geometry(MultiPolygon,31370)
-col osiris.v_frozen_zones_communs.id_frozen_zone integer
-col osiris.v_frozen_zones_communs.id_ph integer
-col osiris.v_frozen_zones_communs.id_ws integer
-col osiris.v_frozen_zones_communs.imported_at timestamp with time zone
-col osiris.v_frozen_zones_communs.ogc_fid integer
-col osiris.v_frozen_zones_communs.start_date timestamp with time zone
 col osiris.hypercoordination_zones.geom public.geometry(MultiPolygon,31370)
 col osiris.hypercoordination_zones.id_hyperco integer
 col osiris.hypercoordination_zones.imported_at timestamp with time zone
 col osiris.hypercoordination_zones.name_fr character varying(255)
 col osiris.hypercoordination_zones.name_nl character varying(255)
 col osiris.hypercoordination_zones.ogc_fid integer
+col osiris.hypercoordination_zones.operator_codes text[]
 col osiris.phases_in_progress.auto_duration integer
 col osiris.phases_in_progress.auto_end_date date
 col osiris.phases_in_progress.auto_start_date date
@@ -471,6 +474,7 @@ col osiris.phases_in_progress.methode_nl character varying(100)
 col osiris.phases_in_progress.nature_fr character varying(255)
 col osiris.phases_in_progress.nature_nl character varying(255)
 col osiris.phases_in_progress.ogc_fid integer
+col osiris.phases_in_progress.operator_codes text[]
 col osiris.phases_in_progress.ph_label_fr text
 col osiris.phases_in_progress.ph_label_nl text
 col osiris.phases_in_progress.phase_nr integer
@@ -494,6 +498,55 @@ col osiris.phases_in_progress.yn_train character(1)
 col osiris.phases_in_progress.yn_tram character(1)
 col osiris.phases_in_progress.yn_voir_pert character(1)
 col osiris.phases_in_progress.zone_mro_id uuid
+col osiris.v_deviations_communs.cmnt_fr text
+col osiris.v_deviations_communs.cmnt_nl text
+col osiris.v_deviations_communs.creation_date timestamp with time zone
+col osiris.v_deviations_communs.geom public.geometry(MultiLineString,31370)
+col osiris.v_deviations_communs.horaire_lov text
+col osiris.v_deviations_communs.id_deviation_line integer
+col osiris.v_deviations_communs.id_deviation_plan integer
+col osiris.v_deviations_communs.id_ph integer
+col osiris.v_deviations_communs.id_ws integer
+col osiris.v_deviations_communs.imported_at timestamp with time zone
+col osiris.v_deviations_communs.lab_fr text
+col osiris.v_deviations_communs.lab_nl text
+col osiris.v_deviations_communs.line_type_lov text
+col osiris.v_deviations_communs.ogc_fid integer
+col osiris.v_deviations_communs.type_user_lov text
+col osiris.v_events_communs.creation_date timestamp with time zone
+col osiris.v_events_communs.description_evt text
+col osiris.v_events_communs.duration integer
+col osiris.v_events_communs.end_date timestamp with time zone
+col osiris.v_events_communs.evt_status_fr character varying(100)
+col osiris.v_events_communs.evt_status_nl character varying(100)
+col osiris.v_events_communs.geom public.geometry(MultiPolygon,31370)
+col osiris.v_events_communs.id_evt integer
+col osiris.v_events_communs.imp_fr character varying(255)
+col osiris.v_events_communs.imp_nl character varying(255)
+col osiris.v_events_communs.imported_at timestamp with time zone
+col osiris.v_events_communs.name_fr text
+col osiris.v_events_communs.name_nl text
+col osiris.v_events_communs.ogc_fid integer
+col osiris.v_events_communs.road_fr text
+col osiris.v_events_communs.road_nl text
+col osiris.v_events_communs.start_date timestamp with time zone
+col osiris.v_events_communs.surface numeric
+col osiris.v_events_communs.type_evt_fr character varying(200)
+col osiris.v_events_communs.type_evt_nl character varying(200)
+col osiris.v_frozen_zones_communs.end_date timestamp with time zone
+col osiris.v_frozen_zones_communs.geom public.geometry(MultiPolygon,31370)
+col osiris.v_frozen_zones_communs.id_frozen_zone integer
+col osiris.v_frozen_zones_communs.id_ph integer
+col osiris.v_frozen_zones_communs.id_ws integer
+col osiris.v_frozen_zones_communs.imported_at timestamp with time zone
+col osiris.v_frozen_zones_communs.ogc_fid integer
+col osiris.v_frozen_zones_communs.start_date timestamp with time zone
+col osiris.v_hypercoordination_zones_communs.geom public.geometry(MultiPolygon,31370)
+col osiris.v_hypercoordination_zones_communs.id_hyperco integer
+col osiris.v_hypercoordination_zones_communs.imported_at timestamp with time zone
+col osiris.v_hypercoordination_zones_communs.name_fr character varying(255)
+col osiris.v_hypercoordination_zones_communs.name_nl character varying(255)
+col osiris.v_hypercoordination_zones_communs.ogc_fid integer
 col osiris.worksites.auto_end_date date
 col osiris.worksites.auto_start_date date
 col osiris.worksites.classe_voirie character varying(10)
@@ -516,6 +569,7 @@ col osiris.worksites.mro_code text
 col osiris.worksites.nature_fr character varying(255)
 col osiris.worksites.nature_nl character varying(255)
 col osiris.worksites.ogc_fid integer
+col osiris.worksites.operator_codes text[]
 col osiris.worksites.parent_id_ws integer
 col osiris.worksites.pgm_end_date date
 col osiris.worksites.pgm_start_date date
@@ -536,15 +590,3 @@ col ref.v_form_lists.label_pt character varying(100)
 col ref.v_form_lists.rid bigint
 col ref.v_form_lists.sort_order integer
 col ref.v_form_lists.sub_type text
-#
-# --- Contrat annonce, PAS encore dans golden.txt (Bridge 2.5.0) ---
-# Vues de repli des logins communs, decision Simon du 08/12 (Farois PR #1655) :
-# memes cle (ogc_fid) et geometrie (geom) que les tables, sans operator_codes.
-# Seules ces deux colonnes sont fixees par le contrat ; remplacer ce bloc par
-# les lignes du golden.txt de Farois au prochain rafraichissement.
-col osiris.v_deviations_communs.geom public.geometry(MultiLineString,31370)
-col osiris.v_deviations_communs.ogc_fid integer
-col osiris.v_events_communs.geom public.geometry(MultiPolygon,31370)
-col osiris.v_events_communs.ogc_fid integer
-col osiris.v_hypercoordination_zones_communs.geom public.geometry(MultiPolygon,31370)
-col osiris.v_hypercoordination_zones_communs.ogc_fid integer
