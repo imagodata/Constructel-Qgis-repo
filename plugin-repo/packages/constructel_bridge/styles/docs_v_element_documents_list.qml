@@ -477,6 +477,40 @@
         </config>
       </editWidget>
     </field>
+    <field configurationFlags="NoFlag" name="doc_url">
+      <editWidget type="ExternalResource">
+        <config>
+          <Option type="Map">
+            <Option type="int" value="0" name="DocumentViewer"/>
+            <Option type="int" value="0" name="DocumentViewerHeight"/>
+            <Option type="int" value="0" name="DocumentViewerWidth"/>
+            <Option type="bool" value="true" name="FileWidget"/>
+            <Option type="bool" value="true" name="FileWidgetButton"/>
+            <Option type="QString" value="" name="FileWidgetFilter"/>
+            <Option type="bool" value="true" name="FullUrl"/>
+            <Option type="int" value="0" name="RelativeStorage"/>
+            <Option type="int" value="0" name="StorageMode"/>
+            <Option type="bool" value="true" name="UseLink"/>
+          </Option>
+        </config>
+      </editWidget>
+    </field>
+    <field configurationFlags="NoFlag" name="doc_kind">
+      <editWidget type="ValueMap">
+        <config>
+          <Option type="Map">
+            <Option type="List" name="map">
+              <Option type="Map">
+                <Option type="QString" value="PDF" name="PDF"/>
+              </Option>
+              <Option type="Map">
+                <Option type="QString" value="EXCEL" name="EXCEL"/>
+              </Option>
+            </Option>
+          </Option>
+        </config>
+      </editWidget>
+    </field>
   </fieldConfiguration>
   <aliases>
     <alias index="0" field="link_id" name="ID liaison"/>
@@ -503,6 +537,8 @@
     <alias index="21" field="sharepoint_sync_status" name="Sync SharePoint"/>
     <alias index="22" field="rn_par_type" name="Rang par type"/>
     <alias index="23" field="rn_global" name="Rang global"/>
+    <alias index="24" field="doc_url" name="Document principal"/>
+    <alias index="25" field="doc_kind" name="Format"/>
   </aliases>
   <defaults>
     <default expression="" field="link_id" applyOnUpdate="0"/>
@@ -529,6 +565,8 @@
     <default expression="" field="sharepoint_sync_status" applyOnUpdate="0"/>
     <default expression="" field="rn_par_type" applyOnUpdate="0"/>
     <default expression="" field="rn_global" applyOnUpdate="0"/>
+    <default expression="" field="doc_url" applyOnUpdate="0"/>
+    <default expression="" field="doc_kind" applyOnUpdate="0"/>
   </defaults>
   <constraints>
     <constraint constraints="3" unique_strength="1" exp_strength="0" notnull_strength="1" field="link_id"/>
@@ -555,6 +593,8 @@
     <constraint constraints="0" unique_strength="0" exp_strength="0" notnull_strength="0" field="sharepoint_sync_status"/>
     <constraint constraints="0" unique_strength="0" exp_strength="0" notnull_strength="0" field="rn_par_type"/>
     <constraint constraints="0" unique_strength="0" exp_strength="0" notnull_strength="0" field="rn_global"/>
+    <constraint constraints="0" unique_strength="0" exp_strength="0" notnull_strength="0" field="doc_url"/>
+    <constraint constraints="0" unique_strength="0" exp_strength="0" notnull_strength="0" field="doc_kind"/>
   </constraints>
   <constraintExpressions>
     <constraint desc="" exp="" field="link_id"/>
@@ -581,11 +621,15 @@
     <constraint desc="" exp="" field="sharepoint_sync_status"/>
     <constraint desc="" exp="" field="rn_par_type"/>
     <constraint desc="" exp="" field="rn_global"/>
+    <constraint desc="" exp="" field="doc_url"/>
+    <constraint desc="" exp="" field="doc_kind"/>
   </constraintExpressions>
   <expressionfields/>
   <attributeactions/>
   <attributetableconfig sortOrder="1" sortExpression="&quot;doc_type&quot;" actionWidgetStyle="dropDown">
     <columns>
+      <column type="field" hidden="0" width="220" name="doc_url"/>
+      <column type="field" hidden="0" width="55" name="doc_kind"/>
       <column type="field" hidden="0" width="110" name="doc_type"/>
       <column type="field" hidden="0" width="90" name="nomenclature"/>
       <column type="field" hidden="0" width="250" name="file_name"/>
@@ -624,7 +668,33 @@
   <editforminitfilepath></editforminitfilepath>
   <editforminitcode><![CDATA[]]></editforminitcode>
   <featformsuppress>0</featformsuppress>
-  <editorlayout>generatedlayout</editorlayout>
+  <editorlayout>tablayout</editorlayout>
+  <attributeEditorForm>
+    <!-- v3.4.7: "Document principal" en haut — PDF prioritaire, Excel fallback -->
+    <attributeEditorContainer collapsed="0" columnCount="2" showLabel="1" groupBox="1" visibilityExpression="" visibilityExpressionEnabled="0" name="Document principal">
+      <attributeEditorField showLabel="1" index="24" name="doc_url"/>
+      <attributeEditorField showLabel="1" index="25" name="doc_kind"/>
+      <attributeEditorField showLabel="1" index="21" name="sharepoint_sync_status"/>
+      <attributeEditorField showLabel="1" index="6" name="doc_type"/>
+    </attributeEditorContainer>
+    <attributeEditorContainer collapsed="0" columnCount="2" showLabel="1" groupBox="1" visibilityExpression="" visibilityExpressionEnabled="0" name="Identification">
+      <attributeEditorField showLabel="1" index="7" name="file_name"/>
+      <attributeEditorField showLabel="1" index="8" name="nomenclature"/>
+      <attributeEditorField showLabel="1" index="9" name="marlin_id"/>
+      <attributeEditorField showLabel="1" index="10" name="esid"/>
+      <attributeEditorField showLabel="1" index="11" name="generation_date"/>
+      <attributeEditorField showLabel="1" index="13" name="version"/>
+      <attributeEditorField showLabel="1" index="14" name="status"/>
+      <attributeEditorField showLabel="1" index="15" name="source_system"/>
+      <attributeEditorField showLabel="1" index="3" name="link_type"/>
+    </attributeEditorContainer>
+    <attributeEditorContainer collapsed="1" columnCount="1" showLabel="1" groupBox="1" visibilityExpression="" visibilityExpressionEnabled="0" name="Details (liens directs)">
+      <attributeEditorField showLabel="1" index="17" name="pdf_url"/>
+      <attributeEditorField showLabel="1" index="18" name="excel_url"/>
+      <attributeEditorField showLabel="1" index="19" name="pdf_path"/>
+      <attributeEditorField showLabel="1" index="20" name="excel_path"/>
+    </attributeEditorContainer>
+  </attributeEditorForm>
   <editable>
     <field editable="0" name="doc_type"/>
     <field editable="0" name="document_id"/>
@@ -642,12 +712,14 @@
     <field editable="0" name="source_system"/>
     <field editable="0" name="status"/>
     <field editable="0" name="version"/>
+    <field editable="0" name="doc_url"/>
+    <field editable="0" name="doc_kind"/>
   </editable>
   <labelOnTop/>
   <reuseLastValue/>
   <dataDefinedFieldProperties/>
   <widgets/>
-  <previewExpression>"doc_type" || ' — ' || "nomenclature" || ' (' || to_date("generation_date") || ') v' || "version"</previewExpression>
+  <previewExpression>coalesce("doc_type", 'Document') || ' — ' || coalesce("nomenclature", "file_name", "marlin_id", 'sans nom') || coalesce(' (' || format_date("generation_date", 'yyyy-MM-dd') || ')', '') || coalesce(' v' || to_string("version"), '')</previewExpression>
   <mapTip enabled="1"></mapTip>
   <layerGeometryType>4</layerGeometryType>
 </qgis>

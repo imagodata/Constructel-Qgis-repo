@@ -500,11 +500,11 @@
   </selection>
   <labeling type="rule-based">
     <rules key="{main}">
-      <rule key="{label_subducts}" scalemaxdenom="3000" scalemindenom="1">
+      <rule key="{label_subducts}" scalemaxdenom="1000" scalemindenom="1">
         <settings calloutType="simple">
-          <text-style fontStrikeout="0" fontSize="7" fontWordSpacing="0" useSubstitutions="0" textOpacity="1" previewBkgrdColor="255,255,255,255,rgb:1,1,1,1" capitalization="0" forcedItalic="0" fontLetterSpacing="0" fontUnderline="0" blendMode="0" tabStopDistance="80" multilineHeight="1" fontWeight="50" textColor="50,50,50,255,rgb:0.1960784,0.1960784,0.1960784,1" tabStopDistanceUnit="Point" forcedBold="0" stretchFactor="100" allowHtml="0" fontKerning="1" fontSizeUnit="Point" tabStopDistanceMapUnitScale="3x:0,0,0,0,0,0" multilineHeightUnit="Percentage" fieldName="CASE WHEN &quot;marlin_id&quot; IS NOT NULL THEN &quot;marlin_id&quot; ELSE 'SD ' || left(&quot;id&quot;::text, 8) END" fontItalic="0" textOrientation="horizontal" fontSizeMapUnitScale="3x:0,0,0,0,0,0" namedStyle="" legendString="Aa" isExpression="1" fontFamily="Arial">
+          <text-style fontStrikeout="0" fontSize="7" fontWordSpacing="0" useSubstitutions="0" textOpacity="1" previewBkgrdColor="255,255,255,255,rgb:1,1,1,1" capitalization="0" forcedItalic="0" fontLetterSpacing="0" fontUnderline="0" blendMode="0" tabStopDistance="80" multilineHeight="1" fontWeight="50" textColor="50,50,50,255,rgb:0.1960784,0.1960784,0.1960784,1" tabStopDistanceUnit="Point" forcedBold="0" stretchFactor="100" allowHtml="0" fontKerning="1" fontSizeUnit="Point" tabStopDistanceMapUnitScale="3x:0,0,0,0,0,0" multilineHeightUnit="Percentage" fieldName="CASE WHEN &quot;marlin_id&quot; IS NOT NULL THEN &quot;marlin_id&quot; ELSE 'SD ' || left(to_string(&quot;id&quot;), 8) END" fontItalic="0" textOrientation="horizontal" fontSizeMapUnitScale="3x:0,0,0,0,0,0" namedStyle="" legendString="Aa" isExpression="1" fontFamily="Arial">
             <families/>
-            <text-buffer bufferSizeMapUnitScale="3x:0,0,0,0,0,0" bufferSizeUnits="MM" bufferOpacity="1" bufferSize="0.5" bufferDraw="1" bufferBlendMode="0" bufferColor="255,255,255,200,rgb:1,1,1,0.7843137" bufferNoFill="0" bufferJoinStyle="128"/>
+            <text-buffer bufferSizeMapUnitScale="3x:0,0,0,0,0,0" bufferSizeUnits="MM" bufferOpacity="1" bufferSize="0.8" bufferDraw="1" bufferBlendMode="0" bufferColor="255,255,255,200,rgb:1,1,1,0.7843137" bufferNoFill="0" bufferJoinStyle="128"/>
             <text-mask maskSizeUnits="MM" maskJoinStyle="128" maskOpacity="1" maskType="0" maskSize="1.5" maskSize2="1.5" maskEnabled="0" maskSizeMapUnitScale="3x:0,0,0,0,0,0" maskedSymbolLayers=""/>
             <background shapeDraw="0" shapeOffsetX="0" shapeBorderColor="128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1" shapeBlendMode="0" shapeRadiiMapUnitScale="3x:0,0,0,0,0,0" shapeOffsetY="0" shapeSizeType="0" shapeSizeY="0" shapeType="0" shapeJoinStyle="64" shapeBorderWidthUnit="Point" shapeFillColor="255,255,255,255,rgb:1,1,1,1" shapeRotationType="0" shapeRadiiY="0" shapeOffsetUnit="Point" shapeOpacity="1" shapeSVGFile="" shapeBorderWidth="0" shapeOffsetMapUnitScale="3x:0,0,0,0,0,0" shapeSizeUnit="Point" shapeRadiiUnit="Point" shapeSizeX="0" shapeSizeMapUnitScale="3x:0,0,0,0,0,0" shapeBorderWidthMapUnitScale="3x:0,0,0,0,0,0" shapeRadiiX="0" shapeRotation="0">
               <symbol type="fill" force_rhr="0" is_animated="0" clip_to_extent="1" name="fillSymbol" alpha="1" frame_rate="10">
@@ -702,7 +702,7 @@
             <Option type="QString" value="id" name="Key"/>
             <Option type="QString" value="" name="Layer"/>
             <Option type="QString" value="ducts" name="LayerName"/>
-            <Option type="QString" value="coalesce(nomenclature, 'Duct ' || left(id::text, 8))" name="Value"/>
+            <Option type="QString" value="nomenclature" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -768,7 +768,7 @@
             <Option type="bool" value="true" name="OrderByKey"/>
             <Option type="bool" value="false" name="OrderByValue"/>
             <Option type="bool" value="false" name="UseCompleter"/>
-            <Option type="QString" value="map_get(map('fr', label_fr, 'en', label_en, 'pt', label_pt), coalesce(@wyre_language, 'fr'))" name="Value"/>
+            <Option type="QString" value="label_fr" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -783,7 +783,7 @@
             <Option type="QString" value="" name="Layer"/>
             <Option type="QString" value="cables" name="LayerName"/>
             <Option type="bool" value="true" name="OrderByValue"/>
-            <Option type="QString" value="coalesce(nomenclature, name)" name="Value"/>
+            <Option type="QString" value="nomenclature" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -798,7 +798,7 @@
             <Option type="QString" value="" name="Layer"/>
             <Option type="QString" value="structures" name="LayerName"/>
             <Option type="bool" value="true" name="OrderByValue"/>
-            <Option type="QString" value="coalesce(attribute(get_feature('zone_mro', 'id', zone_mro_id), 'name'), '') || ' / ' || coalesce(attribute(get_feature('zone_pop', 'id', zone_pop_id), 'code'), '') || ' / ' || coalesce(nomenclature, label, structure_type)" name="Value"/>
+            <Option type="QString" value="nomenclature" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -813,7 +813,7 @@
             <Option type="QString" value="" name="Layer"/>
             <Option type="QString" value="structures" name="LayerName"/>
             <Option type="bool" value="true" name="OrderByValue"/>
-            <Option type="QString" value="coalesce(attribute(get_feature('zone_mro', 'id', zone_mro_id), 'name'), '') || ' / ' || coalesce(attribute(get_feature('zone_pop', 'id', zone_pop_id), 'code'), '') || ' / ' || coalesce(nomenclature, label, structure_type)" name="Value"/>
+            <Option type="QString" value="nomenclature" name="Value"/>
           </Option>
         </config>
       </editWidget>
@@ -1045,11 +1045,6 @@ def my_form_open(dialog, layer, feature):
         <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
           <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
         </labelStyle>
-        <attributeEditorField index="1" verticalStretch="0" horizontalStretch="1" showLabel="1" name="zone_pop_id">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField index="3" verticalStretch="0" horizontalStretch="1" showLabel="1" name="zone_mro_id">
           <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
             <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
@@ -1061,16 +1056,6 @@ def my_form_open(dialog, layer, feature):
       <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
         <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
       </labelStyle>
-      <attributeEditorContainer type="GroupBox" columnCount="1" collapsedExpression="" verticalStretch="0" collapsed="0" collapsedExpressionEnabled="0" visibilityExpressionEnabled="0" groupBox="1" horizontalStretch="1" visibilityExpression="" showLabel="1" name="🔑 IDs">
-        <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-          <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-        </labelStyle>
-        <attributeEditorField index="0" verticalStretch="0" horizontalStretch="1" showLabel="1" name="id">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
-      </attributeEditorContainer>
       <attributeEditorContainer type="GroupBox" columnCount="2" collapsedExpression="" verticalStretch="0" collapsed="0" collapsedExpressionEnabled="0" visibilityExpressionEnabled="0" groupBox="1" horizontalStretch="1" visibilityExpression="" showLabel="1" name="💾 Source &amp; Audit">
         <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
           <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
@@ -1091,32 +1076,6 @@ def my_form_open(dialog, layer, feature):
           </labelStyle>
         </attributeEditorField>
       </attributeEditorContainer>
-    </attributeEditorContainer>
-    <attributeEditorContainer type="Tab" columnCount="1" collapsedExpression="" verticalStretch="0" collapsed="0" collapsedExpressionEnabled="0" visibilityExpressionEnabled="0" groupBox="0" horizontalStretch="0" visibilityExpression="" showLabel="1" name="📄 Documents">
-      <attributeEditorContainer type="GroupBox" columnCount="1" collapsedExpression="" verticalStretch="0" collapsed="0" collapsedExpressionEnabled="0" visibilityExpressionEnabled="0" groupBox="1" horizontalStretch="0" visibilityExpression="" showLabel="1" name="📎 Documents liés">
-        <attributeEditorField showLabel="1" name="doc_count" verticalStretch="0" horizontalStretch="0" index="-1">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
-        <attributeEditorField showLabel="1" name="doc_types" verticalStretch="0" horizontalStretch="0" index="-1">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
-        <attributeEditorField showLabel="1" name="latest_doc_date" verticalStretch="0" horizontalStretch="0" index="-1">
-          <labelStyle labelColor="" overrideLabelColor="0" overrideLabelFont="0">
-            <labelFont italic="0" bold="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style="" underline="0" strikethrough="0"/>
-          </labelStyle>
-        </attributeEditorField>
-      </attributeEditorContainer>
-      <attributeEditorRelation showLabel="1" nmRelationId="" name="docs_element_subduct" label="Document List" verticalStretch="1" relationWidgetTypeId="relation_editor" relation="docs_element_subduct" horizontalStretch="0" forceSuppressFormPopup="0">
-        <editor_configuration type="Map">
-          <Option type="bool" name="allow_add_child_feature_with_no_geometry" value="false"/>
-          <Option type="QString" name="buttons" value="AllButtons"/>
-          <Option type="bool" name="show_first_feature" value="true"/>
-        </editor_configuration>
-      </attributeEditorRelation>
     </attributeEditorContainer>
   </attributeEditorForm>
   <editable>

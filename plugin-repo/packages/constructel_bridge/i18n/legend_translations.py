@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Constructel Bridge 2.5.7 (completee en 2.5.8 et 2.5.9) — libelles de la legende (regles et categories du
+Constructel Bridge 2.5.7 (completee en 2.5.8 a 2.5.10) — libelles de la legende (regles et categories du
 rendu) en FR / EN / PT.
 
 Structure : ``LEGEND_LABELS[table] = (entree, ...)``, une entree par regle
@@ -181,8 +181,9 @@ LEGEND_LABELS: dict[str, tuple[dict, ...]] = {
     ),
     "worksites": (
         _l("Chantiers en cours ou à venir", "Current or upcoming worksites", "Obras em curso ou previstas"),
-        # QML embarque (repli) : chantiers en cours / a venir, urgents P1
-        # (regle mere) puis leurs deux regles filles.
+        # QML embarque (repli) jusqu'a la 2.5.9, conserve pour les projets
+        # deja charges : chantiers en cours / a venir, urgents P1 (regle mere)
+        # puis leurs deux regles filles.
         _l("En cours", "In progress", "Em curso"),
         _l("À venir", "Upcoming", "Previstas"),
         _l("Urgent P1", "Urgent P1", "Urgente P1"),
