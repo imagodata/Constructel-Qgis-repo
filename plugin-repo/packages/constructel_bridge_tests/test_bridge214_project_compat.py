@@ -192,7 +192,7 @@ def test_on_project_read_calls_the_crs_restore_first(bp18):
     bp = bp18
     src = inspect.getsource(bp.ConstructelBridgePlugin._on_project_read)
     assert "self._restore_project_crs(doc)" in src
-    assert src.index("self._restore_project_crs(doc)") < src.index("self._fix_layer_credentials()")
+    assert src.index("self._restore_project_crs(doc)") < src.index("self._repair_layer_sources()")
 
 
 # --- fonds WMTS d'un projet QGIS 4.x : parametres encodes ------------------------------------
@@ -268,4 +268,4 @@ def test_plugin_repairs_wms_layers_on_project_read(bp18, monkeypatch):
     assert any("UrbIS FR Gray" in m for m in logs) and any("X" in m for m in logs)
     import inspect
     src = inspect.getsource(bp.ConstructelBridgePlugin._on_project_read)
-    assert src.index("self._repair_wms_sources()") < src.index("self._fix_layer_credentials()")
+    assert src.index("self._repair_wms_sources()") < src.index("self._repair_layer_sources()")

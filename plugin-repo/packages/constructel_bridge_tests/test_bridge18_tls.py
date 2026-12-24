@@ -19,6 +19,9 @@ from constructel_bridge_tests.conftest import HOST18
 
 
 class _FakeIface:
+    def mapCanvas(self):
+        return None
+
     def mainWindow(self):
         return None
 

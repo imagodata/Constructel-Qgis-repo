@@ -25,6 +25,7 @@ Les imports qgis.core sont paresseux : le module se charge sous les stubs.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Callable, Iterable, List, Optional, Tuple
 from urllib.parse import unquote
 
@@ -77,6 +78,25 @@ def canvas_extent(doc) -> Optional[Extent]:
     if not (xmax > xmin and ymax > ymin):
         return None
     return xmin, ymin, xmax, ymax
+
+
+@contextmanager
+def keep_view(canvas):
+    """2.5.11 : remet l'emprise du canevas si le bloc l'a deplacee.
+
+    Un projet dont toutes les couches sont invalides a la lecture (identifiants
+    d'un autre poste) est bien cadre par QGIS sur la vue enregistree. Mais la
+    premiere couche reparee par setDataSource passe pour la premiere couche du
+    projet, et QGIS recadre aussitot sur l'etendue totale. *canvas* None ou
+    emprise vide : rien n'est fait.
+    """
+    before = canvas.extent() if canvas is not None else None
+    try:
+        yield
+    finally:
+        if before is not None and not before.isEmpty() and canvas.extent() != before:
+            canvas.setExtent(before)
+            canvas.refresh()
 
 
 def restore_project_crs(project, doc, canvas=None, *,
