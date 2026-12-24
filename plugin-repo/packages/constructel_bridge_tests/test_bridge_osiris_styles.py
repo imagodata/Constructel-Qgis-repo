@@ -1,14 +1,15 @@
 """Styles QML OSIRIS embarques (secours quand public.layer_styles n'a rien).
 
-Copie conforme des styles/osiris_*.qml de Farois (maquette validee par Simon
-le 01/12/2026, Farois PR #1556). Lecture statique, sans QGIS ni base. Ces
+Copie conforme des styles/osiris_*.qml de Farois main (maquette validee par
+Simon le 01/12/2026, Farois PR #1556, puis Farois 640-641, Bridge 2.5.10). Lecture statique, sans QGIS ni base. Ces
 garde-fous figent :
   - la palette OSIRIS : rouge #d62839 (gel), turquoise #00897b (chantiers,
     phases), gris #8a8a8a (couches secondaires), aucune hachure ;
   - les zones gelees ne lisent que start_date / end_date : « statut_gel »
     n'existe que dans la vue, la table osiris.frozen_zones ne l'a pas (et la
     vue osiris.v_frozen_zones_communs du repli n'a que les colonnes de base) ;
-  - gel en cours / gel a venir, chantiers en cours / a venir / urgent P1 ;
+  - zones figees en cours / a venir, une seule classe de chantiers (en cours
+    ou a venir) ;
   - etiquettes seulement sur les zones gelees et les chantiers, sous 1:5 000
     (la regle « aucune etiquette » du 19/11/2026 est revisee le 01/12/2026).
 """
@@ -78,7 +79,7 @@ def test_frozen_zones_style_reads_only_dates():
 def test_frozen_zones_style_classes():
     root = ET.parse(STYLES / "osiris_frozen_zones.qml").getroot()
     rules = root.find("renderer-v2/rules").findall("rule")
-    assert [r.get("label") for r in rules] == ["Gel en cours", "Gel à venir"]
+    assert [r.get("label") for r in rules] == ["Zones figées en cours", "Zones figées à venir"]
     symbols = {s.get("name"): s for s in root.find("renderer-v2/symbols")}
     en_cours = _opts(symbols[rules[0].get("symbol")].find("layer"))
     a_venir = _opts(symbols[rules[1].get("symbol")].find("layer"))
@@ -86,16 +87,15 @@ def test_frozen_zones_style_classes():
     assert a_venir["style"] == "no" and a_venir["outline_style"] == "dash"
 
 
-def test_worksites_style_period_and_p1():
+def test_worksites_style_current_or_upcoming_single_rule():
+    """Farois 640 : une seule classe, chantiers en cours ou a venir."""
     root = ET.parse(STYLES / "osiris_worksites.qml").getroot()
-    top = root.find("renderer-v2/rules").findall("rule")
-    assert [r.get("label") for r in top] == ["En cours", "À venir", "Urgent P1"]
-    assert top[2].get("filter") == "\"urgence\" = 'P1'"
-    assert len(top[2].findall("rule")) == 2
-    assert not any("procedure" in r.get("filter", "") for r in root.find("renderer-v2").iter("rule"))
+    rules = list(root.find("renderer-v2/rules").iter("rule"))
+    assert [r.get("label") for r in rules] == ["Chantiers en cours ou à venir"]
+    assert "auto_end_date" in rules[0].get("filter") and "pgm_end_date" in rules[0].get("filter")
+    assert not any(k in rules[0].get("filter") for k in ("procedure", "urgence"))
     symbols = {s.get("name") for s in root.find("renderer-v2/symbols")}
-    refs = [r.get("symbol") for r in root.find("renderer-v2/rules").iter("rule") if r.get("symbol")]
-    assert len(refs) == len(set(refs)) == 4 and set(refs) <= symbols
+    assert rules[0].get("symbol") in symbols
 
 
 def test_phases_style_only_in_execution():

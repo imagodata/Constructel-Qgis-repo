@@ -404,9 +404,9 @@
     <rules key="{e4fc65b6-9e53-413a-a87b-78524c6bfc0b}">
       <rule scalemaxdenom="1000" key="{2fb717c8-d756-40f8-9294-556907321e65}" scalemindenom="1">
         <settings calloutType="simple">
-          <text-style fontLetterSpacing="0" isExpression="1" fontKerning="1" fontItalic="0" multilineHeightUnit="Percentage" useSubstitutions="0" multilineHeight="1" previewBkgrdColor="255,255,255,255,rgb:1,1,1,1" tabStopDistance="80" fieldName=" COALESCE(to_string(&quot;homecount&quot;), '0') " textOpacity="1" namedStyle="Bold" tabStopDistanceMapUnitScale="3x:0,0,0,0,0,0" textOrientation="horizontal" blendMode="0" fontSizeMapUnitScale="3x:0,0,0,0,0,0" tabStopDistanceUnit="Point" forcedBold="0" forcedItalic="0" textColor="50,50,50,255,rgb:0.1960784,0.1960784,0.1960784,1" fontUnderline="0" fontWeight="75" fontWordSpacing="0" legendString="Aa" fontStrikeout="0" fontSizeUnit="Point" stretchFactor="100" capitalization="0" fontFamily="Arial" fontSize="9" allowHtml="0">
+          <text-style fontLetterSpacing="0" isExpression="1" fontKerning="1" fontItalic="0" multilineHeightUnit="Percentage" useSubstitutions="0" multilineHeight="1" previewBkgrdColor="255,255,255,255,rgb:1,1,1,1" tabStopDistance="80" fieldName=" COALESCE(to_string(&quot;homecount&quot;), '0') " textOpacity="1" namedStyle="Bold" tabStopDistanceMapUnitScale="3x:0,0,0,0,0,0" textOrientation="horizontal" blendMode="0" fontSizeMapUnitScale="3x:0,0,0,0,0,0" tabStopDistanceUnit="Point" forcedBold="0" forcedItalic="0" textColor="50,50,50,255,rgb:0.1960784,0.1960784,0.1960784,1" fontUnderline="0" fontWeight="75" fontWordSpacing="0" legendString="Aa" fontStrikeout="0" fontSizeUnit="Point" stretchFactor="100" capitalization="0" fontFamily="Arial" fontSize="8" allowHtml="0">
             <families/>
-            <text-buffer bufferNoFill="1" bufferJoinStyle="128" bufferOpacity="1" bufferSizeMapUnitScale="3x:0,0,0,0,0,0" bufferDraw="0" bufferBlendMode="0" bufferColor="250,250,250,255,rgb:0.9803922,0.9803922,0.9803922,1" bufferSize="1" bufferSizeUnits="MM"/>
+            <text-buffer bufferNoFill="1" bufferJoinStyle="128" bufferOpacity="1" bufferSizeMapUnitScale="3x:0,0,0,0,0,0" bufferDraw="1" bufferBlendMode="0" bufferColor="250,250,250,255,rgb:0.9803922,0.9803922,0.9803922,1" bufferSize="0.8" bufferSizeUnits="MM"/>
             <text-mask maskSize2="1.5" maskSizeUnits="MM" maskEnabled="0" maskJoinStyle="128" maskOpacity="1" maskedSymbolLayers="" maskSize="1.5" maskSizeMapUnitScale="3x:0,0,0,0,0,0" maskType="0"/>
             <background shapeOffsetMapUnitScale="3x:0,0,0,0,0,0" shapeDraw="1" shapeSizeUnit="Point" shapeSVGFile="" shapeRadiiUnit="Point" shapeFillColor="255,255,255,255,rgb:1,1,1,1" shapeRotationType="0" shapeRadiiY="0" shapeBlendMode="0" shapeType="0" shapeOpacity="1" shapeSizeX="1" shapeOffsetY="0" shapeBorderWidthMapUnitScale="3x:0,0,0,0,0,0" shapeBorderColor="128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1" shapeRadiiX="0" shapeSizeMapUnitScale="3x:0,0,0,0,0,0" shapeRadiiMapUnitScale="3x:0,0,0,0,0,0" shapeSizeY="1" shapeBorderWidthUnit="Point" shapeOffsetX="0" shapeJoinStyle="64" shapeRotation="0" shapeBorderWidth="0" shapeSizeType="0" shapeOffsetUnit="Point">
               <symbol is_animated="0" alpha="1" name="markerSymbol" type="marker" force_rhr="0" clip_to_extent="1" frame_rate="10">
@@ -927,7 +927,7 @@
             <Option name="OrderByKey" type="bool" value="true"/>
             <Option name="OrderByValue" type="bool" value="false"/>
             <Option name="UseCompleter" type="bool" value="false"/>
-            <Option name="Value" type="QString" value="label_en"/>
+            <Option name="Value" type="QString" value="label_fr"/>
           </Option>
         </config>
       </editWidget>
@@ -1064,7 +1064,7 @@
     <alias name="Connection date" field="connection_date" index="16"/>
     <alias name="Data source" field="source_data" index="17"/>
     <alias name="Doc count" field="doc_count" index="18"/>
-    <alias name="SharePoint folder" field="doc_folder_url" index="19"/>
+    <alias name="Dossier POP" field="doc_folder_url" index="19"/>
     <alias name="Created at" field="created_at" index="20"/>
     <alias name="Updated at" field="updated_at" index="21"/>
   </aliases>
@@ -1146,11 +1146,7 @@
   <expressionfields/>
   <attributeactions>
     <defaultAction key="Canvas" value="{00000000-0000-0000-0000-000000000000}"/>
-    <actionsetting notificationMessage="" icon="mIconFolder.svg" capture="0" name="Ouvrir dossier SharePoint" type="5" action="" id="{94dac4ff-6f96-4002-9db6-cbffacf85869}" isEnabledOnlyWhenEditable="0" shortTitle="SharePoint">
-      <actionScope id="Feature"/>
-      <actionScope id="Canvas"/>
-    </actionsetting>
-    <actionsetting notificationMessage="" icon="mIconFile.svg" capture="0" name="Ouvrir PDF principal" type="5" action="" id="{992463cd-b754-4b65-a04a-ee90b1045082}" isEnabledOnlyWhenEditable="0" shortTitle="PDF">
+    <actionsetting type="5" id="{94dac4ff-6f96-4002-9db6-cbffacf85869}" name="Ouvrir dossier POP (SharePoint)" shortTitle="SharePoint" action="[% &quot;doc_folder_url&quot; %]" isEnabledOnlyWhenEditable="0" capture="0" icon="mIconFolder.svg" notificationMessage="">
       <actionScope id="Feature"/>
       <actionScope id="Canvas"/>
     </actionsetting>
@@ -1292,11 +1288,10 @@ def my_form_open(dialog, layer, feature):
         <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
           <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
         </labelStyle>
-        <attributeEditorField showLabel="1" name="homecount" verticalStretch="0" horizontalStretch="0" index="12">
-          <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
+        <attributeEditorTextElement showLabel="1" name="Nb logements (HC)" verticalStretch="0" horizontalStretch="0">[% "homecount" %]<labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
             <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
           </labelStyle>
-        </attributeEditorField>
+        </attributeEditorTextElement>
       </attributeEditorContainer>
     </attributeEditorContainer>
     <attributeEditorContainer showLabel="1" collapsed="0" columnCount="1" name="Location" collapsedExpression="" type="Tab" collapsedExpressionEnabled="0" visibilityExpression="" verticalStretch="0" visibilityExpressionEnabled="0" horizontalStretch="0" groupBox="0">
@@ -1307,11 +1302,6 @@ def my_form_open(dialog, layer, feature):
         <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
           <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
         </labelStyle>
-        <attributeEditorField showLabel="1" name="zone_pop_id" verticalStretch="0" horizontalStretch="0" index="1">
-          <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
-            <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField showLabel="1" name="zone_mro_id" verticalStretch="0" horizontalStretch="0" index="2">
           <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
             <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
@@ -1342,11 +1332,6 @@ def my_form_open(dialog, layer, feature):
         <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
           <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
         </labelStyle>
-        <attributeEditorField showLabel="1" name="id" verticalStretch="0" horizontalStretch="0" index="0">
-          <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
-            <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField showLabel="1" name="agg_id" verticalStretch="0" horizontalStretch="0" index="5">
           <labelStyle overrideLabelFont="0" overrideLabelColor="0" labelColor="">
             <labelFont description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" italic="0" strikethrough="0" underline="0" style="" bold="0"/>
@@ -1399,7 +1384,7 @@ def my_form_open(dialog, layer, feature):
         </labelStyle>
         <editor_configuration type="Map">
           <Option name="allow_add_child_feature_with_no_geometry" type="bool" value="false"/>
-          <Option name="buttons" type="QString" value="AllButtons"/>
+          <Option name="buttons" type="QString" value="NoButton"/>
           <Option name="show_first_feature" type="bool" value="true"/>
         </editor_configuration>
       </attributeEditorRelation>

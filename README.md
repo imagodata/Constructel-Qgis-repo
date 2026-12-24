@@ -228,6 +228,13 @@ migrations Farois 692, 693 et 696 : segments de drop visibles jusqu'au 1:1 000,
 zones de drop par statut, zone POP partiellement livrée en bleu. Ils ne
 servent que lorsque la base ne fournit pas de style.
 
+### Styles de repli (Bridge 2.5.10)
+
+Les neuf styles `osiris_*`, `structures`, `subducts`, `demand_points` et
+`docs_v_element_documents_list` sont à leur tour identiques à Farois `main` :
+chaque style embarqué qui a un équivalent dans Farois lui est désormais égal.
+Les styles `wfs_*` sont propres au plugin.
+
 ### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel
