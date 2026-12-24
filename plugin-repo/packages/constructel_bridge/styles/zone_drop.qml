@@ -1,5 +1,5 @@
 <!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
-<qgis maxScale="1" labelsEnabled="1" hasScaleBasedVisibilityFlag="1" autoRefreshTime="0" simplifyDrawingTol="1" autoRefreshMode="Disabled" simplifyLocal="1" version="3.44.6-Solothurn" symbologyReferenceScale="-1" styleCategories="AllStyleCategories" simplifyMaxScale="1" simplifyDrawingHints="1" simplifyAlgorithm="0" minScale="2000" readOnly="0">
+<qgis maxScale="1" labelsEnabled="0" hasScaleBasedVisibilityFlag="1" autoRefreshTime="0" simplifyDrawingTol="1" autoRefreshMode="Disabled" simplifyLocal="1" version="3.44.6-Solothurn" symbologyReferenceScale="-1" styleCategories="AllStyleCategories" simplifyMaxScale="1" simplifyDrawingHints="1" simplifyAlgorithm="0" minScale="2000" readOnly="0">
   <flags>
     <Identifiable>1</Identifiable>
     <Removable>1</Removable>
@@ -149,6 +149,7 @@
       <category value="PLANNED" type="string" uuid="0" label="📋 Planned" symbol="0" render="true"/>
       <category value="STARTED" type="string" uuid="1" label="🔧 Started" symbol="1" render="true"/>
       <category value="CONSTRUCTED" type="string" uuid="2" label="✅ Constructed" symbol="2" render="true"/>
+      <category value="" type="string" uuid="3" label="Autre statut ou sans statut" symbol="3" render="true"/>
     </categories>
     <symbols>
       <symbol name="0" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="1" frame_rate="10">
@@ -162,14 +163,14 @@
         <layer enabled="1" pass="0" class="SimpleFill" id="{zone-drop-planned}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="250,255,41,128,rgb:0.9803922,1,0.1607843,0.5000076"/>
+            <Option name="color" type="QString" value="250,255,41,153,rgb:0.9803922,1,0.1607843,0.6"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
             <Option name="offset_unit" type="QString" value="MM"/>
-            <Option name="outline_color" type="QString" value="99,99,99,255,rgb:0.3900053,0.3900053,0.3900053,1"/>
-            <Option name="outline_style" type="QString" value="dash"/>
-            <Option name="outline_width" type="QString" value="0.5"/>
+            <Option name="outline_color" type="QString" value="153,138,0,255,rgb:0.6,0.5411765,0,1"/>
+            <Option name="outline_style" type="QString" value="solid"/>
+            <Option name="outline_width" type="QString" value="1.2"/>
             <Option name="outline_width_unit" type="QString" value="MM"/>
             <Option name="style" type="QString" value="solid"/>
           </Option>
@@ -182,7 +183,7 @@
           </data_defined_properties>
         </layer>
       </symbol>
-      <symbol name="1" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="0.4" frame_rate="10">
+      <symbol name="1" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="1" frame_rate="10">
         <data_defined_properties>
           <Option type="Map">
             <Option name="name" type="QString" value=""/>
@@ -193,14 +194,14 @@
         <layer enabled="1" pass="0" class="SimpleFill" id="{zone-drop-started}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="255,166,0,99,rgb:1,0.6500038,0,0.3882353"/>
+            <Option name="color" type="QString" value="255,166,0,153,rgb:1,0.6509804,0,0.6"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
             <Option name="offset_unit" type="QString" value="MM"/>
-            <Option name="outline_color" type="QString" value="199,99,0,255,rgb:0.7799954,0.3900053,0,1"/>
+            <Option name="outline_color" type="QString" value="199,99,0,255,rgb:0.7803922,0.3882353,0,1"/>
             <Option name="outline_style" type="QString" value="solid"/>
-            <Option name="outline_width" type="QString" value="1"/>
+            <Option name="outline_width" type="QString" value="1.2"/>
             <Option name="outline_width_unit" type="QString" value="MM"/>
             <Option name="style" type="QString" value="solid"/>
           </Option>
@@ -213,7 +214,7 @@
           </data_defined_properties>
         </layer>
       </symbol>
-      <symbol name="2" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="0.45" frame_rate="10">
+      <symbol name="2" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="1" frame_rate="10">
         <data_defined_properties>
           <Option type="Map">
             <Option name="name" type="QString" value=""/>
@@ -224,12 +225,43 @@
         <layer enabled="1" pass="0" class="SimpleFill" id="{zone-drop-built}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="46,204,113,115,rgb:0.1799954,0.8,0.4429999,0.4500038"/>
+            <Option name="color" type="QString" value="39,174,96,153,rgb:0.1529412,0.6823529,0.3764706,0.6"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
             <Option name="offset_unit" type="QString" value="MM"/>
-            <Option name="outline_color" type="QString" value="22,160,60,255,rgb:0.0859998,0.6269932,0.2350042,1"/>
+            <Option name="outline_color" type="QString" value="22,120,60,255,rgb:0.0862745,0.4705882,0.2352941,1"/>
+            <Option name="outline_style" type="QString" value="solid"/>
+            <Option name="outline_width" type="QString" value="1.2"/>
+            <Option name="outline_width_unit" type="QString" value="MM"/>
+            <Option name="style" type="QString" value="solid"/>
+          </Option>
+          <data_defined_properties>
+            <Option type="Map">
+              <Option name="name" type="QString" value=""/>
+              <Option name="properties"/>
+              <Option name="type" type="QString" value="collection"/>
+            </Option>
+          </data_defined_properties>
+        </layer>
+      </symbol>
+      <symbol name="3" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="1" frame_rate="10">
+        <data_defined_properties>
+          <Option type="Map">
+            <Option name="name" type="QString" value=""/>
+            <Option name="properties"/>
+            <Option name="type" type="QString" value="collection"/>
+          </Option>
+        </data_defined_properties>
+        <layer enabled="1" pass="0" class="SimpleFill" id="{zone-drop-autre}" locked="0">
+          <Option type="Map">
+            <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
+            <Option name="color" type="QString" value="150,150,150,153,rgb:0.5882353,0.5882353,0.5882353,0.6"/>
+            <Option name="joinstyle" type="QString" value="bevel"/>
+            <Option name="offset" type="QString" value="0,0"/>
+            <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
+            <Option name="offset_unit" type="QString" value="MM"/>
+            <Option name="outline_color" type="QString" value="90,90,90,255,rgb:0.3529412,0.3529412,0.3529412,1"/>
             <Option name="outline_style" type="QString" value="solid"/>
             <Option name="outline_width" type="QString" value="1.2"/>
             <Option name="outline_width_unit" type="QString" value="MM"/>
@@ -246,7 +278,7 @@
       </symbol>
     </symbols>
     <source-symbol>
-      <symbol name="0" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="0.3" frame_rate="10">
+      <symbol name="0" force_rhr="0" clip_to_extent="1" is_animated="0" type="fill" alpha="1" frame_rate="10">
         <data_defined_properties>
           <Option type="Map">
             <Option name="name" type="QString" value=""/>
@@ -257,12 +289,12 @@
         <layer enabled="1" pass="0" class="SimpleFill" id="{zone-drop-default}" locked="0">
           <Option type="Map">
             <Option name="border_width_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
-            <Option name="color" type="QString" value="18,158,18,79,rgb:0.0699931,0.6200046,0.0699931,0.3100023"/>
+            <Option name="color" type="QString" value="150,150,150,153,rgb:0.5882353,0.5882353,0.5882353,0.6"/>
             <Option name="joinstyle" type="QString" value="bevel"/>
             <Option name="offset" type="QString" value="0,0"/>
             <Option name="offset_map_unit_scale" type="QString" value="3x:0,0,0,0,0,0"/>
             <Option name="offset_unit" type="QString" value="MM"/>
-            <Option name="outline_color" type="QString" value="36,36,36,255,rgb:0.1400015,0.1400015,0.1400015,1"/>
+            <Option name="outline_color" type="QString" value="90,90,90,255,rgb:0.3529412,0.3529412,0.3529412,1"/>
             <Option name="outline_style" type="QString" value="solid"/>
             <Option name="outline_width" type="QString" value="1.2"/>
             <Option name="outline_width_unit" type="QString" value="MM"/>
@@ -596,7 +628,7 @@
   </customproperties>
   <blendMode>0</blendMode>
   <featureBlendMode>0</featureBlendMode>
-  <layerOpacity>0.3</layerOpacity>
+  <layerOpacity>1</layerOpacity>
   <LinearlyInterpolatedDiagramRenderer upperHeight="5" lowerValue="0" upperWidth="5" lowerWidth="0" classificationAttributeExpression="" attributeLegend="1" lowerHeight="0" diagramType="Histogram" upperValue="0">
     <DiagramCategory diagramOrientation="Up" minimumSize="0" labelPlacementMethod="XHeight" stackedDiagramSpacingUnitScale="3x:0,0,0,0,0,0" penColor="#000000" maxScaleDenominator="1e+08" opacity="1" sizeType="MM" scaleBasedVisibility="0" showAxis="1" spacingUnitScale="3x:0,0,0,0,0,0" direction="0" height="15" spacing="5" stackedDiagramSpacingUnit="MM" stackedDiagramMode="Horizontal" spacingUnit="MM" scaleDependency="Area" backgroundColor="#ffffff" width="15" penAlpha="255" rotationOffset="270" sizeScale="3x:0,0,0,0,0,0" minScaleDenominator="1" backgroundAlpha="255" lineSizeType="MM" lineSizeScale="3x:0,0,0,0,0,0" enabled="0" penWidth="0" barWidth="5" stackedDiagramSpacing="0">
       <fontProperties bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
@@ -672,19 +704,8 @@
     </checkConfiguration>
   </geometryOptions>
   <legend showLabelLegend="0" type="default-vector"/>
-  <referencedLayers>
-    <relation name="zone_drop_to_dist" referencingLayer="zone_drop_9462d2c7_0692_47cb_8607_6884d6a3e748" layerId="zone_distribution_7cfb88c7_0292_482a_8b32_cf3e7be36cfe" layerName="Zones Distribution" dataSource="dbname='farois_ftth' host=192.168.160.31 port=5432 user='ftth_editor' sslmode=require key='id' estimatedmetadata=true checkPrimaryKeyUnicity='0' table=&quot;wyre&quot;.&quot;zone_distribution&quot; (geom)" providerKey="postgres" id="zone_drop_to_dist" referencedLayer="zone_distribution_7cfb88c7_0292_482a_8b32_cf3e7be36cfe" strength="Association">
-      <fieldRef referencingField="zone_distribution_id" referencedField="id"/>
-    </relation>
-    <relation name="zone_drop_to_pop" referencingLayer="zone_drop_9462d2c7_0692_47cb_8607_6884d6a3e748" layerId="zone_pop_a56f86aa_c4af_46d5_b112_687ec67a3fdc" layerName="Zones POP" dataSource="dbname='farois_ftth' host=192.168.160.31 port=5432 user='ftth_editor' sslmode=require key='id' estimatedmetadata=true checkPrimaryKeyUnicity='0' table=&quot;wyre&quot;.&quot;zone_pop&quot; (geom)" providerKey="postgres" id="zone_drop_to_pop" referencedLayer="zone_pop_a56f86aa_c4af_46d5_b112_687ec67a3fdc" strength="Association">
-      <fieldRef referencingField="zone_pop_id" referencedField="id"/>
-    </relation>
-  </referencedLayers>
-  <referencingLayers>
-    <relation name="dp_to_drop" referencingLayer="demand_points_d1759c0a_c2b9_4ef7_8336_3289808358e3" layerId="demand_points_d1759c0a_c2b9_4ef7_8336_3289808358e3" layerName="Points de demande" dataSource="dbname='farois_ftth' host=192.168.160.31 port=5432 user='ftth_editor' sslmode=require key='id' estimatedmetadata=true checkPrimaryKeyUnicity='0' table=&quot;wyre&quot;.&quot;demand_points&quot; (geom)" providerKey="postgres" id="dp_to_drop" referencedLayer="zone_drop_9462d2c7_0692_47cb_8607_6884d6a3e748" strength="Association">
-      <fieldRef referencingField="zone_drop_id" referencedField="id"/>
-    </relation>
-  </referencingLayers>
+  <referencedLayers/>
+  <referencingLayers/>
   <fieldConfiguration>
     <field name="id" configurationFlags="NoFlag">
       <editWidget type="TextEdit">
@@ -706,7 +727,7 @@
             <Option name="Group" type="QString" value="code"/>
             <Option name="Key" type="QString" value="id"/>
             <Option name="Layer" type="invalid"/>
-            <Option name="LayerName" type="QString" value="Zones POP"/>
+            <Option name="LayerName" type="QString" value="zone_pop"/>
             <Option name="LayerProviderName" type="QString" value="postgres"/>
             <Option name="LayerSource" type="QString" value="dbname='farois_ftth' host=192.168.160.31 port=5432 user='ftth_editor' sslmode=require key='id' estimatedmetadata=true srid=31370 type=MultiPolygon checkPrimaryKeyUnicity='0' table=&quot;wyre&quot;.&quot;zone_pop&quot; (geom)"/>
             <Option name="NofColumns" type="int" value="1"/>
@@ -734,7 +755,7 @@
             <Option name="Group" type="QString" value="name"/>
             <Option name="Key" type="QString" value="id"/>
             <Option name="Layer" type="invalid"/>
-            <Option name="LayerName" type="QString" value="Zones MRO"/>
+            <Option name="LayerName" type="QString" value="zone_mro"/>
             <Option name="LayerProviderName" type="QString" value="postgres"/>
             <Option name="LayerSource" type="QString" value="dbname='farois_ftth' host=192.168.160.31 port=5432 user='ftth_editor' sslmode=require key='id' estimatedmetadata=true srid=31370 type=MultiPolygonZ checkPrimaryKeyUnicity='0' table=&quot;wyre&quot;.&quot;zone_mro&quot; (geom)"/>
             <Option name="NofColumns" type="int" value="1"/>
@@ -762,7 +783,7 @@
             <Option name="Group" type="invalid"/>
             <Option name="Key" type="QString" value="id"/>
             <Option name="Layer" type="invalid"/>
-            <Option name="LayerName" type="QString" value="Zones Distribution"/>
+            <Option name="LayerName" type="QString" value="zone_distribution"/>
             <Option name="LayerProviderName" type="QString" value="postgres"/>
             <Option name="LayerSource" type="QString" value="dbname='farois_ftth' host=192.168.160.31 port=5432 user='ftth_editor' sslmode=require key='id' estimatedmetadata=true srid=31370 type=MultiPolygon checkPrimaryKeyUnicity='0' table=&quot;wyre&quot;.&quot;zone_distribution&quot; (geom)"/>
             <Option name="NofColumns" type="int" value="1"/>
@@ -983,7 +1004,7 @@
     <alias index="17" name="Code postal" field="postal_code"/>
     <alias index="18" name="Source donnees" field="source_data"/>
     <alias index="19" name="Nb documents" field="doc_count"/>
-    <alias index="20" name="Dossier SharePoint" field="doc_folder_url"/>
+    <alias index="20" name="Dossier POP" field="doc_folder_url"/>
     <alias index="21" name="Cree le" field="created_at"/>
     <alias index="22" name="Modifie le" field="updated_at"/>
   </aliases>
@@ -1204,11 +1225,6 @@ def my_form_open(dialog, layer, feature):
             <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
           </labelStyle>
         </attributeEditorField>
-        <attributeEditorField name="zone_pop_id" showLabel="1" index="1" horizontalStretch="1" verticalStretch="0">
-          <labelStyle overrideLabelColor="0" overrideLabelFont="0" labelColor="">
-            <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField name="zone_distribution_id" showLabel="1" index="3" horizontalStretch="1" verticalStretch="0">
           <labelStyle overrideLabelColor="0" overrideLabelFont="0" labelColor="">
             <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
@@ -1244,11 +1260,6 @@ def my_form_open(dialog, layer, feature):
         <labelStyle overrideLabelColor="0" overrideLabelFont="0" labelColor="">
           <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
         </labelStyle>
-        <attributeEditorField name="id" showLabel="1" index="0" horizontalStretch="1" verticalStretch="0">
-          <labelStyle overrideLabelColor="0" overrideLabelFont="0" labelColor="">
-            <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
-          </labelStyle>
-        </attributeEditorField>
         <attributeEditorField name="agg_id" showLabel="1" index="4" horizontalStretch="1" verticalStretch="0">
           <labelStyle overrideLabelColor="0" overrideLabelFont="0" labelColor="">
             <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
@@ -1295,13 +1306,13 @@ def my_form_open(dialog, layer, feature):
           <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
         </labelStyle>
       </attributeEditorField>
-      <attributeEditorRelation relation="" name="" showLabel="1" horizontalStretch="0" verticalStretch="1" label="Document List" forceSuppressFormPopup="0" relationWidgetTypeId="relation_editor" nmRelationId="">
+      <attributeEditorRelation relation="docs_element_zone_drop" name="docs_element_zone_drop" showLabel="1" horizontalStretch="0" verticalStretch="1" label="Document List" forceSuppressFormPopup="0" relationWidgetTypeId="relation_editor" nmRelationId="">
         <labelStyle overrideLabelColor="0" overrideLabelFont="0" labelColor="">
           <labelFont bold="0" underline="0" italic="0" strikethrough="0" description="MS Shell Dlg 2,8.3,-1,5,50,0,0,0,0,0" style=""/>
         </labelStyle>
         <editor_configuration type="Map">
           <Option name="allow_add_child_feature_with_no_geometry" type="bool" value="false"/>
-          <Option name="buttons" type="QString" value="AllButtons"/>
+          <Option name="buttons" type="QString" value="NoButton"/>
           <Option name="show_first_feature" type="bool" value="true"/>
         </editor_configuration>
       </attributeEditorRelation>

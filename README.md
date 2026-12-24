@@ -221,6 +221,13 @@ Les styles embarqués `cables`, `ducts`, `zone_mro`, `zone_pop` et
 1:6 000, fourreaux de drop jusqu'au 1:1 000, zones MRO et distribution en
 symbole unique, seule la zone POP est remplie par statut.
 
+### Styles de repli (Bridge 2.5.9)
+
+Les styles embarqués `trench_segments`, `zone_drop` et `zone_pop` suivent les
+migrations Farois 692, 693 et 696 : segments de drop visibles jusqu'au 1:1 000,
+zones de drop par statut, zone POP partiellement livrée en bleu. Ils ne
+servent que lorsque la base ne fournit pas de style.
+
 ### Resource Sharing (QGIS 3)
 
 1. Installer le plugin **QGIS Resource Sharing** depuis le dépôt officiel

@@ -1,5 +1,5 @@
 <!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
-<qgis version="3.28" styleCategories="Symbology|Labeling|Fields|Forms|MapTips|Rendering" hasScaleBasedVisibilityFlag="1" minScale="10000" maxScale="0">
+<qgis version="3.28" styleCategories="Symbology|Labeling|Fields|Forms|MapTips|Rendering" labelsEnabled="0" hasScaleBasedVisibilityFlag="1" minScale="10000" maxScale="0">
   <!--
     trench_segments.qml - Segments de tranchee (genie civil), migration 475
     Couche source: wyre.trench_segments (calculee par ref.fn_trench_segments_rebuild)
@@ -15,13 +15,31 @@
     identiques : ftth_editor n'a l'UPDATE que sur ces deux colonnes).
   -->
   <renderer-v2 type="RuleRenderer" symbollevels="0" forceraster="0" enableorderby="0">
+    <!--
+      Mig 692 (Simon, 23/12/2026) : les segments dont tous les fourreaux sont des
+      drops (distribution_level = 'DROP') ne s'affichent que jusqu'au 1:1 000
+      inclus (scalemaxdenom 1001 : bornes exclusives, mesure QGIS 3.44.16 :
+      visibles au 1:1 000, masques des le 1:1 001). Memes regles et memes
+      symboles dans les deux groupes ; symboles 6 a 11 = copies de 0 a 5 (un
+      symbole par regle, comme QGIS enregistre lui-meme un style a regles).
+    -->
     <rules key="{trench-root}">
-      <rule key="{trench-review}" label="A revoir (review_reason)" filter="&quot;review_reason&quot; IS NOT NULL" symbol="0"/>
-      <rule key="{trench-todo}" label="TODO - a faire" filter="&quot;status&quot; = 'TODO'" symbol="1"/>
-      <rule key="{trench-cp}" label="CP - planifie" filter="&quot;status&quot; = 'CP'" symbol="2"/>
-      <rule key="{trench-constructed}" label="CONSTRUCTED - construit" filter="&quot;status&quot; = 'CONSTRUCTED'" symbol="3"/>
-      <rule key="{trench-asbuilt}" label="AS_BUILT - recole" filter="&quot;status&quot; = 'AS_BUILT'" symbol="4"/>
-      <rule key="{trench-else}" label="Autre statut" filter="ELSE" symbol="5"/>
+      <rule key="{trench-network}" label="Segments (hors drop)" filter="&quot;distribution_level&quot; IS NULL OR &quot;distribution_level&quot; &lt;&gt; 'DROP'">
+        <rule key="{trench-review}" label="A revoir (review_reason)" filter="&quot;review_reason&quot; IS NOT NULL" symbol="0"/>
+        <rule key="{trench-todo}" label="TODO - a faire" filter="&quot;status&quot; = 'TODO'" symbol="1"/>
+        <rule key="{trench-cp}" label="CP - planifie" filter="&quot;status&quot; = 'CP'" symbol="2"/>
+        <rule key="{trench-constructed}" label="CONSTRUCTED - construit" filter="&quot;status&quot; = 'CONSTRUCTED'" symbol="3"/>
+        <rule key="{trench-asbuilt}" label="AS_BUILT - recole" filter="&quot;status&quot; = 'AS_BUILT'" symbol="4"/>
+        <rule key="{trench-else}" label="Autre statut" filter="ELSE" symbol="5"/>
+      </rule>
+      <rule key="{trench-drop}" label="Segments drop (jusqu'au 1:1 000)" filter="&quot;distribution_level&quot; = 'DROP'" scalemaxdenom="1001">
+        <rule key="{trench-drop-review}" label="A revoir (review_reason)" filter="&quot;review_reason&quot; IS NOT NULL" symbol="6"/>
+        <rule key="{trench-drop-todo}" label="TODO - a faire" filter="&quot;status&quot; = 'TODO'" symbol="7"/>
+        <rule key="{trench-drop-cp}" label="CP - planifie" filter="&quot;status&quot; = 'CP'" symbol="8"/>
+        <rule key="{trench-drop-constructed}" label="CONSTRUCTED - construit" filter="&quot;status&quot; = 'CONSTRUCTED'" symbol="9"/>
+        <rule key="{trench-drop-asbuilt}" label="AS_BUILT - recole" filter="&quot;status&quot; = 'AS_BUILT'" symbol="10"/>
+        <rule key="{trench-drop-else}" label="Autre statut" filter="ELSE" symbol="11"/>
+      </rule>
     </rules>
     <symbols>
       <!-- A revoir : halo orange semi-transparent -->
@@ -120,17 +138,114 @@
           </Option>
         </layer>
       </symbol>
+      <!-- Drop, A revoir : halo orange semi-transparent -->
+      <symbol type="line" name="6" alpha="0.55" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="255,140,0,255"/>
+            <Option type="QString" name="line_style" value="solid"/>
+            <Option type="QString" name="line_width" value="3.2"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+      </symbol>
+      <!-- Drop, TODO : gris tirete -->
+      <symbol type="line" name="7" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="158,158,158,255"/>
+            <Option type="QString" name="line_style" value="dash"/>
+            <Option type="QString" name="line_width" value="1.5"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+      </symbol>
+      <!-- Drop, CP : vert clair tirete -->
+      <symbol type="line" name="8" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="102,187,106,255"/>
+            <Option type="QString" name="line_style" value="dash"/>
+            <Option type="QString" name="line_width" value="1.5"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+      </symbol>
+      <!-- Drop, CONSTRUCTED : liseré sombre + vert foret plein -->
+      <symbol type="line" name="9" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="35,35,35,255"/>
+            <Option type="QString" name="line_style" value="solid"/>
+            <Option type="QString" name="line_width" value="2.3"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="34,139,34,255"/>
+            <Option type="QString" name="line_style" value="solid"/>
+            <Option type="QString" name="line_width" value="1.5"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+      </symbol>
+      <!-- Drop, AS_BUILT : liseré sombre + vert fonce plein -->
+      <symbol type="line" name="10" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="35,35,35,255"/>
+            <Option type="QString" name="line_style" value="solid"/>
+            <Option type="QString" name="line_width" value="2.3"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="0,100,0,255"/>
+            <Option type="QString" name="line_style" value="solid"/>
+            <Option type="QString" name="line_width" value="1.5"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+            <Option type="QString" name="capstyle" value="round"/>
+            <Option type="QString" name="joinstyle" value="round"/>
+          </Option>
+        </layer>
+      </symbol>
+      <!-- Drop, Autre : magenta fin (statut inattendu) -->
+      <symbol type="line" name="11" alpha="1" clip_to_extent="1" force_rhr="0">
+        <layer class="SimpleLine" enabled="1" locked="0" pass="0">
+          <Option type="Map">
+            <Option type="QString" name="line_color" value="200,0,200,255"/>
+            <Option type="QString" name="line_style" value="solid"/>
+            <Option type="QString" name="line_width" value="0.8"/>
+            <Option type="QString" name="line_width_unit" value="MM"/>
+          </Option>
+        </layer>
+      </symbol>
     </symbols>
   </renderer-v2>
 
   <!-- Etiquette : longueur, a grande echelle -->
   <labeling type="simple">
     <settings calloutType="simple">
-      <text-style fontFamily="Noto Sans" fontSize="7" fontWeight="50" textColor="40,40,40,255"
-                  fieldName="format_number(&quot;length_m&quot;, 1) || ' m'" isExpression="1"/>
-      <text-buffer bufferDraw="1" bufferSize="0.8" bufferSizeUnits="MM" bufferColor="255,255,255,200"/>
+      <text-style fontFamily="Arial" fontSize="7" fontWeight="50" textColor="40,40,40,255"
+                  fieldName="format_number(&quot;length_m&quot;, 1) || ' m'" isExpression="1">
+        <text-buffer bufferDraw="1" bufferSize="0.8" bufferSizeUnits="MM" bufferColor="255,255,255,200"/>
+      </text-style>
       <placement placement="2" placementFlags="10" dist="1" distUnits="MM" repeatDistance="0"/>
-      <rendering scaleVisibility="1" scaleMin="1" scaleMax="2000" obstacle="1"/>
+      <rendering scaleVisibility="1" scaleMin="1" scaleMax="1000" obstacle="1"/>
     </settings>
   </labeling>
 
@@ -209,6 +324,9 @@
               <Option type="Map">
                 <Option name="⏹️ Extrémité libre" type="QString" value="END"/>
               </Option>
+              <Option type="Map">
+                <Option name="✂️ Coupe par adresse Beon" type="QString" value="CUT"/>
+              </Option>
             </Option>
           </Option>
         </config>
@@ -230,6 +348,9 @@
               </Option>
               <Option type="Map">
                 <Option name="⏹️ Extrémité libre" type="QString" value="END"/>
+              </Option>
+              <Option type="Map">
+                <Option name="✂️ Coupe par adresse Beon" type="QString" value="CUT"/>
               </Option>
             </Option>
           </Option>
