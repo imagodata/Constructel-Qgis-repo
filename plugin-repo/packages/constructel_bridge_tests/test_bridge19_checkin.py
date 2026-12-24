@@ -381,6 +381,9 @@ class _FakeBar:
 
 
 class _FakeIface:
+    def mapCanvas(self):
+        return None
+
     def mainWindow(self):
         return None
 

@@ -95,6 +95,9 @@ class _FakeMessageBar:
 
 
 class _FakeIface:
+    def mapCanvas(self):
+        return None
+
     def __init__(self):
         self._bar = _FakeMessageBar()
         self.initializationCompleted = _Signal()

@@ -93,7 +93,7 @@ from .bridge_db_save import (
     unregister_open_handler,
     unregister_storage,
 )
-from .bridge_project_compat import repair_wms_layers, restore_project_crs, saved_qgis_version
+from .bridge_project_compat import keep_view, repair_wms_layers, restore_project_crs, saved_qgis_version
 from .bridge_project_safety import MAX_CONTENT_BYTES, MAX_QGS_BYTES, ProjectFileError, inspect_qgz, neutralize_qgs_xml
 from .bridge_qgis_projects import OpenedQgisProject, SharePlan, build_metadata, save_target
 from .bridge_identity import (
@@ -1645,6 +1645,20 @@ class ConstructelBridgePlugin:
             self._log("Fond(s) de carte toujours indisponible(s) : " + ", ".join(still_bad),
                       Qgis.MessageLevel.Warning)
 
+    def _repair_layer_sources(self):
+        """Identifiants puis schema (2.2, Farois mig 596 : couches projet.<t>
+        deplacees -> schema du registre) des couches du projet ouvert, sans
+        deplacer la vue (2.5.11, voir keep_view). Jamais bloquant."""
+        with keep_view(self.iface.mapCanvas()):
+            try:
+                self._fix_layer_credentials()
+            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+                self._log(f"Fix layer credentials failed: {exc}", Qgis.MessageLevel.Warning)
+            try:
+                self._relocate_projet_layers()
+            except Exception as exc:  # noqa: BLE001 -- jamais bloquant
+                self._log(f"Repointage des couches de projet metier impossible : {exc}", Qgis.MessageLevel.Warning)
+
     def _on_project_read(self, doc):
         """Appele par QgsProject.readProject apres tout chargement de projet.
 
@@ -1666,15 +1680,7 @@ class ConstructelBridgePlugin:
             self._log(f"URI du projet non securisee : {exc}", Qgis.MessageLevel.Warning)
         # Toujours corriger les credentials (utilise le mot de passe par
         # defaut si pas encore connecte — suffit pour reparer les authcfg).
-        try:
-            self._fix_layer_credentials()
-        except Exception as exc:
-            self._log(f"Fix layer credentials failed: {exc}", Qgis.MessageLevel.Warning)
-        # 2.2 (Farois mig 596) : couches projet.<t> deplacees -> schema du registre.
-        try:
-            self._relocate_projet_layers()
-        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
-            self._log(f"Repointage des couches de projet metier impossible : {exc}", Qgis.MessageLevel.Warning)
+        self._repair_layer_sources()
 
         # Volet D2 : lecture seule selon le perimetre, projet Bridge ou non
         # (toute couche de nos serveurs est concernee).
@@ -2776,15 +2782,8 @@ class ConstructelBridgePlugin:
 
     def _apply_project_hooks(self):
         """Applique les hooks, corrections et traductions sur le projet courant."""
-        try:
-            self._fix_layer_credentials()
-        except Exception as exc:
-            self._log(f"Fix layer credentials failed: {exc}", Qgis.MessageLevel.Warning)
-        # 2.2 : projet ouvert avant la connexion (registre lu a la connexion).
-        try:
-            self._relocate_projet_layers()
-        except Exception as exc:  # noqa: BLE001 -- jamais bloquant
-            self._log(f"Repointage des couches de projet metier impossible : {exc}", Qgis.MessageLevel.Warning)
+        # Projet ouvert avant la connexion (registre lu a la connexion).
+        self._repair_layer_sources()
 
         try:
             self._check_layer_datasources()

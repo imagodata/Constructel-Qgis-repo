@@ -126,10 +126,10 @@ def test_plugin_repointe_apres_les_credentials(bp18, monkeypatch):
     from constructel_bridge import bridge_projets as pj
 
     bp = bp18
-    src = inspect.getsource(bp.ConstructelBridgePlugin._on_project_read)
+    src = inspect.getsource(bp.ConstructelBridgePlugin._repair_layer_sources)
     assert src.index("self._fix_layer_credentials()") < src.index("self._relocate_projet_layers()")
-    hooks = inspect.getsource(bp.ConstructelBridgePlugin._apply_project_hooks)
-    assert hooks.index("self._fix_layer_credentials()") < hooks.index("self._relocate_projet_layers()")
+    for entry in ("_on_project_read", "_apply_project_hooks"):
+        assert "self._repair_layer_sources()" in inspect.getsource(getattr(bp.ConstructelBridgePlugin, entry))
 
     calls, logs = [], []
     monkeypatch.setattr(bp, "relocate_project_layers", lambda project, schemas: calls.append(dict(schemas)) or 2)
