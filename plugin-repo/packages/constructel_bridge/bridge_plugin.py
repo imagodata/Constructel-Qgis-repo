@@ -82,7 +82,7 @@ from .bridge_osiris_filter_controller import (
     OsirisFilterController,
     create_toggle_action as create_osiris_toggle,
 )
-from .bridge_project_archive import write_project_archive
+from .bridge_project_archive import named_project_file, write_project_archive
 from .bridge_db_save import (
     bridge_uri,
     clear_file_name,
@@ -5499,13 +5499,12 @@ class ConstructelBridgePlugin:
         authcfg inconnu), on:
           1. Lit le XML brut depuis ``{schema}.qgis_projects``
           2. Retire tous les ``authcfg=xxx`` et injecte user/password
-          3. Ecrit dans un fichier temporaire
+          3. Ecrit dans un fichier temporaire au nom du projet
           4. Charge avec ``project.read(temp_path)``
 
         Retourne True si le chargement a reussi.
         """
         import re
-        import tempfile
 
         password = getattr(self, "_password", None) or _DEFAULT_PW
         # Validate schema against whitelist to prevent SQL injection ; quote
@@ -5667,18 +5666,8 @@ class ConstructelBridgePlugin:
             self._log("Project XML cleaned: authcfg references removed")
 
         # Ecrire dans un fichier temporaire et charger
-        tmp = tempfile.NamedTemporaryFile(
-            suffix=".qgs", delete=False, mode="w", encoding="utf-8",
-        )
-        try:
-            tmp.write(xml)
-            tmp.close()
-            result = project.read(tmp.name)
-        finally:
-            try:
-                os.unlink(tmp.name)
-            except OSError:
-                pass
+        with named_project_file(name, xml) as path:
+            result = project.read(path)
 
         if result:
             # Restaurer le titre et retirer le chemin du temporaire pour que
