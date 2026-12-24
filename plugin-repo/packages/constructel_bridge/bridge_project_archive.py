@@ -9,10 +9,42 @@ temporaire est supprime. Le projet de la personne n'en garde aucune trace.
 from __future__ import annotations
 
 import os
+import re
+import shutil
+import tempfile
+from contextlib import contextmanager
 
 from .bridge_db_save import clear_file_name
 
 ARCHIVE_NAME = "bridge_save.qgz"
+MAX_FILE_STEM = 80
+_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$")
+
+
+def project_file_stem(name: str) -> str:
+    """Nom de fichier admis par Windows, le plus proche possible du nom du projet."""
+    stem = _FORBIDDEN.sub("_", name)[:MAX_FILE_STEM].strip().rstrip(".")
+    if not stem:
+        return "projet"
+    return f"_{stem}" if _RESERVED.match(stem) else stem
+
+
+@contextmanager
+def named_project_file(name: str, xml: str):
+    """Fichier .qgs temporaire portant le nom du projet, supprime en sortie.
+
+    Pendant la lecture, un projet sans titre s'affiche dans la barre de titre
+    de QGIS sous le nom de son fichier : un nom aleatoire (« tmp… ») y restait
+    visible plusieurs secondes (2.5.12)."""
+    folder = tempfile.mkdtemp(prefix="bridge_open_")
+    try:
+        path = os.path.join(folder, project_file_stem(name) + ".qgs")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(xml)
+        yield path
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _absolute_type():

@@ -348,7 +348,8 @@ class ProjectsPage(QWidget):
     def _mine_detail(self, row) -> str:
         badges = []
         if row.share_count:
-            badges.append(tr("qgis.badge_shared", count=row.share_count))
+            badges.append(tr("qgis.badge_shared_one") if row.share_count == 1
+                          else tr("qgis.badge_shared", count=row.share_count))
         if row.share_project:
             badges.append(tr("qgis.badge_projet", projet=row.projet_label or row.projet_code or ""))
         if row.published:
@@ -504,7 +505,8 @@ class ProjectsPage(QWidget):
         """Message apres un enregistrement reussi (partage refuse compris)."""
         text = tr("save.done", name=name, version=outcome.value)
         if outcome.message == "ineligible":
-            text = tr("save.share_refused", count=outcome.count or 0)
+            text = (tr("save.share_refused_one") if outcome.count == 1
+                    else tr("save.share_refused", count=outcome.count or 0))
         elif outcome.message:
             text += "\n" + tr("save.share_failed", message=outcome.detail or outcome.message)
         return text

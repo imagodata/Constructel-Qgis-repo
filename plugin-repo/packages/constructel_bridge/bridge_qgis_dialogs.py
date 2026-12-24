@@ -545,7 +545,8 @@ class ShareDialog(QDialog):
             self.accept()
             return outcome
         if outcome.status == STATUS_INELIGIBLE:
-            text = tr("share.ineligible", count=outcome.count or 0)
+            text = (tr("share.ineligible_one") if outcome.count == 1
+                    else tr("share.ineligible", count=outcome.count or 0))
         elif outcome.status in (STATUS_DENIED, STATUS_PROJET_DENIED):
             text = tr("share.denied")
         else:

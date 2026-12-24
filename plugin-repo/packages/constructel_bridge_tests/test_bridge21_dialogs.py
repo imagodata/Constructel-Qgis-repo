@@ -410,7 +410,7 @@ def test_apply_ineligible_keeps_dialog_open_and_reloads_list(dlg):
     dialog.picker.choose(ALICE)
     out = dialog.apply()
     assert out.status == store.STATUS_INELIGIBLE and dialog.result is None
-    assert dialog.message_label.text() == dlg.tr("share.ineligible", count=1) + "\n" + dlg.tr("share.partial", done=2)
+    assert dialog.message_label.text() == dlg.tr("share.ineligible_one") + "\n" + dlg.tr("share.partial", done=2)
     assert len(dialog.who.children) == 3 and dialog.picker.chosen() == ()
     assert dialog.projet_box.isChecked()             # share_project applique avant l'erreur
     assert dialog.plan().share_project is None

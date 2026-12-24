@@ -125,8 +125,8 @@ def test_portuguese_common_only_text_is_accented():
 def test_metadata_is_253():
     # 2.5.6 : etiquette dans le style cables ; 2.5.5 : etiquettes des cables ; 2.5.4 : publication suspendue ; 2.5.3 : RBAC et catalogue des extensions compatible QGIS 4 ; historique conserve.
     meta = (PLUGIN_DIR / "metadata.txt").read_text(encoding="utf-8")
-    assert "\nversion=2.5.11\n" in meta and "\nchangelog=v2.5.11 - " in meta
-    assert (meta.index("\nchangelog=v2.5.11 - ") < meta.index("\n    v2.5.10 - ") < meta.index("\n    v2.5.9 - ") < meta.index("\n    v2.5.8 - ") < meta.index("\n    v2.5.7 - ") < meta.index("\n    v2.5.6 - ") < meta.index("\n    v2.5.5 - ") < meta.index("\n    v2.5.4 - ") < meta.index("\n    v2.5.3 - ") < meta.index("\n    v2.5.2 - ") < meta.index("\n    v2.5.1 - ") < meta.index("\n    v2.5.0 - ") < meta.index("\n    v2.4.2 - ") < meta.index("\n    v2.4.1 - ") < meta.index("\n    v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
+    assert "\nversion=2.5.12\n" in meta and "\nchangelog=v2.5.12 - " in meta
+    assert (meta.index("\nchangelog=v2.5.12 - ") < meta.index("\n    v2.5.11 - ") < meta.index("\n    v2.5.10 - ") < meta.index("\n    v2.5.9 - ") < meta.index("\n    v2.5.8 - ") < meta.index("\n    v2.5.7 - ") < meta.index("\n    v2.5.6 - ") < meta.index("\n    v2.5.5 - ") < meta.index("\n    v2.5.4 - ") < meta.index("\n    v2.5.3 - ") < meta.index("\n    v2.5.2 - ") < meta.index("\n    v2.5.1 - ") < meta.index("\n    v2.5.0 - ") < meta.index("\n    v2.4.2 - ") < meta.index("\n    v2.4.1 - ") < meta.index("\n    v2.4.0 - ") < meta.index("\n    v2.3.1 - ") < meta.index("\n    v2.3.0 - ") < meta.index("\n    v2.2.1 - ")
             < meta.index("\n    v2.2.0 - ") < meta.index("\n    v2.1.4 - ") < meta.index("\n    v2.1.3 - ")
             < meta.index("\n    v2.1.2 - ") < meta.index("\n    v2.1.1 - ") < meta.index("\n    v2.1.0 - ")
             < meta.index("\n    v2.0.4 - ")
