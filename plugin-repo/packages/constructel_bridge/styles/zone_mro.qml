@@ -164,7 +164,7 @@
             <Option name="offset_unit" type="QString" value="MM"/>
             <Option name="outline_color" type="QString" value="0,0,0,255,rgb:0,0,0,1"/>
             <Option name="outline_style" type="QString" value="solid"/>
-            <Option name="outline_width" type="QString" value="1.6"/>
+            <Option name="outline_width" type="QString" value="0.8"/>
             <Option name="outline_width_unit" type="QString" value="MM"/>
             <Option name="style" type="QString" value="no"/>
           </Option>
